@@ -1,0 +1,56 @@
+.swimming {
+  --pool-accent: #087e83;
+  max-width: 1100px;
+  margin: 1rem auto 4rem;
+  padding: 0 clamp(1rem, 3vw, 2rem);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+.dark .swimming { --pool-accent: #65d6d0; }
+.swimming-header { padding: 1.5rem 0 1.75rem; }
+.swimming-header a { color: var(--ink-muted); font-size: .8rem; }
+.swimming h1 { margin: .45rem 0 .25rem; font-family: var(--font-serif-display); font-size: clamp(2.5rem, 6vw, 4.8rem); line-height: 1; }
+.swimming h2 { margin: 0; font-size: 1.15rem; }
+.swimming p { color: var(--ink-muted); margin: .55rem 0; font-size: .9rem; line-height: 1.5; }
+.swimming [role='alert'] { color: var(--sev-high-text); }
+.swimming-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .75rem; }
+.swimming-inputs label, .swimming-offset { display: grid; gap: .5rem; padding: .75rem; border: 1px solid var(--rule); border-radius: .55rem; background: var(--paper-raised); color: var(--ink); font-size: .85rem; font-weight: 600; }
+.swimming-inputs input { font: inherit; font-weight: 400; max-width: 100%; }
+.swimming .swimming-note { font-size: .78rem; margin-bottom: 1.5rem; }
+.swimming-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.swimming-playback, .swimming-measures { min-width: 0; background: var(--paper-raised); border: 1px solid var(--rule); border-radius: .7rem; overflow: hidden; }
+.swimming-video { position: relative; line-height: 0; background: #142c31; }
+.swimming-video video { width: 100%; max-height: 70vh; display: block; }
+.swimming-video svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: #8ff6de; }
+.swimming-video svg line { stroke: #8ff6de; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.swimming-placeholder { min-height: 220px; display: grid; place-content: center; padding: 1rem; text-align: center; background: #142c31; color: #e2f7f4; }
+.swimming-seek { display: grid; gap: .4rem; padding: 1rem; font-size: .8rem; }
+.swimming-seek span { display: flex; justify-content: space-between; }
+.swimming-seek input { width: 100%; accent-color: var(--pool-accent); }
+.swimming-passages, .swimming-measures { padding: 1rem; }
+.swimming-passages ol { list-style: none; padding: 0; margin: .8rem 0 0; display: grid; gap: .45rem; }
+.swimming-passages button { width: 100%; display: flex; justify-content: space-between; gap: .5rem; text-align: left; padding: .6rem .75rem; border: 1px solid var(--rule); border-radius: .4rem; background: var(--wash); color: var(--ink); font: inherit; font-size: .85rem; cursor: pointer; }
+.swimming-passages button[aria-pressed='true'] { border-color: var(--pool-accent); color: var(--pool-accent); }
+.swimming-passages button:disabled { opacity: .55; cursor: default; }
+.swimming-passages button span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.swimming-measures-title time { display: block; margin-top: .3rem; font-size: .75rem; color: var(--ink-muted); }
+.swimming-chart { border-top: 1px solid var(--rule); margin-top: 1rem; padding-top: .7rem; }
+.swimming-chart-title { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.swimming-chart h3 { font-size: .83rem; margin: 0; }
+.swimming-chart-title span { white-space: nowrap; color: var(--pool-accent); font-size: .8rem; font-weight: 650; }
+.swimming-chart svg { display: block; width: 100%; cursor: crosshair; }
+.swimming-chart svg text { fill: var(--ink-muted); font-size: 13px; }
+.swimming-grid { stroke: var(--rule); }
+.swimming-series { stroke: var(--pool-accent); stroke-width: 2.5; }
+.swimming-dot { fill: var(--pool-accent); }
+.swimming-cursor { stroke: var(--ink-muted); stroke-dasharray: 4 3; }
+.swimming-offset { margin-top: 1rem; grid-template-columns: 1fr auto; align-items: center; }
+.swimming-offset input { width: 5.5rem; padding: .3rem; border: 1px solid var(--rule-strong); border-radius: .25rem; background: var(--paper); color: var(--ink); font: inherit; }
+
+@media (max-width: 740px) {
+  .swimming-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.page-shell:has(.swimming) { max-width: 75rem; }
+.page-shell:has(.swimming) .site-nav { margin-bottom: .25rem; }
