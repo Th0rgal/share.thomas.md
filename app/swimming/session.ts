@@ -1,0 +1,211 @@
+export type Sample = { time: number; value: number; cadence?: number | null }
+export type Joint2D = [number, number]
+export type Joint3D = [number, number, number]
+
+export type LoopPhase = 'approach_crawl' | 'flip_turn' | 'underwater_glide' | 'breakout_exit'
+
+export type LoopPoseFrame = {
+  t: number
+  absTime: number
+  phase: LoopPhase
+  cx: number
+  points: (Joint2D | null)[]
+  points3d?: Joint3D[]
+}
+
+export type LoopSummary = {
+  loop: number
+  start: number
+  end: number
+  visibleDur: number
+  splitS: number | null
+  turnTimeInClip: number | null
+  framesTracked: number
+  approachSpeedPctS: number | null
+  glideSpeedPctS: number | null
+  medianElbowDeg: number | null
+  medianBodyPitchDeg: number | null
+  hrEhrMean: number | null
+  acmMean: number | null
+  metMean: number | null
+  skinTempMean: number | null
+}
+
+export type OvernightSpo2Baseline = {
+  windowLabel: string
+  samples: number
+  mean: number
+  median: number
+  p5: number
+  min: number
+}
+
+export type BenchmarkModelRow = {
+  id: string
+  name: string
+  hfRepo: string
+  category: 'Natation (spécialisé)' | 'Fondation / Dense' | 'Temps réel' | 'Référence CPU'
+  runtime: string
+  detRate: number | null
+  underwaterDetRate: number | null
+  coveragePct: number | null
+  avgPts: number | null
+  expectedJoints: number
+  medianMs: number | null
+  cpuMs?: number | null
+  peakVramMb: number | null
+  boneCv: number | null
+  notes: string
+}
+
+export type DetectorBenchmarkRow = {
+  name: string
+  hfRepo: string
+  recall: number | null
+  underwaterRecall: number | null
+  medianMs: number | null
+  notes: string
+}
+
+export type Sam2BenchmarkSummary = {
+  hfRepo: string
+  frames: number
+  medianMs: number | null
+  meanIou: number | null
+  underwaterMeanIou: number | null
+  peakVramMb: number | null
+  notes: string
+}
+
+export type SwimmingSessionData = {
+  videoStart: string
+  duration: number
+  ringModel: string
+  poolCrop: { x: number; y: number; w: number; h: number; origW: number; origH: number }
+  overnightSpo2: OvernightSpo2Baseline
+  postSwimPeakIbiBpm: number
+  series: {
+    heartRateIbi: Sample[]
+    heartRateEhr: Sample[]
+    oxygen: Sample[]
+    acmIntensity: Sample[]
+    met: Sample[]
+    skinTemp: Sample[]
+    position: Sample[]
+  }
+  loops: LoopSummary[]
+  posesByLoop: Record<string, LoopPoseFrame[]>
+  clipUrls?: Record<string, string>
+  benchmarks: {
+    gpuName: string
+    framesEvaluated: number
+    poseModels: BenchmarkModelRow[]
+    detectors: DetectorBenchmarkRow[]
+    sam2: Sam2BenchmarkSummary | null
+  }
+}
+
+export const COCO_BONES: [number, number][] = [
+  [5, 6], [5, 7], [7, 9], [6, 8], [8, 10],
+  [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+]
+
+export const PHASE_LABELS: Record<LoopPhase, string> = {
+  approach_crawl: 'Approche crawl',
+  flip_turn: 'Virage au mur',
+  underwater_glide: 'Coulée sous-marine',
+  breakout_exit: 'Reprise de nage',
+}
+
+export const PHASE_COLORS: Record<LoopPhase, string> = {
+  approach_crawl: '#0e9aa7',
+  flip_turn: '#d97706',
+  underwater_glide: '#0284c7',
+  breakout_exit: '#059669',
+}
+
+export function elapsed(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds))
+  const minutes = Math.floor(whole / 60)
+  return `${minutes}:${String(whole % 60).padStart(2, '0')}`
+}
+
+export function elapsedTenths(seconds: number): string {
+  const safe = Math.max(0, seconds)
+  const minutes = Math.floor(safe / 60)
+  const rem = safe - minutes * 60
+  return `${minutes}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`
+}
+
+export function nearest<T extends { time: number }>(items: T[], time: number): T | undefined {
+  if (!items.length) return undefined
+  let low = 0
+  let high = items.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (items[mid].time < time) low = mid + 1
+    else high = mid
+  }
+  const before = items[low - 1]
+  const after = items[low]
+  if (!before) return after
+  if (!after) return before
+  return time - before.time <= after.time - time ? before : after
+}
+
+export function nearestByT<T extends { t: number }>(items: T[], t: number): T | undefined {
+  if (!items.length) return undefined
+  let low = 0
+  let high = items.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (items[mid].t < t) low = mid + 1
+    else high = mid
+  }
+  const before = items[low - 1]
+  const after = items[low]
+  if (!before) return after
+  if (!after) return before
+  return t - before.t <= after.t - t ? before : after
+}
+
+/** Map a cropped-frame normalized point [x, y] to full 1080x1920 video normalized coordinates if needed. */
+export function mapPointToVideo(
+  pt: Joint2D,
+  videoW: number,
+  videoH: number,
+  crop: SwimmingSessionData['poolCrop'],
+): Joint2D {
+  // If user loaded a cropped landscape loop clip (w > h), points are already in [0..1] crop space
+  if (videoW >= videoH) return pt
+  // If user loaded the full vertical phone video (1080x1920), map crop coordinates into full frame
+  const origX = (crop.x + pt[0] * crop.w) / crop.origW
+  const origY = (crop.y + pt[1] * crop.h) / crop.origH
+  return [origX, origY]
+}
+
+/** Parse either a rich SwimmingSessionData JSON or a legacy minimal export_session.py JSON. */
+export function parseImportedSession(input: unknown, fallback: SwimmingSessionData): SwimmingSessionData {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('Un objet JSON est attendu.')
+  }
+  const obj = input as Record<string, unknown>
+  if (Array.isArray(obj.loops) && obj.posesByLoop && typeof obj.posesByLoop === 'object') {
+    return input as SwimmingSessionData
+  }
+  if (typeof obj.videoStart === 'string' && typeof obj.duration === 'number' && obj.series && typeof obj.series === 'object') {
+    const s = obj.series as Record<string, Sample[]>
+    return {
+      ...fallback,
+      videoStart: obj.videoStart,
+      duration: obj.duration,
+      series: {
+        ...fallback.series,
+        heartRateIbi: Array.isArray(s.heartRate) ? s.heartRate : fallback.series.heartRateIbi,
+        oxygen: Array.isArray(s.oxygen) ? s.oxygen : fallback.series.oxygen,
+        position: Array.isArray(s.position) ? s.position : fallback.series.position,
+      },
+    }
+  }
+  throw new Error('Format JSON non reconnu (attendu : export de séance natation).')
+}
