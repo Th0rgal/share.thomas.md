@@ -1,97 +1,210 @@
-export const metrics = [
-  { key: 'heartRate', label: 'Fréquence cardiaque', unit: 'bpm' },
-  { key: 'oxygen', label: 'Saturation en oxygène', unit: '%' },
-  { key: 'position', label: 'Position horizontale dans l’image', unit: '%' },
-] as const
+export type Sample = { time: number; value: number; cadence?: number | null }
+export type Joint2D = [number, number]
+export type Joint3D = [number, number, number]
 
-type Metric = typeof metrics[number]['key']
-export type Sample = { time: number; value: number }
-export type Passage = { start: number; end: number; label: string }
-export type Joint = [number, number]
-export type Pose = { time: number; points: (Joint | null)[] }
-export type Session = {
+export type LoopPhase = 'approach_crawl' | 'flip_turn' | 'underwater_glide' | 'breakout_exit'
+
+export type LoopPoseFrame = {
+  t: number
+  absTime: number
+  phase: LoopPhase
+  cx: number
+  points: (Joint2D | null)[]
+  points3d?: Joint3D[]
+}
+
+export type LoopSummary = {
+  loop: number
+  start: number
+  end: number
+  visibleDur: number
+  splitS: number | null
+  turnTimeInClip: number | null
+  framesTracked: number
+  approachSpeedPctS: number | null
+  glideSpeedPctS: number | null
+  medianElbowDeg: number | null
+  medianBodyPitchDeg: number | null
+  hrEhrMean: number | null
+  acmMean: number | null
+  metMean: number | null
+  skinTempMean: number | null
+}
+
+export type OvernightSpo2Baseline = {
+  windowLabel: string
+  samples: number
+  mean: number
+  median: number
+  p5: number
+  min: number
+}
+
+export type BenchmarkModelRow = {
+  id: string
+  name: string
+  hfRepo: string
+  category: 'Natation (spécialisé)' | 'Fondation / Dense' | 'Temps réel' | 'Référence CPU'
+  runtime: string
+  detRate: number | null
+  underwaterDetRate: number | null
+  coveragePct: number | null
+  avgPts: number | null
+  expectedJoints: number
+  medianMs: number | null
+  cpuMs?: number | null
+  peakVramMb: number | null
+  boneCv: number | null
+  notes: string
+}
+
+export type DetectorBenchmarkRow = {
+  name: string
+  hfRepo: string
+  recall: number | null
+  underwaterRecall: number | null
+  medianMs: number | null
+  notes: string
+}
+
+export type Sam2BenchmarkSummary = {
+  hfRepo: string
+  frames: number
+  medianMs: number | null
+  meanIou: number | null
+  underwaterMeanIou: number | null
+  peakVramMb: number | null
+  notes: string
+}
+
+export type SwimmingSessionData = {
   videoStart: string
   duration: number
-  series: Record<Metric, Sample[]>
-  passages: Passage[]
-  poses: Pose[]
-}
-
-function object(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Un objet JSON est attendu.')
+  ringModel: string
+  poolCrop: { x: number; y: number; w: number; h: number; origW: number; origH: number }
+  overnightSpo2: OvernightSpo2Baseline
+  postSwimPeakIbiBpm: number
+  series: {
+    heartRateIbi: Sample[]
+    heartRateEhr: Sample[]
+    oxygen: Sample[]
+    acmIntensity: Sample[]
+    met: Sample[]
+    skinTemp: Sample[]
+    position: Sample[]
   }
-  return value as Record<string, unknown>
-}
-
-function number(value: unknown, low: number, high: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < low || value > high) {
-    throw new Error('Une mesure ou un repère temporel est hors limites.')
+  loops: LoopSummary[]
+  posesByLoop: Record<string, LoopPoseFrame[]>
+  benchmarks: {
+    gpuName: string
+    framesEvaluated: number
+    poseModels: BenchmarkModelRow[]
+    detectors: DetectorBenchmarkRow[]
+    sam2: Sam2BenchmarkSummary | null
   }
-  return value
 }
 
-function array(value: unknown): unknown[] {
-  if (!Array.isArray(value)) throw new Error('Une liste est attendue.')
-  return value
+export const COCO_BONES: [number, number][] = [
+  [5, 6], [5, 7], [7, 9], [6, 8], [8, 10],
+  [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+]
+
+export const PHASE_LABELS: Record<LoopPhase, string> = {
+  approach_crawl: 'Approche crawl',
+  flip_turn: 'Virage au mur',
+  underwater_glide: 'Coulée sous-marine',
+  breakout_exit: 'Reprise de nage',
 }
 
-export function parseSession(input: unknown): Session {
-  const data = object(input)
-  const { videoStart } = data
-  if (typeof videoStart !== 'string' || !/(Z|[+-]\d{2}:\d{2})$/.test(videoStart) || !Number.isFinite(Date.parse(videoStart))) {
-    throw new Error('videoStart doit inclure la date, l’heure et le fuseau horaire.')
-  }
-  const duration = number(data.duration, .001, (8.64e15 - Date.parse(videoStart)) / 1000)
-  const rawSeries = object(data.series)
-  const series = { heartRate: [], oxygen: [], position: [] } as Session['series']
-  for (const { key, unit } of metrics) {
-    series[key] = array(rawSeries[key] ?? []).map(raw => {
-      const sample = object(raw)
-      return { time: number(sample.time, 0, duration), value: number(sample.value, 0, unit === '%' ? 100 : 300) }
-    }).sort((a, b) => a.time - b.time)
-  }
-  const passages = array(data.passages ?? []).map((raw, index) => {
-    const passage = object(raw)
-    const start = number(passage.start, 0, duration)
-    const end = number(passage.end, 0, duration)
-    if (end <= start) throw new Error('La fin d’un passage doit suivre son début.')
-    return { start, end, label: typeof passage.label === 'string' && passage.label.trim() ? passage.label : `Passage ${index + 1}` }
-  }).sort((a, b) => a.start - b.start)
-  const poses = array(data.poses ?? []).map(raw => {
-    const pose = object(raw)
-    const points = array(pose.points)
-    if (points.length !== 17) throw new Error('Une pose doit contenir 17 points au format COCO.')
-    return {
-      time: number(pose.time, 0, duration),
-      points: points.map(point => {
-        if (point === null) return null
-        const pair = array(point)
-        if (pair.length !== 2) throw new Error('Un point doit contenir deux coordonnées.')
-        return [number(pair[0], 0, 1), number(pair[1], 0, 1)] satisfies Joint
-      }),
-    }
-  }).sort((a, b) => a.time - b.time)
-  return { videoStart, duration, series, passages, poses }
+export const PHASE_COLORS: Record<LoopPhase, string> = {
+  approach_crawl: '#0e9aa7',
+  flip_turn: '#d97706',
+  underwater_glide: '#0284c7',
+  breakout_exit: '#059669',
 }
 
-export function elapsed(seconds: number) {
-  const whole = Math.floor(seconds)
+export function elapsed(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds))
   const minutes = Math.floor(whole / 60)
   return `${minutes}:${String(whole % 60).padStart(2, '0')}`
 }
 
+export function elapsedTenths(seconds: number): string {
+  const safe = Math.max(0, seconds)
+  const minutes = Math.floor(safe / 60)
+  const rem = safe - minutes * 60
+  return `${minutes}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`
+}
+
 export function nearest<T extends { time: number }>(items: T[], time: number): T | undefined {
+  if (!items.length) return undefined
   let low = 0
   let high = items.length
   while (low < high) {
-    const middle = Math.floor((low + high) / 2)
-    if (items[middle].time < time) low = middle + 1
-    else high = middle
+    const mid = Math.floor((low + high) / 2)
+    if (items[mid].time < time) low = mid + 1
+    else high = mid
   }
   const before = items[low - 1]
   const after = items[low]
   if (!before) return after
   if (!after) return before
   return time - before.time <= after.time - time ? before : after
+}
+
+export function nearestByT<T extends { t: number }>(items: T[], t: number): T | undefined {
+  if (!items.length) return undefined
+  let low = 0
+  let high = items.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (items[mid].t < t) low = mid + 1
+    else high = mid
+  }
+  const before = items[low - 1]
+  const after = items[low]
+  if (!before) return after
+  if (!after) return before
+  return t - before.t <= after.t - t ? before : after
+}
+
+/** Map a cropped-frame normalized point [x, y] to full 1080x1920 video normalized coordinates if needed. */
+export function mapPointToVideo(
+  pt: Joint2D,
+  videoW: number,
+  videoH: number,
+  crop: SwimmingSessionData['poolCrop'],
+): Joint2D {
+  // If user loaded a cropped landscape loop clip (w > h), points are already in [0..1] crop space
+  if (videoW >= videoH) return pt
+  // If user loaded the full vertical phone video (1080x1920), map crop coordinates into full frame
+  const origX = (crop.x + pt[0] * crop.w) / crop.origW
+  const origY = (crop.y + pt[1] * crop.h) / crop.origH
+  return [origX, origY]
+}
+
+/** Parse either a rich SwimmingSessionData JSON or a legacy minimal export_session.py JSON. */
+export function parseImportedSession(input: unknown, fallback: SwimmingSessionData): SwimmingSessionData {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('Un objet JSON est attendu.')
+  }
+  const obj = input as Record<string, unknown>
+  if (Array.isArray(obj.loops) && obj.posesByLoop && typeof obj.posesByLoop === 'object') {
+    return input as SwimmingSessionData
+  }
+  if (typeof obj.videoStart === 'string' && typeof obj.duration === 'number' && obj.series && typeof obj.series === 'object') {
+    const s = obj.series as Record<string, Sample[]>
+    return {
+      ...fallback,
+      videoStart: obj.videoStart,
+      duration: obj.duration,
+      series: {
+        ...fallback.series,
+        heartRateIbi: Array.isArray(s.heartRate) ? s.heartRate : fallback.series.heartRateIbi,
+        oxygen: Array.isArray(s.oxygen) ? s.oxygen : fallback.series.oxygen,
+        position: Array.isArray(s.position) ? s.position : fallback.series.position,
+      },
+    }
+  }
+  throw new Error('Format JSON non reconnu (attendu : export de séance natation).')
 }

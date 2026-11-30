@@ -1,45 +1,37 @@
-# Analyse de natation
+# Analyse de natation (`/swimming`)
 
-La page `/swimming` ouvre un MP4 et un JSON de séance directement dans le navigateur. Conserver la vidéo, la base SQLite et les exports individuels en dehors du dépôt du site.
+La page `/swimming` présente directement la télémétrie anonymisée de la séance du 29 novembre 2026 (43 boucles suivies en 2D et 3D avec `willalexm/vitpose-l-swimxyz`, synchronisées avec les capteurs Oura Ring 5) et permet d’y superposer une vidéo locale (`.mp4` complet ou clips `loop_01.mp4…loop_43.mp4`) **100 % dans le navigateur**.
 
-## Synchroniser la vidéo et Oura
+Conserver les vidéos originales, la base `oura.db`, le numéro de série de la bague et les coordonnées GPS en dehors de ce dépôt public.
 
-1. Examiner les horodatages du MP4 avec `ffprobe -v error -show_format -show_streams VIDEO.mp4`. Vérifier si `creation_time` correspond au début de l’enregistrement et si l’heure du nom de fichier est locale. Renseigner le début confirmé en ISO 8601 avec le fuseau.
-2. Utiliser les points d’ancrage `time_sync` et `rtc_beacon` d’open_oura pour convertir le compteur de la bague en heure UTC. Le BLE importe les événements après la séance, parfois par lots, donc l’heure de téléchargement ne donne pas l’heure de mesure.
-3. L’exporteur calcule le pouls à partir des intervalles interbattements valides et prend la médiane par seconde. La courbe d’oxygénation utilise uniquement les événements avec un pourcentage SpO₂ et un horodatage exploitable. Elle reste vide si la bague fournit seulement un ratio optique R/PI ou si l’enregistrement n’a aucune mesure correspondante.
+## Synchroniser la vidéo et Oura Ring 5
+
+1. Examiner les horodatages du MP4 avec `ffprobe -v error -show_format -show_streams VIDEO.mp4`. Sur Android/Dolby Vision, `creation_time` correspond à la fin d’enregistrement : `creation_time - duration` doit recouper l’horodatage local du nom de fichier (ici `15:53:40.972 UTC` / WET).
+2. Utiliser les ancres `time_sync` et `rtc_beacon` d’`open_oura` pour convertir le compteur interne de la bague en temps UTC.
+3. En natation diurne, Oura Ring 5 bascule des intervalles optiques haute qualité (`0x80`, seulement 5 points `q=1` pendant les 26 min) vers le suivi d’exercice :
+   - **`0x73` (`ehr_trace_event`)** : fenêtres spectrales de 12 s sur 2 canaux ; le suivi Viterbi sur la bande cardiaque (96–172 bpm) sépare la fréquence cardiaque de l’harmonique de cadence de nage (~67–70 coups/min).
+   - **`0x74` (`ehr_acm_intensity_event`)** : intensité d’accéléromètre à 0,5 Hz (794 points).
+   - **`0x50` / `0x46`** : MET et température cutanée (verrouillage thermique de l’eau à 31,1 °C).
+   - **`0x8b` (`spo2_r_pi_event`)** : 0 événement en nage diurne (Oura Ring 5 ne mesure la SpO₂ que la nuit ; la page affiche donc la ligne de base nocturne du 29 nov., 5 509 échantillons, moyenne 95,1 %).
 
 ```bash
 python app/swimming/tools/export_session.py VIDEO.mp4 oura.db session.json \
   --open-oura /path/to/open_oura \
-  --video-start YYYY-MM-DDTHH:MM:SS+01:00 \
+  --video-start 2026-11-29T15:53:40.972+00:00 \
   --vision vision.json
 ```
 
-`--vision` est facultatif. Le JSON associé peut contenir les listes `poses` et `position` du banc d’essai, ainsi que `passages`. Chaque passage contient `start`, `end` et `label`. Les temps sont en secondes depuis la première image. Une pose contient 17 points COCO normalisés par la largeur et la hauteur de l’image. Les points invisibles sont représentés par `null`. Le décalage Oura dans la page déplace uniquement les mesures physiologiques.
+## Pipeline de suivi retenu (caméra sur un seul côté du bassin)
 
-## Comparer les modèles
+1. **Détection des 43 boucles** : scan rapide des images-clés (`-skip_frame nokey`) + masque géométrique du couloir proche (excluant la « Pista Rápida » adjacente).
+2. **Détection chirurgicale du nageur** : fond médian du bassin + delta couleur peau/maillot sur le polygone du couloir proche (élimine les reflets et l’écume).
+3. **Pose 2D + relèvement 3D** : `willalexm/vitpose-l-swimxyz` (`vitpose-l-swimxyz-mv.onnx` + `lifter-swimxyz-realistic.onnx` sur fenêtres glissantes de 27 images) produisant les 17 articulations COCO 2D et 3D en mètres sur chaque boucle (approche crawl, virage culbute, coulée sous-marine, reprise).
 
-- Tester MediaPipe Pose Landmarker Full comme référence CPU, RTMPose-s pour la vitesse, ViTPose Base Simple pour un second estimateur de pose et ViTPose++ Base/SynthPose comme candidats supplémentaires. SynthPose utilise un schéma d’articulations étendu. Mapper uniquement les articulations communes avant de comparer les résultats. [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) · [RTMPose](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) · [ViTPose ONNX](https://huggingface.co/onnx-community/vitpose-base-simple) · [ViTPose++](https://huggingface.co/usyd-community/vitpose-plus-base) · [SynthPose](https://huggingface.co/stanfordmimi/synthpose-vitpose-huge-hf)
-- Utiliser les mêmes images et les mêmes boîtes pour chaque estimateur. Annoter les articulations visibles à l’entrée et à la sortie du champ, pendant les éclaboussures et près de la paroi. Les prédictions manquantes comptent dans le dénominateur du PCK. Vérifier aussi visuellement les inversions gauche/droite.
-- Pour le suivi d’une vidéo entière, initialiser le nageur dans sa ligne d’eau et relancer le suivi à chaque retour dans le champ. Tester SAM 2.1 pour la trajectoire du masque et CoTracker3 pour la continuité des points visibles, avec les mêmes extraits. Mesurer la perte du sujet, les échanges d’identité et le temps de réacquisition. [SAM 2.1](https://huggingface.co/facebook/sam2.1-hiera-small) · [CoTracker3](https://huggingface.co/facebook/cotracker3)
-- Faire tourner les mêmes lots d’images sur T4 et L4 avant d’essayer un GPU plus grand. Comparer la latence médiane et la mémoire. Garder le temps de décodage séparé du temps d’inférence. Annoter les passages sur le seul côté filmé. La position représente un pourcentage horizontal de l’image.
+## Comparatif des modèles (Hugging Face)
 
-Le banc d’essai en Python requiert `opencv-python`, `numpy`, `mediapipe` pour le premier modèle et `rtmlib` pour RTMPose. Installer `onnxruntime` sur CPU ou `onnxruntime-gpu` et un environnement CUDA compatible sur Colab. Les poids attendus sont un fichier MediaPipe `.task`, le `end2end.onnx` RTMPose-s et le `model.onnx` ViTPose Base Simple.
+Le tableau interactif sur `/swimming` compare les modèles évalués sur les mêmes boîtes nageur extraites de la séance (approche, virage, coulée sous-marine et reprise) :
 
-```bash
-python app/swimming/tools/pose_benchmark.py vitpose model.onnx VIDEO.mp4 frames.json vitpose.json --device cuda
-```
-
-`frames.json` est une liste d’objets contenant `time`, `box` sous la forme `[x1, y1, x2, y2]` et éventuellement `visible`, une liste de 17 points de référence ou `null`. Les boîtes et les points sont normalisés dans l’image entière. Les scores bruts des modèles ont des échelles différentes. Comparer le PCK et la couverture sur les points annotés pour sélectionner un modèle, puis ajuster le seuil sur un échantillon distinct.
-
-### Premier essai sur SwimXYZ
-
-Quatre images du quadrant sous-marin de la démo publique. Les boîtes manuelles sont dans `swimxyz-boxes.json`. Pour retrouver le cadrage, extraire le quadrant inférieur droit avec `ffmpeg -i sample.mp4 -vf crop=960:540:960:540 -an underwater.mp4`. Latence CPU médiane sur quatre images avec une itération de préchauffage. [Démo SwimXYZ](https://g-fiche.github.io/research-pages/swimxyz/)
-
-| Modèle | Images avec points émis | Points émis | Latence médiane |
-| --- | ---: | ---: | ---: |
-| MediaPipe Full | 0/4 | 0/68 | 13 ms |
-| RTMPose-s | 3/4 | 36/68 | 9 ms |
-| ViTPose Base Simple | 4/4 | 65/68 | 171 ms |
-
-Ces images ont des boîtes mais aucune coordonnée d’articulation de référence. Le nombre de points émis au seuil brut de 0,30 caractérise la sortie du modèle sur cet échantillon. La précision reste à mesurer sur des points annotés.
+- **Spécialisés natation** : `willalexm/vitpose-l-swimxyz`, `Nobut1/nobut-swimmer-pose` (FP16), `KadyT/Swimmer` (YOLO11-pose 7 pts)
+- **Fondation / Dense / Généralistes** : `facebook/sapiens-pose-0.3b-torchscript`, `usyd-community/vitpose-plus-huge`, `stanfordmimi/synthpose-vitpose-huge-hf`, `usyd-community/vitpose-plus-large`, `usyd-community/vitpose-base-simple`
+- **Temps réel & CPU** : `Ultralytics/yolo11x-pose.pt`, `fashn-ai/DWPose`, `open-mmlab/rtmpose-l`, `open-mmlab/rtmpose-s`, `google/mediapipe-pose-landmarker-full`
+- **Détection & segmentation** : `Ultralytics/yolo11x.pt`, `PekingU/rtdetr_v2_r50vd`, `facebook/sam2.1-hiera-small`
