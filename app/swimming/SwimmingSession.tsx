@@ -63,7 +63,9 @@ export default function SwimmingSession() {
 
   const activeLoop = session.loops[activeLoopIdx] ?? session.loops[0]
   const activeFrames = session.posesByLoop[String(activeLoop?.loop ?? 1)] ?? []
-  const activeClipUrl = activeLoop ? loopClipUrls[activeLoop.loop] : undefined
+  const activeClipUrl = activeLoop
+    ? (loopClipUrls[activeLoop.loop] ?? session.clipUrls?.[String(activeLoop.loop)])
+    : undefined
 
   const handleSelectLoop = useCallback((idx: number) => {
     const clamped = Math.max(0, Math.min(session.loops.length - 1, idx))
@@ -237,10 +239,10 @@ export default function SwimmingSession() {
             />
           )}
 
-          {/* Local Video & Custom JSON Controls */}
+          {/* Local Video & Custom JSON Controls (fallback) */}
           <details className="swim-local-box">
             <summary>
-              Superposer ta vidéo locale (reste 100 % dans ton navigateur){loadedVideoLabel ? ` · ${loadedVideoLabel}` : ''}
+              Option de secours : importer une vidéo locale ou un autre JSON{loadedVideoLabel ? ` · ${loadedVideoLabel}` : ''}
             </summary>
             <div className="swim-local-grid">
               <label>

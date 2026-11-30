@@ -95,6 +95,7 @@ export type SwimmingSessionData = {
   }
   loops: LoopSummary[]
   posesByLoop: Record<string, LoopPoseFrame[]>
+  clipUrls?: Record<string, string>
   benchmarks: {
     gpuName: string
     framesEvaluated: number

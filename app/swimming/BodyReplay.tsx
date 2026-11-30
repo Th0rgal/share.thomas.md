@@ -45,31 +45,40 @@ export default function BodyReplay({
   onTimeSync: (absTime: number) => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const activeVideoSrc = loopClipUrl || videoUrl
+  const isFullVideo = Boolean(videoUrl && !loopClipUrl)
+  const hadVideoRef = useRef(Boolean(activeVideoSrc))
   const [playing, setPlaying] = useState(true)
   const [speed, setSpeed] = useState<number>(0.5)
   const [clipTime, setClipTime] = useState(0)
   const [videoDims, setVideoDims] = useState({ w: 0, h: 0 })
+  const [videoDur, setVideoDur] = useState<number | null>(null)
   const [videoError, setVideoError] = useState('')
-  const [viewMode, setViewMode] = useState<'dual' | 'video'>('dual')
+  const [viewMode, setViewMode] = useState<'dual' | 'video'>(activeVideoSrc ? 'video' : 'dual')
   const [camPreset, setCamPreset] = useState<'iso' | 'side' | 'top'>('iso')
 
-  const clipDur = Math.max(1, loop.end - loop.start)
-  const activeVideoSrc = loopClipUrl || videoUrl
-  const isFullVideo = Boolean(videoUrl && !loopClipUrl)
+  const baseDur = Math.max(1, loop.end - loop.start)
+  const clipDur = !isFullVideo && videoDur && Number.isFinite(videoDur) ? Math.min(baseDur, videoDur) : baseDur
 
-  // Switch automatically to video mode when user loads a local video
+  // Auto-switch to video mode only when transitioning from no-video -> video (preserve manual toggle across loops)
   useEffect(() => {
-    if (activeVideoSrc) setViewMode('video')
+    const hasVideo = Boolean(activeVideoSrc)
+    if (hasVideo && !hadVideoRef.current) setViewMode('video')
+    hadVideoRef.current = hasVideo
   }, [activeVideoSrc])
 
   // Reset clip playback time whenever loop changes
   useEffect(() => {
+    setVideoError('')
+    setVideoDur(null)
     const firstT = frames.length ? frames[0].t : 0
     setClipTime(firstT)
     onTimeSync(loop.start + firstT)
     const v = videoRef.current
     if (v && activeVideoSrc) {
-      v.currentTime = isFullVideo ? loop.start + firstT : firstT
+      if (isFullVideo) {
+        v.currentTime = loop.start + firstT
+      }
       v.playbackRate = speed
       if (playing) void v.play().catch(() => {})
     }
@@ -196,19 +205,27 @@ export default function BodyReplay({
       {viewMode === 'video' && activeVideoSrc ? (
         <div className="swim-video-wrap">
           <video
+            key={activeVideoSrc}
             ref={videoRef}
             src={activeVideoSrc}
             playsInline
             muted
+            autoPlay
+            preload="metadata"
+            crossOrigin="anonymous"
             loop={!isFullVideo}
             controls
             onLoadedMetadata={e => {
               const v = e.currentTarget
               setVideoDims({ w: v.videoWidth, h: v.videoHeight })
-              v.currentTime = isFullVideo ? loop.start + clipTime : clipTime
+              if (Number.isFinite(v.duration) && v.duration > 0) setVideoDur(v.duration)
+              const startAt = isFullVideo ? loop.start + clipTime : Math.min(clipTime, Math.max(0, (v.duration || clipDur) - 0.1))
+              v.currentTime = startAt
               v.playbackRate = speed
               if (playing) void v.play().catch(() => {})
             }}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
             onTimeUpdate={handleVideoTimeUpdate}
             onError={() => setVideoError('Ce navigateur ne peut pas décoder ce flux (utilisez un MP4 H.264 SDR ou les clips extraits loop_XX.mp4).')}
           />
