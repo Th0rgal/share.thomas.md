@@ -99,6 +99,8 @@ export type SwimmingSessionData = {
   benchmarks: {
     gpuName: string
     framesEvaluated: number
+    loopsCovered?: number
+    weightEquivalenceNote?: string
     poseModels: BenchmarkModelRow[]
     detectors: DetectorBenchmarkRow[]
     sam2: Sam2BenchmarkSummary | null

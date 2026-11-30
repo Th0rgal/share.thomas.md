@@ -29,9 +29,9 @@ python app/swimming/tools/export_session.py VIDEO.mp4 oura.db session.json \
 
 ## Comparatif des modèles (Hugging Face)
 
-Le tableau interactif sur `/swimming` compare les modèles évalués sur les mêmes boîtes nageur extraites de la séance (approche, virage, coulée sous-marine et reprise) :
+Le tableau interactif sur `/swimming` compare les modèles évalués sur GPU (`NVIDIA GB10 · dgx-spark`, `PyTorch CUDA` + `onnxruntime-gpu` `CUDAExecutionProvider`) sur **60 images réparties sur les 43 boucles** (approche crawl, virage, coulée sous-marine et reprise), plus deux références CPU (`RTMPose-S` et `MediaPipe Full`) sur le même jeu :
 
-- **Spécialisés natation** : `willalexm/vitpose-l-swimxyz`, `Nobut1/nobut-swimmer-pose` (FP16), `KadyT/Swimmer` (YOLO11-pose 7 pts)
-- **Fondation / Dense / Généralistes** : `facebook/sapiens-pose-0.3b-torchscript`, `usyd-community/vitpose-plus-huge`, `stanfordmimi/synthpose-vitpose-huge-hf`, `usyd-community/vitpose-plus-large`, `usyd-community/vitpose-base-simple`
+- **Spécialisés natation** : `willalexm/vitpose-l-swimxyz`, `Nobut1/nobut-swimmer-pose` (export FP16 vérifié du même checkpoint : 306/306 tenseurs communs, similarité cosinus moyenne `0,999998`, 1,83× plus rapide sur GPU), `KadyT/Swimmer` (YOLO11-pose 7 pts)
+- **Fondation / Dense / Généralistes** : `facebook/sapiens-pose-0.3b-torchscript` (308 points Goliath mappés vers COCO-17), `usyd-community/vitpose-plus-huge`, `stanfordmimi/synthpose-vitpose-huge-hf`, `usyd-community/vitpose-plus-large`, `usyd-community/vitpose-base-simple`
 - **Temps réel & CPU** : `Ultralytics/yolo11x-pose.pt`, `fashn-ai/DWPose`, `open-mmlab/rtmpose-l`, `open-mmlab/rtmpose-s`, `google/mediapipe-pose-landmarker-full`
 - **Détection & segmentation** : `Ultralytics/yolo11x.pt`, `PekingU/rtdetr_v2_r50vd`, `facebook/sam2.1-hiera-small`

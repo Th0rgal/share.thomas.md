@@ -8,12 +8,16 @@ type SortKey = 'detRate' | 'underwaterDetRate' | 'coveragePct' | 'medianMs'
 export default function BenchmarkTable({
   gpuName,
   framesEvaluated,
+  loopsCovered,
+  weightEquivalenceNote,
   poseModels,
   detectors,
   sam2,
 }: {
   gpuName: string
   framesEvaluated: number
+  loopsCovered?: number
+  weightEquivalenceNote?: string
   poseModels: BenchmarkModelRow[]
   detectors: DetectorBenchmarkRow[]
   sam2: Sam2BenchmarkSummary | null
@@ -24,8 +28,8 @@ export default function BenchmarkTable({
   const sorted = useMemo(() => {
     const copy = [...poseModels]
     copy.sort((a, b) => {
-      const av = a[sortBy] ?? (sortAsc ? Infinity : -Infinity)
-      const bv = b[sortBy] ?? (sortAsc ? Infinity : -Infinity)
+      const av = (sortBy === 'medianMs' ? (a.medianMs ?? a.cpuMs ?? null) : a[sortBy]) ?? (sortAsc ? Infinity : -Infinity)
+      const bv = (sortBy === 'medianMs' ? (b.medianMs ?? b.cpuMs ?? null) : b[sortBy]) ?? (sortAsc ? Infinity : -Infinity)
       return sortAsc ? av - bv : bv - av
     })
     return copy
@@ -46,8 +50,9 @@ export default function BenchmarkTable({
       <div className="swim-section-head">
         <h2>Comparatif des modèles IA (Hugging Face · {gpuName})</h2>
         <p>
-          Évaluation sur les mêmes boîtes nageur extraites de la séance ({framesEvaluated} images couvrant approche crawl,
-          virage culbute, coulée sous-marine et reprise). Inférence chronométrée hors décodage vidéo.
+          Évaluation sur les mêmes boîtes nageur extraites de la séance ({framesEvaluated} images
+          {loopsCovered ? ` réparties sur les ${loopsCovered} boucles` : ''} : approche crawl, virage culbute, coulée
+          sous-marine et reprise). Inférence {isGpu ? 'GPU CUDA' : 'CPU'} chronométrée hors décodage vidéo.
         </p>
       </div>
 
@@ -104,12 +109,16 @@ export default function BenchmarkTable({
                   {row.coveragePct !== null && <small> ({row.coveragePct} %)</small>}
                 </td>
                 <td className="swim-num">
-                  {row.medianMs !== null ? `${row.medianMs.toFixed(1)} ms` : '—'}
-                  {row.cpuMs ? <small> · CPU {Math.round(row.cpuMs)} ms</small> : null}
+                  {row.medianMs !== null
+                    ? `${row.medianMs.toFixed(1)} ms`
+                    : row.cpuMs !== null && row.cpuMs !== undefined
+                      ? `CPU ${row.cpuMs.toFixed(1)} ms`
+                      : '—'}
+                  {row.medianMs !== null && row.cpuMs ? <small>CPU {Math.round(row.cpuMs)} ms</small> : null}
                 </td>
                 <td className="swim-num">
                   {row.peakVramMb ? `${Math.round(row.peakVramMb)} Mo` : row.runtime}
-                  {row.boneCv !== null && <small> · CV {row.boneCv.toFixed(2)}</small>}
+                  {row.boneCv !== null && <small>CV {row.boneCv.toFixed(2)}</small>}
                 </td>
                 <td className="swim-notes">{row.notes}</td>
               </tr>
@@ -142,7 +151,7 @@ export default function BenchmarkTable({
             <h3>Suivi par masque (SAM 2.1)</h3>
             <p>
               <a href={`https://huggingface.co/${sam2.hfRepo}`} target="_blank" rel="noreferrer">{sam2.hfRepo}</a>{' '}
-              segmente la silhouette complète à travers les éclaboussures et la réfraction.
+              segmente la silhouette complète à travers les éclaboussures et la réfraction ({sam2.frames} images).
             </p>
             <ul>
               <li>IoU moyen : <b>{sam2.meanIou !== null ? sam2.meanIou.toFixed(3) : '—'}</b> (sous l’eau :{' '}
@@ -153,15 +162,22 @@ export default function BenchmarkTable({
           </article>
         )}
 
+        {weightEquivalenceNote && (
+          <article className="swim-card">
+            <h3>Vérification des poids SwimXYZ (FP32 vs FP16)</h3>
+            <p>{weightEquivalenceNote}</p>
+          </article>
+        )}
+
         <article className="swim-card is-accent">
           <h3>Pipeline retenu pour les 43 boucles</h3>
           <p>
             <strong>Masque géométrique couloir proche + détection peau/maillot → <code>willalexm/vitpose-l-swimxyz</code> (2D) → <code>lifter-swimxyz-realistic</code> (3D)</strong>.
           </p>
           <p>
-            Les modèles COCO généralistes décrochent sous l’eau ou projettent des membres fantômes dans les gerbes
-            d’écume. Le fine-tuning multi-vues SwimXYZ conserve les 17 articulations en crawl comme en coulée
-            sous-marine tout en permettant le relèvement 3D en mètres.
+            Sur les 60 images réparties sur les 43 boucles, les deux exports SwimXYZ dominent largement (93,3 % de
+            détection, 100 % sous l’eau, 14,2/17 articulations), la variante FP16 (<code>Nobut1</code>) tournant
+            1,83× plus vite sur GPU (6,9 ms/img).
           </p>
         </article>
       </div>
