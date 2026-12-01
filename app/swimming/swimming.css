@@ -290,9 +290,110 @@
 .swim-card p, .swim-card li { font-size: 0.83rem; color: var(--ink-body); line-height: 1.5; }
 .swim-card ul { margin: 0.5rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.35rem; }
 
+/* V2 60 fps stage (Video + 2D overlay alongside Depth-Sorted 3D Muscle Mannequin) */
+.swim-replay { margin-top: 0.6rem; border: 1px solid var(--rule); border-radius: 0.65rem; padding: 0.8rem; background: var(--paper); }
+.swim-replay-bar {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: 0.55rem; padding-bottom: 0.65rem; margin-bottom: 0.65rem; border-bottom: 1px solid var(--rule);
+}
+.swim-replay-title { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-size: 0.85rem; }
+.swim-badge {
+  display: inline-block; font-size: 0.72rem; font-weight: 650; padding: 0.16rem 0.55rem;
+  border-radius: 999px; color: #fff; white-space: nowrap;
+}
+.swim-muted { font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.swim-replay-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.swim-replay-modes button, .swim-speeds button {
+  border: 1px solid var(--rule-strong); background: var(--wash); color: var(--ink);
+  border-radius: 0.38rem; padding: 0.25rem 0.52rem; font: inherit; font-size: 0.74rem; cursor: pointer;
+}
+.swim-replay-modes button.is-on, .swim-speeds button.is-on {
+  background: var(--pool-accent); color: #071724; border-color: transparent; font-weight: 650;
+}
+.swim-controls {
+  display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+  margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--rule);
+}
+.swim-controls input[type='range'] { flex: 1; min-width: 140px; accent-color: var(--pool-accent); }
+.swim-speeds { display: inline-flex; gap: 0.25rem; }
+.swim-loop-metrics {
+  margin-top: 0.65rem; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 0.45rem;
+}
+.swim-loop-metrics > div {
+  background: var(--wash); border: 1px solid var(--rule); border-radius: 0.45rem;
+  padding: 0.4rem 0.55rem; display: grid; gap: 0.1rem;
+}
+.swim-loop-metrics span { font-size: 0.67rem; color: var(--ink-muted); }
+.swim-loop-metrics strong { font-family: var(--font-mono); font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+
+.swim-v2-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: stretch;
+}
+.swim-video-wrap { position: relative; border-radius: 0.55rem; overflow: hidden; background: #071724; aspect-ratio: 960 / 682; }
+.swim-video-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.swim-overlay-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.swim-video-err {
+  position: absolute; bottom: 0.5rem; left: 0.5rem; right: 0.5rem;
+  background: rgba(15, 23, 42, 0.86); color: #fde68a; font-size: 0.76rem;
+  padding: 0.35rem 0.55rem; border-radius: 0.35rem;
+}
+.swim-canvas-box { position: relative; border-radius: 0.55rem; overflow: hidden; background: #071724; min-height: 230px; }
+.swim-2d-canvas, .swim-3d-canvas { width: 100%; height: 100%; display: block; }
+.swim-3d-scale {
+  position: absolute; bottom: 0.5rem; left: 0.6rem; right: 0.6rem;
+  display: flex; align-items: center; gap: 0.45rem;
+  font-family: var(--font-mono); font-size: 0.66rem; color: rgba(248, 250, 252, 0.76);
+  pointer-events: none;
+}
+.swim-3d-scale i {
+  flex: 1; height: 5px; border-radius: 999px;
+  background: linear-gradient(90deg, #4b6b84 0%, #0e9aa7 40%, #d97706 70%, #e11d48 100%);
+}
+.swim-cam-pills { display: inline-flex; gap: 0.25rem; }
+
+/* Musculoskeletal 10-group activation panel */
+.swim-muscle-panel {
+  margin-top: 0.85rem;
+  padding: 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.6rem;
+  background: var(--wash);
+}
+.swim-muscle-head { display: flex; justify-content: space-between; gap: 0.75rem; align-items: flex-start; flex-wrap: wrap; }
+.swim-muscle-head h3 { margin: 0; font-size: 0.9rem; }
+.swim-muscle-head p { margin: 0.25rem 0 0; font-size: 0.75rem; color: var(--ink-muted); max-width: 60ch; line-height: 1.45; }
+.swim-power-pill {
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: 0.45rem;
+  padding: 0.3rem 0.6rem; text-align: right; white-space: nowrap;
+}
+.swim-power-pill span { display: block; font-size: 0.66rem; color: var(--ink-muted); }
+.swim-power-pill strong { font-family: var(--font-mono); font-size: 0.92rem; }
+.swim-muscle-bars {
+  margin-top: 0.7rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.42rem 0.9rem;
+}
+.swim-mbar.is-inferred { opacity: 0.82; }
+.swim-mbar-label { display: flex; align-items: baseline; gap: 0.35rem; font-size: 0.74rem; margin-bottom: 0.16rem; }
+.swim-mbar-label span { color: var(--ink-body); }
+.swim-mbar-label em { font-style: normal; font-size: 0.64rem; color: var(--ink-muted); border: 1px solid var(--rule-strong); border-radius: 999px; padding: 0 0.3rem; }
+.swim-mbar-label b { margin-left: auto; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 0.73rem; }
+.swim-mbar-track { height: 6px; border-radius: 999px; background: var(--paper-raised); border: 1px solid var(--rule); overflow: hidden; }
+.swim-mbar-fill { height: 100%; border-radius: 999px; transition: width 90ms linear; }
+.swim-muscle-chart-wrap { margin-top: 0.75rem; }
+.swim-muscle-legend { display: flex; flex-wrap: wrap; gap: 0.7rem; font-size: 0.7rem; margin-bottom: 0.25rem; }
+.swim-muscle-svg { width: 100%; height: auto; display: block; cursor: pointer; background: var(--paper-raised); border: 1px solid var(--rule); border-radius: 0.45rem; }
+.swim-bio-summary { margin-top: 1.75rem; }
+
 @media (max-width: 940px) {
   .swim-workspace { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
-  .swim-dual-canvas { grid-template-columns: minmax(0, 1fr); }
+  .swim-dual-canvas, .swim-v2-stage, .swim-muscle-bars { grid-template-columns: minmax(0, 1fr); }
 }
