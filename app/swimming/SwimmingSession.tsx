@@ -370,6 +370,8 @@ export default function SwimmingSession() {
       <BenchmarkTable
         gpuName={session.benchmarks.gpuName}
         framesEvaluated={session.benchmarks.framesEvaluated}
+        loopsCovered={session.benchmarks.loopsCovered}
+        weightEquivalenceNote={session.benchmarks.weightEquivalenceNote}
         poseModels={session.benchmarks.poseModels}
         detectors={session.benchmarks.detectors}
         sam2={session.benchmarks.sam2}
