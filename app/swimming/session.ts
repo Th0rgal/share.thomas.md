@@ -9,9 +9,44 @@ export type LoopPoseFrame = {
   absTime: number
   phase: LoopPhase
   cx: number
+  conf?: number
+  pW?: number
   points: (Joint2D | null)[]
   points3d?: Joint3D[]
+  muscles?: number[]
+  musclesLR?: number[]
 }
+
+export type LoopPoseFile = {
+  loop: number
+  fps: number
+  muscleOrder: string[]
+  muscleOrderLR?: string[]
+  frames: LoopPoseFrame[]
+}
+
+export type MuscleMeta = {
+  id: string
+  label: string
+  shortLabel: string
+  zone: 'bras_dos' | 'tronc' | 'jambes'
+  lrIdx: [number, number]
+  role: string
+  inferred?: boolean
+}
+
+export const MUSCLE_META: MuscleMeta[] = [
+  { id: 'latissimus_dorsi', label: 'Grand dorsal', shortLabel: 'Dorsaux', zone: 'bras_dos', lrIdx: [0, 1], role: 'Traction sous-marine principale' },
+  { id: 'pectoralis_major', label: 'Grand pectoral', shortLabel: 'Pectoraux', zone: 'bras_dos', lrIdx: [2, 3], role: 'Prise d’appui & balayage interne' },
+  { id: 'deltoids', label: 'Deltoïdes', shortLabel: 'Épaules', zone: 'bras_dos', lrIdx: [4, 5], role: 'Retour aérien coude haut' },
+  { id: 'triceps', label: 'Triceps brachial', shortLabel: 'Triceps', zone: 'bras_dos', lrIdx: [6, 7], role: 'Extension finale de poussée' },
+  { id: 'biceps', label: 'Biceps brachial', shortLabel: 'Biceps', zone: 'bras_dos', lrIdx: [8, 9], role: 'Maintien du coude haut en appui' },
+  { id: 'obliques_core', label: 'Obliques & gainage', shortLabel: 'Obliques', zone: 'tronc', lrIdx: [10, 11], role: 'Roulis thoraco-lombaire alterné' },
+  { id: 'rectus_abdominis', label: 'Abdos & rachis', shortLabel: 'Abdos/Dos', zone: 'tronc', lrIdx: [12, 13], role: 'Enroulement culbute & ondulation', inferred: true },
+  { id: 'quadriceps', label: 'Quadriceps', shortLabel: 'Quadriceps', zone: 'jambes', lrIdx: [14, 15], role: 'Poussée murale & battement descendant' },
+  { id: 'glutes_hamstrings', label: 'Fessiers & ischios', shortLabel: 'Fessiers', zone: 'jambes', lrIdx: [16, 17], role: 'Battement montant & gainage bassin' },
+  { id: 'calves', label: 'Mollets', shortLabel: 'Mollets', zone: 'jambes', lrIdx: [18, 19], role: 'Fouetté cheville & impulsion murale', inferred: true },
+]
 
 export type LoopSummary = {
   loop: number
@@ -25,10 +60,32 @@ export type LoopSummary = {
   glideSpeedPctS: number | null
   medianElbowDeg: number | null
   medianBodyPitchDeg: number | null
+  meanPowerW?: number | null
+  peakMuscles?: Record<string, number>
   hrEhrMean: number | null
   acmMean: number | null
   metMean: number | null
   skinTempMean: number | null
+}
+
+export type BiomechanicsSummary = {
+  pipelineLabel: string
+  framesAnalyzed: number
+  absentTrimmedFrames: number
+  bigJumpsCount: number
+  maxBoneLengthErrMm: number
+  meanJointPowerW: number
+  estGrossMetabolicW: number
+  ouraImpliedMetabolicW: number
+  medianPelvisResidualBw: number | null
+  bitcnAb: {
+    split: string
+    maskedMaeReductionPct: number
+    jerkReductionPct: number
+    wristAmplitudeRatio: number
+    adopted: boolean
+  }
+  quorumNotes: string
 }
 
 export type OvernightSpo2Baseline = {
@@ -95,7 +152,9 @@ export type SwimmingSessionData = {
   }
   loops: LoopSummary[]
   posesByLoop: Record<string, LoopPoseFrame[]>
+  posesBaseUrl?: string
   clipUrls?: Record<string, string>
+  biomechanics?: BiomechanicsSummary
   benchmarks: {
     gpuName: string
     framesEvaluated: number
@@ -169,6 +228,73 @@ export function nearestByT<T extends { t: number }>(items: T[], t: number): T | 
   if (!before) return after
   if (!after) return before
   return t - before.t <= after.t - t ? before : after
+}
+
+/** Smooth gap-aware interpolation between two LoopPoseFrames (never bridges gaps > 0.22s,
+ * uses monotone Hermite / smoothstep on 3D & muscles so bone motion stays silky at 60 fps without overshoot).
+ */
+export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPoseFrame | undefined {
+  if (!frames.length) return undefined
+  if (t <= frames[0].t) return frames[0]
+  if (t >= frames[frames.length - 1].t) return frames[frames.length - 1]
+  let lo = 0
+  let hi = frames.length - 1
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1
+    if (frames[mid].t <= t) lo = mid
+    else hi = mid
+  }
+  const a = frames[lo]
+  const b = frames[hi]
+  const dt = b.t - a.t
+  if (dt <= 1e-4 || dt > 0.22) {
+    return t - a.t <= b.t - t ? a : b
+  }
+  const u = Math.max(0, Math.min(1, (t - a.t) / dt))
+  // Smoothstep Hermite blend (zero overshoot at flip-turn reversals!)
+  const s = u * u * (3 - 2 * u)
+  const points: (Joint2D | null)[] = a.points.map((pa, idx) => {
+    const pb = b.points[idx]
+    if (pa && pb) return [pa[0] + (pb[0] - pa[0]) * s, pa[1] + (pb[1] - pa[1]) * s]
+    return u < 0.5 ? pa : pb
+  })
+  let points3d: Joint3D[] | undefined
+  if (a.points3d && b.points3d && a.points3d.length === b.points3d.length) {
+    points3d = a.points3d.map((pa, idx) => {
+      const pb = b.points3d![idx]
+      return [
+        pa[0] + (pb[0] - pa[0]) * s,
+        pa[1] + (pb[1] - pa[1]) * s,
+        pa[2] + (pb[2] - pa[2]) * s,
+      ]
+    })
+  } else {
+    points3d = u < 0.5 ? a.points3d : b.points3d
+  }
+  let muscles: number[] | undefined
+  if (a.muscles && b.muscles && a.muscles.length === b.muscles.length) {
+    muscles = a.muscles.map((ma, idx) => Math.max(0, Math.min(1, ma + (b.muscles![idx] - ma) * s)))
+  } else {
+    muscles = u < 0.5 ? a.muscles : b.muscles
+  }
+  let musclesLR: number[] | undefined
+  if (a.musclesLR && b.musclesLR && a.musclesLR.length === b.musclesLR.length) {
+    musclesLR = a.musclesLR.map((ma, idx) => Math.max(0, Math.min(1, ma + (b.musclesLR![idx] - ma) * s)))
+  } else {
+    musclesLR = u < 0.5 ? a.musclesLR : b.musclesLR
+  }
+  return {
+    t,
+    absTime: a.absTime + (b.absTime - a.absTime) * u,
+    phase: u < 0.5 ? a.phase : b.phase,
+    cx: a.cx + (b.cx - a.cx) * s,
+    conf: a.conf !== undefined && b.conf !== undefined ? a.conf + (b.conf - a.conf) * s : (a.conf ?? b.conf),
+    pW: a.pW !== undefined && b.pW !== undefined ? a.pW + (b.pW - a.pW) * s : (a.pW ?? b.pW),
+    points,
+    points3d,
+    muscles,
+    musclesLR,
+  }
 }
 
 /** Map a cropped-frame normalized point [x, y] to full 1080x1920 video normalized coordinates if needed. */
