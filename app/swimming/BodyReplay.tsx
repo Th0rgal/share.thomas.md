@@ -528,16 +528,10 @@ export default function BodyReplay({
     }
 
     const { yaw, pitch } = orbitRef.current
-    // Compute smooth body center so the full 2.1m extended swimmer stays centered in every view & flip turn
-    let bx = 0
-    let by = 0
-    let bz = 0
-    for (let i = 0; i < pts3.length; i++) {
-      bx += pts3[i][0]
-      by += pts3[i][1]
-      bz += pts3[i][2]
-    }
-    const bodyCenter: Vec3 = [bx / pts3.length, by / pts3.length, bz / pts3.length]
+    // Rock-steady anatomical torso midpoint (avoids camera jitter when arms/legs extend!)
+    const rawMidSh = vLerp(pts3[5] as Vec3, pts3[6] as Vec3, 0.5)
+    const rawMidHip = vLerp(pts3[11] as Vec3, pts3[12] as Vec3, 0.5)
+    const bodyCenter: Vec3 = vLerp(rawMidHip, rawMidSh, 0.42)
     const scale = Math.min(W * 0.37, H * 0.41)
     const cx = W * 0.5
     const cy = H * 0.51
@@ -547,20 +541,23 @@ export default function BodyReplay({
       return [cx + pr[0] * scale, cy + pr[1] * scale, pr[2]]
     }
 
-    // 3D perspective waterline grid plane at y = -0.16 m (rotates faithfully with 360° orbit!)
+    // 3D perspective waterline grid plane at y = -0.16 m with gentle swim-flow drift!
     const waterY = -0.16
+    const flowPhase = (((frame?.cx ?? 0.5) * 7.4) % 0.5 + 0.5) % 0.5
     ctx.save()
     ctx.strokeStyle = 'rgba(125,211,252,0.11)'
     ctx.lineWidth = 0.85
     for (const zGrid of [-0.6, -0.3, 0, 0.3, 0.6]) {
-      const a = toScreen([bodyCenter[0] - 1.15, waterY, zGrid])
-      const b = toScreen([bodyCenter[0] + 1.15, waterY, zGrid])
+      const a = toScreen([bodyCenter[0] - 1.2, waterY, zGrid])
+      const b = toScreen([bodyCenter[0] + 1.2, waterY, zGrid])
       ctx.beginPath()
       ctx.moveTo(a[0], a[1])
       ctx.lineTo(b[0], b[1])
       ctx.stroke()
     }
-    for (const xOff of [-1.0, -0.5, 0, 0.5, 1.0]) {
+    for (let k = -2; k <= 3; k++) {
+      const xOff = k * 0.5 - flowPhase
+      if (xOff < -1.2 || xOff > 1.2) continue
       const a = toScreen([bodyCenter[0] + xOff, waterY, -0.6])
       const b = toScreen([bodyCenter[0] + xOff, waterY, 0.6])
       ctx.beginPath()

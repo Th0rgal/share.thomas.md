@@ -230,8 +230,19 @@ export function nearestByT<T extends { t: number }>(items: T[], t: number): T | 
   return t - before.t <= after.t - t ? before : after
 }
 
-/** Smooth gap-aware interpolation between two LoopPoseFrames (never bridges gaps > 0.22s,
- * uses monotone Hermite / smoothstep on 3D & muscles so bone motion stays silky at 60 fps without overshoot).
+function catmullRom(p0: number, p1: number, p2: number, p3: number, u: number): number {
+  const u2 = u * u
+  const u3 = u2 * u
+  return 0.5 * (
+    2 * p1 +
+    (-p0 + p2) * u +
+    (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 +
+    (-p0 + 3 * p1 - 3 * p2 + p3) * u3
+  )
+}
+
+/** C^1 continuous Catmull-Rom 60 fps interpolation across dense 15 fps pose frames.
+ * Eliminates the 15 Hz start-stop pulsing of smoothstep in 0.25x / 0.5x slow motion.
  */
 export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPoseFrame | undefined {
   if (!frames.length) return undefined
@@ -247,39 +258,56 @@ export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPo
   const a = frames[lo]
   const b = frames[hi]
   const dt = b.t - a.t
-  if (dt <= 1e-4 || dt > 0.22) {
+  if (dt <= 1e-4 || dt > 0.35) {
     return t - a.t <= b.t - t ? a : b
   }
   const u = Math.max(0, Math.min(1, (t - a.t) / dt))
-  // Smoothstep Hermite blend (zero overshoot at flip-turn reversals!)
-  const s = u * u * (3 - 2 * u)
+  const f0 = frames[Math.max(0, lo - 1)]
+  const f3 = frames[Math.min(frames.length - 1, hi + 1)]
+  const useCubic = b.t - f0.t <= 0.35 && f3.t - a.t <= 0.35
+
   const points: (Joint2D | null)[] = a.points.map((pa, idx) => {
     const pb = b.points[idx]
-    if (pa && pb) return [pa[0] + (pb[0] - pa[0]) * s, pa[1] + (pb[1] - pa[1]) * s]
+    if (pa && pb) return [pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u]
     return u < 0.5 ? pa : pb
   })
+
   let points3d: Joint3D[] | undefined
   if (a.points3d && b.points3d && a.points3d.length === b.points3d.length) {
+    const hasCubic3d =
+      useCubic &&
+      f0.points3d?.length === a.points3d.length &&
+      f3.points3d?.length === a.points3d.length
     points3d = a.points3d.map((pa, idx) => {
       const pb = b.points3d![idx]
+      if (hasCubic3d) {
+        const p0 = f0.points3d![idx]
+        const p3 = f3.points3d![idx]
+        return [
+          catmullRom(p0[0], pa[0], pb[0], p3[0], u),
+          catmullRom(p0[1], pa[1], pb[1], p3[1], u),
+          catmullRom(p0[2], pa[2], pb[2], p3[2], u),
+        ]
+      }
       return [
-        pa[0] + (pb[0] - pa[0]) * s,
-        pa[1] + (pb[1] - pa[1]) * s,
-        pa[2] + (pb[2] - pa[2]) * s,
+        pa[0] + (pb[0] - pa[0]) * u,
+        pa[1] + (pb[1] - pa[1]) * u,
+        pa[2] + (pb[2] - pa[2]) * u,
       ]
     })
   } else {
     points3d = u < 0.5 ? a.points3d : b.points3d
   }
+
   let muscles: number[] | undefined
   if (a.muscles && b.muscles && a.muscles.length === b.muscles.length) {
-    muscles = a.muscles.map((ma, idx) => Math.max(0, Math.min(1, ma + (b.muscles![idx] - ma) * s)))
+    muscles = a.muscles.map((ma, idx) => Math.max(0, Math.min(1, ma + (b.muscles![idx] - ma) * u)))
   } else {
     muscles = u < 0.5 ? a.muscles : b.muscles
   }
   let musclesLR: number[] | undefined
   if (a.musclesLR && b.musclesLR && a.musclesLR.length === b.musclesLR.length) {
-    musclesLR = a.musclesLR.map((ma, idx) => Math.max(0, Math.min(1, ma + (b.musclesLR![idx] - ma) * s)))
+    musclesLR = a.musclesLR.map((ma, idx) => Math.max(0, Math.min(1, ma + (b.musclesLR![idx] - ma) * u)))
   } else {
     musclesLR = u < 0.5 ? a.musclesLR : b.musclesLR
   }
@@ -287,9 +315,9 @@ export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPo
     t,
     absTime: a.absTime + (b.absTime - a.absTime) * u,
     phase: u < 0.5 ? a.phase : b.phase,
-    cx: a.cx + (b.cx - a.cx) * s,
-    conf: a.conf !== undefined && b.conf !== undefined ? a.conf + (b.conf - a.conf) * s : (a.conf ?? b.conf),
-    pW: a.pW !== undefined && b.pW !== undefined ? a.pW + (b.pW - a.pW) * s : (a.pW ?? b.pW),
+    cx: a.cx + (b.cx - a.cx) * u,
+    conf: a.conf !== undefined && b.conf !== undefined ? a.conf + (b.conf - a.conf) * u : (a.conf ?? b.conf),
+    pW: a.pW !== undefined && b.pW !== undefined ? a.pW + (b.pW - a.pW) * u : (a.pW ?? b.pW),
     points,
     points3d,
     muscles,
