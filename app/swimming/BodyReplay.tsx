@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MusclePanel, { activationColor } from './MusclePanel'
 import {
   COCO_BONES,
+  MUSCLE_META,
   PHASE_COLORS,
   PHASE_LABELS,
   elapsedTenths,
@@ -19,52 +20,77 @@ import {
 const LEFT_JOINTS = new Set([1, 3, 5, 7, 9, 11, 13, 15])
 const RIGHT_JOINTS = new Set([2, 4, 6, 8, 10, 12, 14, 16])
 
-function project3D(pt: Joint3D, yawDeg: number, pitchDeg: number): [number, number, number] {
+type Vec3 = [number, number, number]
+type CamPreset = 'iso' | 'side' | 'back' | 'top' | 'custom'
+
+const CAM_PRESETS: Record<Exclude<CamPreset, 'custom'>, { yaw: number; pitch: number; label: string }> = {
+  iso: { yaw: 26, pitch: -24, label: '3D Iso' },
+  side: { yaw: 0, pitch: -8, label: 'Profil' },
+  back: { yaw: -22, pitch: -54, label: 'Dos' },
+  top: { yaw: 0, pitch: -78, label: 'Dessus' },
+}
+
+function vAdd(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+function vSub(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+function vScale(a: Vec3, s: number): Vec3 {
+  return [a[0] * s, a[1] * s, a[2] * s]
+}
+function vLerp(a: Vec3, b: Vec3, t: number): Vec3 {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+function vDot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+function vCross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+function vNorm(a: Vec3): Vec3 {
+  const n = Math.hypot(a[0], a[1], a[2])
+  return n > 1e-6 ? [a[0] / n, a[1] / n, a[2] / n] : [0, 1, 0]
+}
+
+function project3D(pt: Joint3D, yawDeg: number, pitchDeg: number): Vec3 {
   const yaw = (yawDeg * Math.PI) / 180
   const pitch = (pitchDeg * Math.PI) / 180
   const [x, y, z] = pt
-  const x1 = x * Math.cos(yaw) + z * Math.sin(yaw)
-  const z1 = -x * Math.sin(yaw) + z * Math.cos(yaw)
-  const y2 = y * Math.cos(pitch) - z1 * Math.sin(pitch)
-  const z2 = y * Math.sin(pitch) + z1 * Math.cos(pitch)
+  const cy = Math.cos(yaw)
+  const sy = Math.sin(yaw)
+  const cp = Math.cos(pitch)
+  const sp = Math.sin(pitch)
+  const x1 = x * cy + z * sy
+  const z1 = -x * sy + z * cy
+  const y2 = y * cp - z1 * sp
+  const z2 = y * sp + z1 * cp
   return [x1, y2, z2]
 }
 
-type MuscleCapsuleSpec = {
-  a: number | 'midSh' | 'midHip' | 'midTorso'
-  b: number | 'midSh' | 'midHip' | 'midTorso'
-  muscleIdx: number
-  radius: number
-  inferred?: boolean
+/** Parse rgba(...) into [r,g,b] for directional 3D muscle shading gradients. */
+function activationRgb(a: number): [number, number, number] {
+  const c = Math.max(0, Math.min(1, a))
+  if (c < 0.38) {
+    const u = c / 0.38
+    return [Math.round(68 + (14 - 68) * u), Math.round(96 + (165 - 96) * u), Math.round(124 + (178 - 124) * u)]
+  }
+  if (c < 0.68) {
+    const u = (c - 0.38) / 0.3
+    return [Math.round(14 + (234 - 14) * u), Math.round(165 + (138 - 165) * u), Math.round(178 + (18 - 178) * u)]
+  }
+  const u = (c - 0.68) / 0.32
+  return [Math.round(234 + (239 - 234) * u), Math.round(138 + (35 - 138) * u), Math.round(18 + (60 - 18) * u)]
 }
 
-/** ~20 anatomical muscle-group capsules mapped to the 10-group activation vector:
- * 0:lat, 1:pec, 2:delt, 3:triceps, 4:biceps, 5:obliques, 6:abs, 7:quads, 8:glutes/hams, 9:calves
- */
-const MUSCLE_CAPSULES: MuscleCapsuleSpec[] = [
-  // Torso: lats (shoulder -> midHip flanks), pecs (shoulders -> midSh), obliques, abs
-  { a: 5, b: 11, muscleIdx: 0, radius: 10 },
-  { a: 6, b: 12, muscleIdx: 0, radius: 10 },
-  { a: 5, b: 'midSh', muscleIdx: 1, radius: 9 },
-  { a: 6, b: 'midSh', muscleIdx: 1, radius: 9 },
-  { a: 'midSh', b: 'midHip', muscleIdx: 6, radius: 11, inferred: true },
-  { a: 5, b: 12, muscleIdx: 5, radius: 6 },
-  { a: 6, b: 11, muscleIdx: 5, radius: 6 },
-  // Arms: delts (proximal upper arm), triceps/biceps (upper arm & forearm)
-  { a: 5, b: 7, muscleIdx: 2, radius: 7.5 },
-  { a: 6, b: 8, muscleIdx: 2, radius: 7.5 },
-  { a: 7, b: 9, muscleIdx: 3, radius: 5.5 },
-  { a: 8, b: 10, muscleIdx: 3, radius: 5.5 },
-  // Legs: quads (thigh front), glutes/hams (hip -> knee), calves (shank, inferred)
-  { a: 11, b: 13, muscleIdx: 7, radius: 9 },
-  { a: 12, b: 14, muscleIdx: 7, radius: 9 },
-  { a: 'midHip', b: 13, muscleIdx: 8, radius: 7 },
-  { a: 'midHip', b: 14, muscleIdx: 8, radius: 7 },
-  { a: 13, b: 15, muscleIdx: 9, radius: 6, inferred: true },
-  { a: 14, b: 16, muscleIdx: 9, radius: 6, inferred: true },
-]
+function shadeRgba(rgb: [number, number, number], factor: number, alpha: number): string {
+  const r = Math.max(0, Math.min(255, Math.round(rgb[0] * factor)))
+  const g = Math.max(0, Math.min(255, Math.round(rgb[1] * factor)))
+  const b = Math.max(0, Math.min(255, Math.round(rgb[2] * factor)))
+  return `rgba(${r},${g},${b},${alpha.toFixed(3)})`
+}
 
-function drawTaperedCapsule(
+function drawLimbShell(
   ctx: CanvasRenderingContext2D,
   x1: number,
   y1: number,
@@ -72,32 +98,196 @@ function drawTaperedCapsule(
   y2: number,
   r1: number,
   r2: number,
-  fill: string,
-  dashed = false,
+  baseRgb: [number, number, number] = [30, 52, 70],
+  alpha = 0.94,
 ) {
   const dx = x2 - x1
   const dy = y2 - y1
   const len = Math.hypot(dx, dy)
-  if (len < 1.5) return
+  if (len < 1.2) return
   const nx = -dy / len
   const ny = dx / len
+  const mx = 0.5 * (x1 + x2)
+  const my = 0.5 * (y1 + y2)
+  const rMax = Math.max(r1, r2)
+  const grad = ctx.createLinearGradient(mx - nx * rMax, my - ny * rMax, mx + nx * rMax, my + ny * rMax)
+  grad.addColorStop(0, shadeRgba(baseRgb, 1.42, alpha))
+  grad.addColorStop(0.45, shadeRgba(baseRgb, 1.0, alpha))
+  grad.addColorStop(1, shadeRgba(baseRgb, 0.55, alpha))
+
   ctx.beginPath()
   ctx.moveTo(x1 + nx * r1, y1 + ny * r1)
   ctx.lineTo(x2 + nx * r2, y2 + ny * r2)
-  ctx.arc(x2, y2, r2, Math.atan2(ny, nx), Math.atan2(-ny, -nx), false)
+  ctx.arc(x2, y2, r2, Math.atan2(ny, nx), Math.atan2(-ny, -nx), true)
   ctx.lineTo(x1 - nx * r1, y1 - ny * r1)
-  ctx.arc(x1, y1, r1, Math.atan2(-ny, -nx), Math.atan2(ny, nx), false)
+  ctx.arc(x1, y1, r1, Math.atan2(-ny, -nx), Math.atan2(ny, nx), true)
   ctx.closePath()
-  ctx.fillStyle = fill
+  ctx.fillStyle = grad
   ctx.fill()
-  if (dashed) {
-    ctx.save()
-    ctx.setLineDash([3, 3])
-    ctx.strokeStyle = 'rgba(255,255,255,0.42)'
-    ctx.lineWidth = 1
-    ctx.stroke()
-    ctx.restore()
+  ctx.strokeStyle = 'rgba(148,184,210,0.22)'
+  ctx.lineWidth = 0.75
+  ctx.stroke()
+}
+
+/** Draw a fusiform, tendon-tapered anatomical muscle belly with 3D lighting & longitudinal fiber striations. */
+function drawFusiformBelly(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  bellyWidth: number,
+  act: number,
+  shade: number,
+  alpha: number,
+  striations: number,
+  selected: boolean,
+  inferred: boolean,
+  curveBias = 0,
+) {
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const len = Math.hypot(dx, dy)
+  if (len < 2.2) return
+  const ux = dx / len
+  const uy = dy / len
+  const nx = -uy
+  const ny = ux
+  const w = bellyWidth * (0.88 + 0.24 * act)
+  const mx = 0.5 * (x1 + x2) + nx * curveBias
+  const my = 0.5 * (y1 + y2) + ny * curveBias
+
+  // Two quadratic Bezier sides forming a fusiform spindle (pinched at tendons, full across muscle belly)
+  const c1x = x1 + ux * len * 0.44 + nx * (w + curveBias * 0.7)
+  const c1y = y1 + uy * len * 0.44 + ny * (w + curveBias * 0.7)
+  const c2x = x1 + ux * len * 0.44 - nx * (w - curveBias * 0.7)
+  const c2y = y1 + uy * len * 0.44 - ny * (w - curveBias * 0.7)
+
+  const rgb = activationRgb(act)
+  const grad = ctx.createLinearGradient(mx - nx * w, my - ny * w, mx + nx * w, my + ny * w)
+  grad.addColorStop(0, shadeRgba(rgb, 1.32 * shade, alpha))
+  grad.addColorStop(0.5, shadeRgba(rgb, 1.0 * shade, alpha))
+  grad.addColorStop(1, shadeRgba(rgb, 0.58 * shade, alpha))
+
+  ctx.save()
+  if (selected || act > 0.68) {
+    ctx.shadowColor = activationColor(act, selected ? 0.72 : 0.42)
+    ctx.shadowBlur = selected ? 11 : 6
   }
+  ctx.beginPath()
+  ctx.moveTo(x1, y1)
+  ctx.quadraticCurveTo(c1x, c1y, x2, y2)
+  ctx.quadraticCurveTo(c2x, c2y, x1, y1)
+  ctx.closePath()
+  ctx.fillStyle = grad
+  ctx.fill()
+  ctx.shadowBlur = 0
+
+  // Delicate curved muscle fiber striations inside belly
+  if (striations > 0 && w >= 2.6 && alpha > 0.28) {
+    ctx.strokeStyle = `rgba(255,255,255,${(0.24 * alpha).toFixed(3)})`
+    ctx.lineWidth = 0.7
+    for (let i = 1; i <= striations; i++) {
+      const f = (i / (striations + 1)) * 2 - 1 // -1..+1
+      const cx = x1 + ux * len * 0.46 + nx * (f * w * 0.72 + curveBias * 0.65)
+      const cy = y1 + uy * len * 0.46 + ny * (f * w * 0.72 + curveBias * 0.65)
+      ctx.beginPath()
+      ctx.moveTo(x1 + ux * len * 0.08, y1 + uy * len * 0.08)
+      ctx.quadraticCurveTo(cx, cy, x2 - ux * len * 0.08, y2 - uy * len * 0.08)
+      ctx.stroke()
+    }
+  }
+
+  // Anatomical fascia outline (crisp gold-white when highlighted, subtle dashed when inferred)
+  if (selected) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+  } else if (inferred) {
+    ctx.setLineDash([2.5, 2.5])
+    ctx.strokeStyle = `rgba(226,232,240,${(0.45 * alpha).toFixed(3)})`
+    ctx.lineWidth = 0.8
+    ctx.stroke()
+  } else {
+    ctx.strokeStyle = `rgba(15,23,42,${(0.42 * alpha).toFixed(3)})`
+    ctx.lineWidth = 0.75
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** Draw a broad fan-shaped sheet muscle (Grand dorsal, Grand pectoral, Trapèze) with radiating fibers. */
+function drawFanMuscle(
+  ctx: CanvasRenderingContext2D,
+  pts: [number, number][],
+  apexIdx: number,
+  act: number,
+  shade: number,
+  alpha: number,
+  striations: number,
+  selected: boolean,
+) {
+  if (pts.length < 3) return
+  const rgb = activationRgb(act)
+  const apex = pts[apexIdx]
+  let cx = 0
+  let cy = 0
+  for (const p of pts) {
+    cx += p[0]
+    cy += p[1]
+  }
+  cx /= pts.length
+  cy /= pts.length
+
+  const grad = ctx.createLinearGradient(apex[0], apex[1], cx * 2 - apex[0], cy * 2 - apex[1])
+  grad.addColorStop(0, shadeRgba(rgb, 1.28 * shade, alpha))
+  grad.addColorStop(0.55, shadeRgba(rgb, 0.98 * shade, alpha))
+  grad.addColorStop(1, shadeRgba(rgb, 0.62 * shade, alpha))
+
+  ctx.save()
+  if (selected || act > 0.68) {
+    ctx.shadowColor = activationColor(act, selected ? 0.72 : 0.4)
+    ctx.shadowBlur = selected ? 11 : 6
+  }
+  ctx.beginPath()
+  ctx.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1]
+    const cur = pts[i]
+    const next = pts[(i + 1) % pts.length]
+    const mx = 0.5 * (cur[0] + next[0])
+    const my = 0.5 * (cur[1] + next[1])
+    if (i === 1) ctx.lineTo(0.5 * (prev[0] + cur[0]), 0.5 * (prev[1] + cur[1]))
+    ctx.quadraticCurveTo(cur[0], cur[1], mx, my)
+  }
+  ctx.quadraticCurveTo(pts[0][0], pts[0][1], 0.5 * (pts[0][0] + pts[1][0]), 0.5 * (pts[0][1] + pts[1][1]))
+  ctx.closePath()
+  ctx.fillStyle = grad
+  ctx.fill()
+  ctx.shadowBlur = 0
+
+  // Radiating fan striations from tendon insertion (apex) across the broad origin edge
+  if (striations > 0 && alpha > 0.28) {
+    const others = pts.filter((_, i) => i !== apexIdx)
+    const pStart = others[0]
+    const pEnd = others[others.length - 1]
+    ctx.strokeStyle = `rgba(255,255,255,${(0.24 * alpha).toFixed(3)})`
+    ctx.lineWidth = 0.72
+    for (let i = 1; i <= striations; i++) {
+      const f = i / (striations + 1)
+      const tx = pStart[0] + (pEnd[0] - pStart[0]) * f
+      const ty = pStart[1] + (pEnd[1] - pStart[1]) * f
+      ctx.beginPath()
+      ctx.moveTo(apex[0] + (tx - apex[0]) * 0.14, apex[1] + (ty - apex[1]) * 0.14)
+      ctx.lineTo(apex[0] + (tx - apex[0]) * 0.88, apex[1] + (ty - apex[1]) * 0.88)
+      ctx.stroke()
+    }
+  }
+
+  ctx.strokeStyle = selected ? 'rgba(255,255,255,0.95)' : `rgba(15,23,42,${(0.42 * alpha).toFixed(3)})`
+  ctx.lineWidth = selected ? 1.5 : 0.8
+  ctx.stroke()
+  ctx.restore()
 }
 
 export default function BodyReplay({
@@ -133,14 +323,21 @@ export default function BodyReplay({
   const [videoDur, setVideoDur] = useState<number | null>(null)
   const [videoError, setVideoError] = useState('')
   const [viewMode, setViewMode] = useState<'video' | 'dual'>(activeVideoSrc ? 'video' : 'dual')
-  const [camPreset, setCamPreset] = useState<'iso' | 'side' | 'top'>('iso')
+  const [camPreset, setCamPreset] = useState<CamPreset>('iso')
+  const [highlightedMuscle, setHighlightedMuscle] = useState<string | null>(null)
+  const [isDragging3D, setIsDragging3D] = useState(false)
 
   // Imperative refs for zero-React-cascade 60 fps rendering
   const framesRef = useRef<LoopPoseFrame[]>(frames)
   const playingRef = useRef(playing)
   const speedRef = useRef(speed)
   const viewModeRef = useRef(viewMode)
-  const camPresetRef = useRef(camPreset)
+  const orbitRef = useRef<{ yaw: number; pitch: number }>({
+    yaw: CAM_PRESETS.iso.yaw,
+    pitch: CAM_PRESETS.iso.pitch,
+  })
+  const dragStartRef = useRef<{ x: number; y: number; yaw: number; pitch: number } | null>(null)
+  const highlightedRef = useRef<string | null>(highlightedMuscle)
   const videoDimsRef = useRef(videoDims)
   const clipTimeRef = useRef(0)
   const mediaAnchorRef = useRef<{ mediaTime: number; perfNow: number } | null>(null)
@@ -150,9 +347,14 @@ export default function BodyReplay({
   playingRef.current = playing
   speedRef.current = speed
   viewModeRef.current = viewMode
-  camPresetRef.current = camPreset
+  highlightedRef.current = highlightedMuscle
   videoDimsRef.current = videoDims
   onTimeSyncRef.current = onTimeSync
+
+  const selectCamPreset = useCallback((preset: Exclude<CamPreset, 'custom'>) => {
+    setCamPreset(preset)
+    orbitRef.current = { yaw: CAM_PRESETS[preset].yaw, pitch: CAM_PRESETS[preset].pitch }
+  }, [])
 
   const baseDur = Math.max(1, loop.end - loop.start)
   const clipDur = !isFullVideo && videoDur && Number.isFinite(videoDur) ? Math.min(baseDur, videoDur) : baseDur
@@ -186,7 +388,7 @@ export default function BodyReplay({
     if (videoRef.current) videoRef.current.playbackRate = speed
   }, [speed])
 
-  // Anchor exact video presentation timestamps via requestVideoFrameCallback (fable + astra + carbon catch)
+  // Anchor exact video presentation timestamps via requestVideoFrameCallback
   useEffect(() => {
     const v = videoRef.current
     if (!v || !activeVideoSrc || viewMode !== 'video') return
@@ -231,7 +433,6 @@ export default function BodyReplay({
         g.addColorStop(1, '#071c2b')
         ctx.fillStyle = g
         ctx.fillRect(0, 0, W, H)
-        // Pool lane lines & wall
         ctx.fillStyle = 'rgba(255,255,255,0.16)'
         ctx.fillRect(0, 0, 12, H)
         ctx.strokeStyle = 'rgba(255,255,255,0.18)'
@@ -243,7 +444,6 @@ export default function BodyReplay({
         ctx.lineTo(W, H * 0.67)
         ctx.stroke()
         ctx.setLineDash([])
-        // Swimmer trajectory trail
         if (trail.length > 1) {
           ctx.beginPath()
           trail.forEach((pt, i) => {
@@ -268,7 +468,6 @@ export default function BodyReplay({
       const alpha = frame.conf !== undefined ? Math.max(0.45, Math.min(1, frame.conf * 1.35)) : 0.92
       ctx.globalAlpha = alpha
 
-      // Draw bones
       ctx.lineCap = 'round'
       for (const [a, b] of COCO_BONES) {
         const pa = mapped[a]
@@ -285,7 +484,6 @@ export default function BodyReplay({
         ctx.lineTo(pb[0], pb[1])
         ctx.stroke()
       }
-      // Draw joints
       for (let i = 0; i < mapped.length; i++) {
         const pt = mapped[i]
         if (!pt) continue
@@ -312,134 +510,678 @@ export default function BodyReplay({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, W, H)
 
-    // Subtle dark-pool radial stage
-    const bg = ctx.createRadialGradient(W * 0.5, H * 0.48, 12, W * 0.5, H * 0.5, Math.max(W, H) * 0.65)
-    bg.addColorStop(0, '#0f2d42')
-    bg.addColorStop(1, '#071724')
+    // Deep underwater anatomical stage backdrop
+    const bg = ctx.createRadialGradient(W * 0.5, H * 0.44, 14, W * 0.5, H * 0.5, Math.max(W, H) * 0.68)
+    bg.addColorStop(0, '#0e2c40')
+    bg.addColorStop(0.65, '#081b2a')
+    bg.addColorStop(1, '#04101a')
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, W, H)
-
-    // Waterline reference grid
-    ctx.strokeStyle = 'rgba(125,211,252,0.12)'
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.moveTo(14, H * 0.5)
-    ctx.lineTo(W - 14, H * 0.5)
-    ctx.stroke()
 
     const pts3 = frame?.points3d
     if (!pts3 || pts3.length < 17) {
       ctx.fillStyle = 'rgba(203,213,225,0.65)'
       ctx.font = '12px system-ui, sans-serif'
       ctx.textAlign = 'center'
-      ctx.fillText('En attente des poses 3D…', W * 0.5, H * 0.5)
+      ctx.fillText('En attente du modèle 3D…', W * 0.5, H * 0.5)
       return
     }
 
-    const preset = camPresetRef.current
-    const yaw = preset === 'iso' ? 34 : preset === 'side' ? 88 : 0
-    const pitch = preset === 'iso' ? 20 : preset === 'side' ? 8 : 82
-
-    const proj: [number, number, number][] = pts3.map(p => project3D(p, yaw, pitch))
-    const scale = Math.min(W, H) * 0.44
+    const { yaw, pitch } = orbitRef.current
+    // Compute smooth body center so the full 2.1m extended swimmer stays centered in every view & flip turn
+    let bx = 0
+    let by = 0
+    let bz = 0
+    for (let i = 0; i < pts3.length; i++) {
+      bx += pts3[i][0]
+      by += pts3[i][1]
+      bz += pts3[i][2]
+    }
+    const bodyCenter: Vec3 = [bx / pts3.length, by / pts3.length, bz / pts3.length]
+    const scale = Math.min(W * 0.37, H * 0.41)
     const cx = W * 0.5
-    const cy = H * 0.52
-    const toScreen = (p: [number, number, number]): [number, number, number] => [
-      cx + p[0] * scale,
-      cy + p[1] * scale,
-      p[2],
-    ]
-    const sp = proj.map(toScreen)
+    const cy = H * 0.51
 
-    const avg = (a: [number, number, number], b: [number, number, number]): [number, number, number] => [
-      0.5 * (a[0] + b[0]),
-      0.5 * (a[1] + b[1]),
-      0.5 * (a[2] + b[2]),
-    ]
-    const midSh = avg(sp[5], sp[6])
-    const midHip = avg(sp[11], sp[12])
-    const midTorso = avg(midSh, midHip)
-    const resolve = (key: MuscleCapsuleSpec['a']): [number, number, number] => {
-      if (key === 'midSh') return midSh
-      if (key === 'midHip') return midHip
-      if (key === 'midTorso') return midTorso
-      return sp[key]
+    const toScreen = (p3: Vec3): Vec3 => {
+      const pr = project3D(vSub(p3, bodyCenter), yaw, pitch)
+      return [cx + pr[0] * scale, cy + pr[1] * scale, pr[2]]
     }
 
-    const muscles = frame?.muscles ?? []
-    const lowConf = (frame?.conf ?? 0.8) < 0.42
+    // 3D perspective waterline grid plane at y = -0.16 m (rotates faithfully with 360° orbit!)
+    const waterY = -0.16
+    ctx.save()
+    ctx.strokeStyle = 'rgba(125,211,252,0.11)'
+    ctx.lineWidth = 0.85
+    for (const zGrid of [-0.6, -0.3, 0, 0.3, 0.6]) {
+      const a = toScreen([bodyCenter[0] - 1.15, waterY, zGrid])
+      const b = toScreen([bodyCenter[0] + 1.15, waterY, zGrid])
+      ctx.beginPath()
+      ctx.moveTo(a[0], a[1])
+      ctx.lineTo(b[0], b[1])
+      ctx.stroke()
+    }
+    for (const xOff of [-1.0, -0.5, 0, 0.5, 1.0]) {
+      const a = toScreen([bodyCenter[0] + xOff, waterY, -0.6])
+      const b = toScreen([bodyCenter[0] + xOff, waterY, 0.6])
+      ctx.beginPath()
+      ctx.moveTo(a[0], a[1])
+      ctx.lineTo(b[0], b[1])
+      ctx.stroke()
+    }
+    ctx.restore()
 
-    // Build depth-sorted renderables (back-to-front by z2!) (carbon + fable catch)
+    // Extract 21 anatomical 3D joints (17 COCO + hands 17,18 + feet 19,20 with fallback)
+    const j = (idx: number): Vec3 => pts3[idx] as Vec3
+    const lSh = j(5)
+    const rSh = j(6)
+    const lEl = j(7)
+    const rEl = j(8)
+    const lWr = j(9)
+    const rWr = j(10)
+    const lHip = j(11)
+    const rHip = j(12)
+    const lKn = j(13)
+    const rKn = j(14)
+    const lAk = j(15)
+    const rAk = j(16)
+    const lHand: Vec3 = pts3.length >= 19 ? j(17) : vAdd(lWr, vScale(vNorm(vSub(lWr, lEl)), 0.18))
+    const rHand: Vec3 = pts3.length >= 19 ? j(18) : vAdd(rWr, vScale(vNorm(vSub(rWr, rEl)), 0.18))
+    const lFoot: Vec3 = pts3.length >= 21 ? j(19) : vAdd(lAk, vScale(vNorm(vSub(lAk, lKn)), 0.22))
+    const rFoot: Vec3 = pts3.length >= 21 ? j(20) : vAdd(rAk, vScale(vNorm(vSub(rAk, rKn)), 0.22))
+
+    // Exact live swimmer torso orthonormal frame (pelvis -> shoulders, left -> right, ventral = chest/belly, dorsal = back)
+    const midSh = vLerp(lSh, rSh, 0.5)
+    const midHip = vLerp(lHip, rHip, 0.5)
+    const tUp = vNorm(vSub(midSh, midHip))
+    const tRight = vNorm(vSub(rSh, lSh))
+    const tVentral = vNorm(vCross(tRight, tUp)) // always points out the CHEST/BELLY!
+    const tDorsal = vScale(tVentral, -1) // always points out the BACK!
+    const neck = vAdd(midSh, vScale(tUp, 0.085))
+    const headCenter = vAdd(neck, vAdd(vScale(tUp, 0.115), vScale(tVentral, 0.01)))
+
+    // Helper for bilateral muscle activations from 20-channel musclesLR (fallback to 10-channel muscles)
+    const m10 = frame?.muscles ?? []
+    const mLR = frame?.musclesLR
+    const actLR = (lrIdx: number, m10Idx: number): number => {
+      if (mLR && mLR.length >= 20) return mLR[lrIdx]
+      return m10[m10Idx] ?? 0.15
+    }
+
+    const selId = highlightedRef.current
+    const px = (meters: number) => meters * scale
+
+    // View-space light direction for subtle 3D directional muscle shading
+    const lightView: Vec3 = vNorm([-0.38, -0.58, 0.72])
+    const surfaceShade = (worldNormal: Vec3): number => {
+      const nView = vNorm(project3D(worldNormal, yaw, pitch))
+      const ndl = Math.max(-1, Math.min(1, vDot(nView, lightView)))
+      return 0.74 + 0.36 * Math.max(0, ndl)
+    }
+
     type DrawItem = { z: number; draw: () => void }
     const items: DrawItem[] = []
 
-    // 1. Anatomical muscle capsules colored by global activation scale
-    for (const cap of MUSCLE_CAPSULES) {
-      const pa = resolve(cap.a)
-      const pb = resolve(cap.b)
-      const act = muscles[cap.muscleIdx] ?? 0.15
-      const z = 0.5 * (pa[2] + pb[2])
-      const radScale = Math.min(W, H) / 280
-      const r1 = cap.radius * radScale * (0.85 + 0.35 * act)
-      const r2 = r1 * 0.72
-      const alpha = lowConf ? 0.38 : cap.inferred ? 0.55 : 0.82
-      const col = activationColor(act, alpha)
+    const pushShell = (a3: Vec3, b3: Vec3, r1m: number, r2m: number, rgb: [number, number, number] = [30, 52, 70], zBias = 0) => {
+      const sa = toScreen(a3)
+      const sb = toScreen(b3)
       items.push({
-        z,
-        draw: () => drawTaperedCapsule(ctx, pa[0], pa[1], pb[0], pb[1], r1, r2, col, Boolean(cap.inferred || lowConf)),
+        z: 0.5 * (sa[2] + sb[2]) + zBias,
+        draw: () => drawLimbShell(ctx, sa[0], sa[1], sb[0], sb[1], px(r1m), px(r2m), rgb, 0.94),
       })
     }
 
-    // 2. Crisp rigid bone core lines overlaid cleanly at each bone's exact depth
-    for (const [a, b] of COCO_BONES) {
-      const pa = sp[a]
-      const pb = sp[b]
-      const z = 0.5 * (pa[2] + pb[2]) + 0.02
+    const pushBelly = (
+      a3: Vec3,
+      b3: Vec3,
+      widthM: number,
+      act: number,
+      groupId: string,
+      worldNormal: Vec3,
+      striations = 3,
+      inferred = false,
+      curveBiasM = 0,
+      zBias = 0.018,
+    ) => {
+      const sa = toScreen(a3)
+      const sb = toScreen(b3)
+      const isSelected = selId === groupId
+      const alpha = selId ? (isSelected ? 0.98 : 0.16) : inferred ? 0.74 : 0.92
+      const shade = surfaceShade(worldNormal)
       items.push({
-        z,
-        draw: () => {
-          ctx.beginPath()
-          ctx.moveTo(pa[0], pa[1])
-          ctx.lineTo(pb[0], pb[1])
-          ctx.strokeStyle = 'rgba(248,250,252,0.75)'
-          ctx.lineWidth = 1.6
-          ctx.stroke()
-        },
+        z: 0.5 * (sa[2] + sb[2]) + zBias + (isSelected ? 0.06 : 0),
+        draw: () =>
+          drawFusiformBelly(
+            ctx,
+            sa[0],
+            sa[1],
+            sb[0],
+            sb[1],
+            px(widthM),
+            act,
+            shade,
+            alpha,
+            striations,
+            isSelected,
+            inferred,
+            px(curveBiasM),
+          ),
       })
     }
 
-    // 3. Head sphere & joints
+    const pushFan = (
+      pts3d: Vec3[],
+      apexIdx: number,
+      act: number,
+      groupId: string,
+      worldNormal: Vec3,
+      striations = 4,
+      zBias = 0.02,
+    ) => {
+      const sp = pts3d.map(toScreen)
+      const zMean = sp.reduce((acc, p) => acc + p[2], 0) / sp.length
+      const isSelected = selId === groupId
+      const alpha = selId ? (isSelected ? 0.98 : 0.16) : 0.91
+      const shade = surfaceShade(worldNormal)
+      items.push({
+        z: zMean + zBias + (isSelected ? 0.06 : 0),
+        draw: () =>
+          drawFanMuscle(
+            ctx,
+            sp.map(p => [p[0], p[1]] as [number, number]),
+            apexIdx,
+            act,
+            shade,
+            alpha,
+            striations,
+            isSelected,
+          ),
+      })
+    }
+
+    // =========================================================================
+    // 1. SCULPTED ATHLETIC SWIMMER BASE BODY (V-tapered torso, swim briefs, head + cap + goggles, limbs, paddles, feet)
+    // =========================================================================
+    const ribL = vAdd(vLerp(lHip, lSh, 0.56), vScale(tRight, 0.025))
+    const ribR = vAdd(vLerp(rHip, rSh, 0.56), vScale(tRight, -0.025))
+    const waistL = vAdd(vLerp(lHip, lSh, 0.24), vScale(tRight, 0.015))
+    const waistR = vAdd(vLerp(rHip, rSh, 0.24), vScale(tRight, -0.015))
+
+    // Torso anatomical core polygon (ribcage + waist + pelvis)
+    const torsoPoly3d: Vec3[] = [
+      vAdd(lSh, vScale(tUp, 0.015)),
+      vAdd(rSh, vScale(tUp, 0.015)),
+      ribR,
+      waistR,
+      vAdd(rHip, vScale(tUp, -0.03)),
+      vAdd(lHip, vScale(tUp, -0.03)),
+      waistL,
+      ribL,
+    ]
+    const torsoSp = torsoPoly3d.map(toScreen)
+    const torsoZ = torsoSp.reduce((acc, p) => acc + p[2], 0) / torsoSp.length
     items.push({
-      z: sp[0][2] + 0.04,
+      z: torsoZ - 0.025,
       draw: () => {
         ctx.beginPath()
-        ctx.arc(sp[0][0], sp[0][1], Math.min(W, H) * 0.048, 0, Math.PI * 2)
-        ctx.fillStyle = 'rgba(226,232,240,0.85)'
+        ctx.moveTo(torsoSp[0][0], torsoSp[0][1])
+        for (let i = 1; i < torsoSp.length; i++) ctx.lineTo(torsoSp[i][0], torsoSp[i][1])
+        ctx.closePath()
+        const g = ctx.createLinearGradient(torsoSp[0][0], torsoSp[0][1], torsoSp[4][0], torsoSp[4][1])
+        g.addColorStop(0, 'rgba(38,65,88,0.95)')
+        g.addColorStop(0.55, 'rgba(25,45,62,0.95)')
+        g.addColorStop(1, 'rgba(18,34,48,0.96)')
+        ctx.fillStyle = g
         ctx.fill()
+        ctx.strokeStyle = 'rgba(148,184,210,0.28)'
+        ctx.lineWidth = 1
+        ctx.stroke()
       },
     })
-    for (const ji of [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) {
-      const p = sp[ji]
-      items.push({
-        z: p[2] + 0.05,
-        draw: () => {
-          ctx.beginPath()
-          ctx.arc(p[0], p[1], 3.1, 0, Math.PI * 2)
-          ctx.fillStyle = LEFT_JOINTS.has(ji) ? '#38bdf8' : '#fb923c'
-          ctx.fill()
-        },
-      })
+
+    // Swim jammer / briefs band around pelvis so the swimmer silhouette is unmistakable
+    const briefPoly3d: Vec3[] = [
+      vAdd(lHip, vScale(tUp, 0.06)),
+      vAdd(rHip, vScale(tUp, 0.06)),
+      vAdd(vLerp(rHip, rKn, 0.26), vScale(tRight, 0.02)),
+      vLerp(midHip, vLerp(lKn, rKn, 0.5), 0.16),
+      vAdd(vLerp(lHip, lKn, 0.26), vScale(tRight, -0.02)),
+    ]
+    const briefSp = briefPoly3d.map(toScreen)
+    items.push({
+      z: briefSp.reduce((acc, p) => acc + p[2], 0) / briefSp.length - 0.006,
+      draw: () => {
+        ctx.beginPath()
+        ctx.moveTo(briefSp[0][0], briefSp[0][1])
+        for (let i = 1; i < briefSp.length; i++) ctx.lineTo(briefSp[i][0], briefSp[i][1])
+        ctx.closePath()
+        ctx.fillStyle = 'rgba(12,24,38,0.92)'
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(56,189,248,0.34)'
+        ctx.lineWidth = 0.9
+        ctx.stroke()
+      },
+    })
+
+    // Neck + sculpted head + dark swim cap + cyan goggles (only drawn when ventral face points toward camera!)
+    pushShell(midSh, neck, 0.068, 0.056, [34, 58, 78], -0.01)
+    const headSp = toScreen(headCenter)
+    const capTopSp = toScreen(vAdd(headCenter, vScale(tDorsal, 0.032)))
+    const ventralFacingZ = project3D(tVentral, yaw, pitch)[2]
+    const goggleL = toScreen(vAdd(headCenter, vAdd(vScale(tVentral, 0.082), vAdd(vScale(tRight, -0.042), vScale(tUp, 0.012)))))
+    const goggleR = toScreen(vAdd(headCenter, vAdd(vScale(tVentral, 0.082), vAdd(vScale(tRight, 0.042), vScale(tUp, 0.012)))))
+    items.push({
+      z: headSp[2] + 0.01,
+      draw: () => {
+        const hr = px(0.098)
+        const hg = ctx.createRadialGradient(headSp[0] - hr * 0.28, headSp[1] - hr * 0.28, hr * 0.1, headSp[0], headSp[1], hr)
+        hg.addColorStop(0, '#446885')
+        hg.addColorStop(0.65, '#243c50')
+        hg.addColorStop(1, '#12212f')
+        ctx.beginPath()
+        ctx.arc(headSp[0], headSp[1], hr, 0, Math.PI * 2)
+        ctx.fillStyle = hg
+        ctx.fill()
+        // Sleek dark obsidian swim cap on crown/back of head
+        ctx.beginPath()
+        ctx.arc(capTopSp[0], capTopSp[1], hr * 0.9, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(13,22,34,0.92)'
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(148,184,210,0.38)'
+        ctx.lineWidth = 0.9
+        ctx.stroke()
+        // Swim goggles lenses only visible when viewing the ventral face side (never through the back of the cap!)
+        if (ventralFacingZ > 0.12) {
+          ctx.fillStyle = 'rgba(56,189,248,0.88)'
+          ctx.strokeStyle = 'rgba(248,250,252,0.8)'
+          ctx.lineWidth = 0.85
+          for (const gPt of [goggleL, goggleR]) {
+            ctx.beginPath()
+            ctx.arc(gPt[0], gPt[1], hr * 0.23, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.stroke()
+          }
+        }
+      },
+    })
+
+    // Base limb shells (upper arms, forearms, hands, thighs, shanks, feet)
+    pushShell(lSh, lEl, 0.056, 0.044)
+    pushShell(rSh, rEl, 0.056, 0.044)
+    pushShell(lEl, lWr, 0.043, 0.03)
+    pushShell(rEl, rWr, 0.043, 0.03)
+    pushShell(lWr, lHand, 0.032, 0.022, [44, 72, 95], 0.005)
+    pushShell(rWr, rHand, 0.032, 0.022, [44, 72, 95], 0.005)
+    pushShell(lHip, lKn, 0.076, 0.054)
+    pushShell(rHip, rKn, 0.076, 0.054)
+    pushShell(lKn, lAk, 0.052, 0.032)
+    pushShell(rKn, rAk, 0.052, 0.032)
+    pushShell(lAk, lFoot, 0.033, 0.018, [44, 72, 95], 0.005)
+    pushShell(rAk, rFoot, 0.033, 0.018, [44, 72, 95], 0.005)
+
+    // =========================================================================
+    // 2. 30 ANATOMICALLY SCULPTED, BILATERAL (L/R), STRIATED 3D MUSCLE BELLIES
+    // =========================================================================
+
+    // --- BACK / DORSAL MUSCLES (offset along +tDorsal) ---
+    const latL = actLR(0, 0)
+    const latR = actLR(1, 0)
+    const spineUpperD = vAdd(vLerp(midHip, midSh, 0.84), vScale(tDorsal, 0.072))
+    const spineMidD = vAdd(vLerp(midHip, midSh, 0.44), vScale(tDorsal, 0.068))
+    const spineLowD = vAdd(vLerp(midHip, midSh, 0.16), vScale(tDorsal, 0.062))
+
+    // 1-2. Grand dorsal G & D (broad fan from posterior proximal humerus -> dorsal ribcage & thoracolumbar spine)
+    const lLatApex = vAdd(vLerp(lSh, lEl, 0.22), vScale(tDorsal, 0.048))
+    const rLatApex = vAdd(vLerp(rSh, rEl, 0.22), vScale(tDorsal, 0.048))
+    pushFan(
+      [
+        lLatApex,
+        vAdd(vLerp(lSh, midSh, 0.42), vAdd(vScale(tDorsal, 0.072), vScale(tUp, -0.06))),
+        spineMidD,
+        spineLowD,
+        vAdd(waistL, vScale(tDorsal, 0.04)),
+        vAdd(ribL, vScale(tDorsal, 0.038)),
+      ],
+      0,
+      latL,
+      'latissimus_dorsi',
+      vNorm(vAdd(tDorsal, vScale(tRight, -0.35))),
+      5,
+      0.022,
+    )
+    pushFan(
+      [
+        rLatApex,
+        vAdd(ribR, vScale(tDorsal, 0.038)),
+        vAdd(waistR, vScale(tDorsal, 0.04)),
+        spineLowD,
+        spineMidD,
+        vAdd(vLerp(rSh, midSh, 0.42), vAdd(vScale(tDorsal, 0.072), vScale(tUp, -0.06))),
+      ],
+      0,
+      latR,
+      'latissimus_dorsi',
+      vNorm(vAdd(tDorsal, vScale(tRight, 0.35))),
+      5,
+      0.022,
+    )
+
+    // 3-4. Trapèze supérieur & moyen G & D (diamond dorsal hood from neck -> acromion -> mid-thoracic spine)
+    const deltL = actLR(4, 2)
+    const deltR = actLR(5, 2)
+    const trapNeckD = vAdd(neck, vScale(tDorsal, 0.056))
+    pushFan(
+      [vAdd(lSh, vScale(tDorsal, 0.048)), trapNeckD, spineUpperD, spineMidD],
+      0,
+      0.62 * deltL + 0.38 * latL,
+      'deltoids',
+      tDorsal,
+      3,
+      0.026,
+    )
+    pushFan(
+      [vAdd(rSh, vScale(tDorsal, 0.048)), spineMidD, spineUpperD, trapNeckD],
+      0,
+      0.62 * deltR + 0.38 * latR,
+      'deltoids',
+      tDorsal,
+      3,
+      0.026,
+    )
+
+    // 5-6. Érecteurs du rachis G & D (paraspinal columns along lower/mid back, coupled to erector [13])
+    const erectorAct = actLR(13, 6)
+    pushBelly(
+      vAdd(spineMidD, vScale(tRight, -0.042)),
+      vAdd(midHip, vAdd(vScale(tDorsal, 0.064), vScale(tRight, -0.038))),
+      0.032,
+      erectorAct,
+      'rectus_abdominis',
+      tDorsal,
+      2,
+      true,
+      0,
+      0.025,
+    )
+    pushBelly(
+      vAdd(spineMidD, vScale(tRight, 0.042)),
+      vAdd(midHip, vAdd(vScale(tDorsal, 0.064), vScale(tRight, 0.038))),
+      0.032,
+      erectorAct,
+      'rectus_abdominis',
+      tDorsal,
+      2,
+      true,
+      0,
+      0.025,
+    )
+
+    // --- ANTERIOR CHEST & CORE MUSCLES (offset along +tVentral) ---
+    const pecL = actLR(2, 1)
+    const pecR = actLR(3, 1)
+    const sternumTop = vAdd(vLerp(midHip, midSh, 0.9), vScale(tVentral, 0.074))
+    const sternumBot = vAdd(vLerp(midHip, midSh, 0.62), vScale(tVentral, 0.084))
+
+    // 7-8. Grand pectoral G & D (broad fan from sternum/clavicle -> anterior proximal humerus)
+    pushFan(
+      [
+        vAdd(vLerp(lSh, lEl, 0.24), vScale(tVentral, 0.048)),
+        vAdd(vLerp(lSh, midSh, 0.3), vScale(tVentral, 0.074)),
+        sternumTop,
+        sternumBot,
+        vAdd(vLerp(lHip, lSh, 0.62), vAdd(vScale(tVentral, 0.074), vScale(tRight, 0.02))),
+      ],
+      0,
+      pecL,
+      'pectoralis_major',
+      tVentral,
+      4,
+      0.024,
+    )
+    pushFan(
+      [
+        vAdd(vLerp(rSh, rEl, 0.24), vScale(tVentral, 0.048)),
+        vAdd(vLerp(rHip, rSh, 0.62), vAdd(vScale(tVentral, 0.074), vScale(tRight, -0.02))),
+        sternumBot,
+        sternumTop,
+        vAdd(vLerp(rSh, midSh, 0.3), vScale(tVentral, 0.074)),
+      ],
+      0,
+      pecR,
+      'pectoralis_major',
+      tVentral,
+      4,
+      0.024,
+    )
+
+    // 9-14. Grand droit de l'abdomen (3 sculpted bilateral pairs = athletic 6-pack along +tVentral!)
+    const absAct = actLR(12, 6)
+    const absTiers: [number, number][] = [
+      [0.57, 0.43],
+      [0.41, 0.27],
+      [0.25, 0.11],
+    ]
+    for (const [fTop, fBot] of absTiers) {
+      for (const sideSign of [-1, 1]) {
+        const aP = vAdd(vLerp(midHip, midSh, fTop), vAdd(vScale(tVentral, 0.08), vScale(tRight, sideSign * 0.042)))
+        const bP = vAdd(vLerp(midHip, midSh, fBot), vAdd(vScale(tVentral, 0.076), vScale(tRight, sideSign * 0.038)))
+        pushBelly(aP, bP, 0.032, absAct, 'rectus_abdominis', tVentral, 1, true, 0, 0.024)
+      }
     }
 
-    // Painter's sort: farthest first -> closest last!
+    // 15-16. Obliques externes G & D (diagonal flank ribbons from lower ribcage -> iliac crest)
+    const obliqL = actLR(10, 5)
+    const obliqR = actLR(11, 5)
+    pushBelly(
+      vAdd(ribL, vAdd(vScale(tVentral, 0.044), vScale(tRight, -0.01))),
+      vAdd(lHip, vAdd(vScale(tVentral, 0.042), vScale(tUp, 0.04))),
+      0.038,
+      obliqL,
+      'obliques_core',
+      vNorm(vAdd(tVentral, vScale(tRight, -0.8))),
+      3,
+      false,
+      0,
+      0.024,
+    )
+    pushBelly(
+      vAdd(ribR, vAdd(vScale(tVentral, 0.044), vScale(tRight, 0.01))),
+      vAdd(rHip, vAdd(vScale(tVentral, 0.042), vScale(tUp, 0.04))),
+      0.038,
+      obliqR,
+      'obliques_core',
+      vNorm(vAdd(tVentral, vScale(tRight, 0.8))),
+      3,
+      false,
+      0,
+      0.024,
+    )
+
+    // --- SHOULDERS & ARMS (separate Anterior Biceps vs Posterior Triceps + Deltoid cap + Forearms) ---
+    const triL = actLR(6, 3)
+    const triR = actLR(7, 3)
+    const bicL = actLR(8, 4)
+    const bicR = actLR(9, 4)
+
+    const addArmMuscles = (
+      sh: Vec3,
+      el: Vec3,
+      wr: Vec3,
+      sideSign: number,
+      dAct: number,
+      bAct: number,
+      tAct: number,
+    ) => {
+      const uaDir = vNorm(vSub(el, sh))
+      const faDir = vNorm(vSub(wr, el))
+      // Compute anatomical flexor (anterior/biceps) normal using elbow bend plane when flexed, fallback to tVentral
+      let bend = vSub(faDir, vScale(uaDir, vDot(faDir, uaDir)))
+      if (Math.hypot(bend[0], bend[1], bend[2]) < 0.14) {
+        bend = vSub(tVentral, vScale(uaDir, vDot(tVentral, uaDir)))
+      }
+      const armAnt = vNorm(bend)
+      const armPost = vScale(armAnt, -1)
+      const armLat = vScale(tRight, sideSign)
+
+      // 17-18. Deltoid sculpted shoulder cap
+      pushBelly(
+        vAdd(sh, vAdd(vScale(tUp, 0.032), vScale(armLat, 0.032))),
+        vAdd(vLerp(sh, el, 0.44), vScale(armLat, 0.024)),
+        0.056,
+        dAct,
+        'deltoids',
+        vNorm(vAdd(armLat, vScale(tDorsal, 0.45))),
+        3,
+        false,
+        0,
+        0.028,
+      )
+      // 19-20. Biceps brachial (anterior flexor belly)
+      pushBelly(
+        vAdd(vLerp(sh, el, 0.14), vScale(armAnt, 0.032)),
+        vAdd(vLerp(sh, el, 0.88), vScale(armAnt, 0.024)),
+        0.042,
+        bAct,
+        'biceps',
+        armAnt,
+        2,
+        false,
+        0,
+        0.024,
+      )
+      // 21-22. Triceps brachial (posterior extensor belly)
+      pushBelly(
+        vAdd(vLerp(sh, el, 0.12), vScale(armPost, 0.035)),
+        vAdd(vLerp(sh, el, 0.9), vScale(armPost, 0.024)),
+        0.045,
+        tAct,
+        'triceps',
+        armPost,
+        3,
+        false,
+        0,
+        0.024,
+      )
+      // 23-24. Forearm flexor/propulsive paddle belly
+      pushBelly(
+        vAdd(vLerp(el, wr, 0.06), vScale(armAnt, 0.018)),
+        vAdd(vLerp(el, wr, 0.8), vScale(armAnt, 0.012)),
+        0.034,
+        0.65 * tAct + 0.35 * bAct,
+        'triceps',
+        armAnt,
+        2,
+        false,
+        0,
+        0.022,
+      )
+    }
+    addArmMuscles(lSh, lEl, lWr, -1, deltL, bicL, triL)
+    addArmMuscles(rSh, rEl, rWr, 1, deltR, bicR, triR)
+
+    // --- HIPS, THIGHS & CALVES (Glutes + Quads + Hamstrings + Calves) ---
+    const quadL = actLR(14, 7)
+    const quadR = actLR(15, 7)
+    const gluteL = actLR(16, 8)
+    const gluteR = actLR(17, 8)
+    const calfL = actLR(18, 9)
+    const calfR = actLR(19, 9)
+
+    const addLegMuscles = (
+      hip: Vec3,
+      kn: Vec3,
+      ak: Vec3,
+      sideSign: number,
+      qAct: number,
+      gAct: number,
+      cAct: number,
+    ) => {
+      const thDir = vNorm(vSub(kn, hip))
+      const legAnt = vNorm(vSub(tVentral, vScale(thDir, vDot(tVentral, thDir))))
+      const legPost = vScale(legAnt, -1)
+      const legLat = vScale(tRight, sideSign)
+
+      // 25-26. Grand fessier (rounded posterior hip cushion)
+      pushBelly(
+        vAdd(hip, vAdd(vScale(tDorsal, 0.072), vAdd(vScale(tUp, 0.058), vScale(legLat, -0.02)))),
+        vAdd(vLerp(hip, kn, 0.26), vAdd(vScale(legPost, 0.068), vScale(legLat, 0.02))),
+        0.074,
+        gAct,
+        'glutes_hamstrings',
+        tDorsal,
+        3,
+        false,
+        0,
+        0.024,
+      )
+      // 27-28. Quadriceps (powerful anterior thigh sweep)
+      pushBelly(
+        vAdd(vLerp(hip, kn, 0.06), vScale(legAnt, 0.056)),
+        vAdd(vLerp(hip, kn, 0.9), vScale(legAnt, 0.04)),
+        0.068,
+        qAct,
+        'quadriceps',
+        legAnt,
+        3,
+        false,
+        0,
+        0.024,
+      )
+      // 29-30. Ischio-jambiers (posterior thigh hamstring belly)
+      pushBelly(
+        vAdd(vLerp(hip, kn, 0.14), vScale(legPost, 0.052)),
+        vAdd(vLerp(hip, kn, 0.9), vScale(legPost, 0.036)),
+        0.058,
+        gAct * 0.92,
+        'glutes_hamstrings',
+        legPost,
+        3,
+        false,
+        0,
+        0.023,
+      )
+      // 31-32. Gastrocnémiens / Mollets (tapered posterior calf belly -> Achilles tendon)
+      pushBelly(
+        vAdd(vLerp(kn, ak, 0.06), vScale(legPost, 0.036)),
+        vAdd(vLerp(kn, ak, 0.74), vScale(legPost, 0.028)),
+        0.048,
+        cAct,
+        'calves',
+        legPost,
+        2,
+        true,
+        0,
+        0.022,
+      )
+    }
+    addLegMuscles(lHip, lKn, lAk, -1, quadL, gluteL, calfL)
+    addLegMuscles(rHip, rKn, rAk, 1, quadR, gluteR, calfR)
+
+    // Painter's depth sort: farthest first -> closest last!
     items.sort((a, b) => a.z - b.z)
     for (const it of items) it.draw()
 
-    // Compact legend pill in top-left of 3D stage (fits down to 320px mobile!)
-    ctx.fillStyle = 'rgba(248,250,252,0.78)'
+    // Compact stage HUD header (top-left) + non-overlapping orbit hint (top-right)
+    ctx.fillStyle = 'rgba(248,250,252,0.84)'
     ctx.font = '600 10.5px ui-monospace, monospace'
     ctx.textAlign = 'left'
-    ctx.fillText('Squelette 3D rigide · Muscles', 10, 18)
+    if (selId) {
+      const meta = MUSCLE_META.find(m => m.id === selId)
+      if (meta) {
+        const lVal = Math.round(actLR(meta.lrIdx[0], MUSCLE_META.indexOf(meta)) * 100)
+        const rVal = Math.round(actLR(meta.lrIdx[1], MUSCLE_META.indexOf(meta)) * 100)
+        const tag = meta.id === 'rectus_abdominis' ? `Ab ${lVal}% · Do ${rVal}%` : `G ${lVal}% · D ${rVal}%`
+        ctx.fillText(meta.label, 10, 17)
+        ctx.fillStyle = 'rgba(125,211,252,0.9)'
+        ctx.font = '600 10px ui-monospace, monospace'
+        ctx.fillText(tag, 10, 30)
+      }
+    } else {
+      ctx.fillText('Anatomie 3D · G/D', 10, 17)
+    }
+    ctx.fillStyle = 'rgba(148,184,210,0.72)'
+    ctx.font = '10px ui-monospace, monospace'
+    ctx.textAlign = 'right'
+    ctx.fillText('↻ 360°', W - 10, 17)
   }, [])
 
   // Precompute 2D torso trail for standalone mode
@@ -496,23 +1238,19 @@ export default function BodyReplay({
         tVideoExact = tSmooth
       }
 
-      // 1. Video overlay: snap strictly to exact presented video frame (no sliding off 15 fps video!)
       if (overlayCanvasRef.current && viewModeRef.current === 'video') {
         const frame2d = nearestByT(fs, tVideoExact)
         draw2DOverlay(overlayCanvasRef.current, frame2d, false, trailRef.current)
       }
-      // 2. Standalone 2D pool canvas: 60 fps smooth interpolation
       if (lane2dCanvasRef.current && viewModeRef.current === 'dual') {
         const frameSmooth = interpolatePoseFrame(fs, tSmooth)
         draw2DOverlay(lane2dCanvasRef.current, frameSmooth, true, trailRef.current)
       }
-      // 3. 3D rigid skeleton + muscle activation mannequin: ALWAYS 60 fps smooth!
       if (body3dCanvasRef.current) {
         const frame3d = interpolatePoseFrame(fs, tSmooth)
         draw3DMannequin(body3dCanvasRef.current, frame3d)
       }
 
-      // Throttle React UI readout & parent Oura cursor sync to 10 Hz (~100 ms)
       if (now - lastUiCommit >= 95) {
         lastUiCommit = now
         setUiTime(tSmooth)
@@ -545,6 +1283,36 @@ export default function BodyReplay({
       if (next) void v.play().catch(() => {})
       else v.pause()
     }
+  }
+
+  function handleOrbitPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    dragStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      yaw: orbitRef.current.yaw,
+      pitch: orbitRef.current.pitch,
+    }
+    setIsDragging3D(true)
+  }
+
+  function handleOrbitPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    const start = dragStartRef.current
+    if (!start) return
+    const dx = e.clientX - start.x
+    const dy = e.clientY - start.y
+    const nextYaw = ((start.yaw + dx * 0.65 + 540) % 360) - 180
+    const nextPitch = Math.max(-88, Math.min(88, start.pitch + dy * 0.55))
+    orbitRef.current = { yaw: nextYaw, pitch: nextPitch }
+    if (camPreset !== 'custom') setCamPreset('custom')
+  }
+
+  function handleOrbitPointerUp(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+    dragStartRef.current = null
+    setIsDragging3D(false)
   }
 
   const currentUiFrame = useMemo(() => nearestByT(frames, uiTime), [frames, uiTime])
@@ -587,21 +1355,21 @@ export default function BodyReplay({
             </>
           )}
           <div className="swim-cam-pills" aria-label="Angle 3D">
-            {(['iso', 'side', 'top'] as const).map(p => (
+            {(['iso', 'side', 'back', 'top'] as const).map(p => (
               <button
                 key={p}
                 type="button"
                 className={camPreset === p ? 'is-on' : ''}
-                onClick={() => setCamPreset(p)}
+                onClick={() => selectCamPreset(p)}
               >
-                {p === 'iso' ? '3D Iso' : p === 'side' ? 'Profil' : 'Dessus'}
+                {CAM_PRESETS[p].label}
               </button>
             ))}
           </div>
         </div>
       </div>
 
-      {/* Main synchronized visualizers: Video+2D overlay OR Standalone 2D alongside 60fps 3D Muscle Mannequin */}
+      {/* Main synchronized visualizers: Video+2D overlay OR Standalone 2D alongside Sculpted 3D Muscle Swimmer */}
       <div className="swim-v2-stage">
         {viewMode === 'video' && activeVideoSrc ? (
           <div className="swim-video-wrap">
@@ -633,7 +1401,15 @@ export default function BodyReplay({
         )}
 
         <div className="swim-canvas-box swim-3d-box">
-          <canvas ref={body3dCanvasRef} className="swim-3d-canvas" />
+          <canvas
+            ref={body3dCanvasRef}
+            className={`swim-3d-canvas${isDragging3D ? ' is-dragging' : ''}`}
+            onPointerDown={handleOrbitPointerDown}
+            onPointerMove={handleOrbitPointerMove}
+            onPointerUp={handleOrbitPointerUp}
+            onPointerCancel={handleOrbitPointerUp}
+            aria-label="Mannequin biomécanique 3D interactif — glisser pour pivoter à 360 degrés"
+          />
           <div className="swim-3d-scale" aria-hidden="true">
             <span>0 %</span>
             <i />
@@ -694,8 +1470,15 @@ export default function BodyReplay({
         </div>
       </div>
 
-      {/* Real-time 10-group anatomical muscle activation panel */}
-      <MusclePanel loop={loop} frames={frames} clipTime={uiTime} onSeek={seekClip} />
+      {/* Real-time bilateral 10-group (20 G/D channels) anatomical muscle activation panel */}
+      <MusclePanel
+        loop={loop}
+        frames={frames}
+        clipTime={uiTime}
+        highlightedMuscle={highlightedMuscle}
+        onHighlightMuscle={setHighlightedMuscle}
+        onSeek={seekClip}
+      />
     </div>
   )
 }

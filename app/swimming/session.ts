@@ -14,12 +14,14 @@ export type LoopPoseFrame = {
   points: (Joint2D | null)[]
   points3d?: Joint3D[]
   muscles?: number[]
+  musclesLR?: number[]
 }
 
 export type LoopPoseFile = {
   loop: number
   fps: number
   muscleOrder: string[]
+  muscleOrderLR?: string[]
   frames: LoopPoseFrame[]
 }
 
@@ -28,20 +30,22 @@ export type MuscleMeta = {
   label: string
   shortLabel: string
   zone: 'bras_dos' | 'tronc' | 'jambes'
+  lrIdx: [number, number]
+  role: string
   inferred?: boolean
 }
 
 export const MUSCLE_META: MuscleMeta[] = [
-  { id: 'latissimus_dorsi', label: 'Grand dorsal', shortLabel: 'Dorsaux', zone: 'bras_dos' },
-  { id: 'pectoralis_major', label: 'Grand pectoral', shortLabel: 'Pectoraux', zone: 'bras_dos' },
-  { id: 'deltoids', label: 'Deltoïdes', shortLabel: 'Épaules', zone: 'bras_dos' },
-  { id: 'triceps', label: 'Triceps brachial', shortLabel: 'Triceps', zone: 'bras_dos' },
-  { id: 'biceps', label: 'Biceps brachial', shortLabel: 'Biceps', zone: 'bras_dos' },
-  { id: 'obliques_core', label: 'Obliques & gainage', shortLabel: 'Obliques', zone: 'tronc' },
-  { id: 'rectus_abdominis', label: 'Abdominaux', shortLabel: 'Abdos', zone: 'tronc', inferred: true },
-  { id: 'quadriceps', label: 'Quadriceps', shortLabel: 'Quadriceps', zone: 'jambes' },
-  { id: 'glutes_hamstrings', label: 'Fessiers & ischios', shortLabel: 'Fessiers', zone: 'jambes' },
-  { id: 'calves', label: 'Mollets', shortLabel: 'Mollets', zone: 'jambes', inferred: true },
+  { id: 'latissimus_dorsi', label: 'Grand dorsal', shortLabel: 'Dorsaux', zone: 'bras_dos', lrIdx: [0, 1], role: 'Traction sous-marine principale' },
+  { id: 'pectoralis_major', label: 'Grand pectoral', shortLabel: 'Pectoraux', zone: 'bras_dos', lrIdx: [2, 3], role: 'Prise d’appui & balayage interne' },
+  { id: 'deltoids', label: 'Deltoïdes', shortLabel: 'Épaules', zone: 'bras_dos', lrIdx: [4, 5], role: 'Retour aérien coude haut' },
+  { id: 'triceps', label: 'Triceps brachial', shortLabel: 'Triceps', zone: 'bras_dos', lrIdx: [6, 7], role: 'Extension finale de poussée' },
+  { id: 'biceps', label: 'Biceps brachial', shortLabel: 'Biceps', zone: 'bras_dos', lrIdx: [8, 9], role: 'Maintien du coude haut en appui' },
+  { id: 'obliques_core', label: 'Obliques & gainage', shortLabel: 'Obliques', zone: 'tronc', lrIdx: [10, 11], role: 'Roulis thoraco-lombaire alterné' },
+  { id: 'rectus_abdominis', label: 'Abdos & rachis', shortLabel: 'Abdos/Dos', zone: 'tronc', lrIdx: [12, 13], role: 'Enroulement culbute & ondulation', inferred: true },
+  { id: 'quadriceps', label: 'Quadriceps', shortLabel: 'Quadriceps', zone: 'jambes', lrIdx: [14, 15], role: 'Poussée murale & battement descendant' },
+  { id: 'glutes_hamstrings', label: 'Fessiers & ischios', shortLabel: 'Fessiers', zone: 'jambes', lrIdx: [16, 17], role: 'Battement montant & gainage bassin' },
+  { id: 'calves', label: 'Mollets', shortLabel: 'Mollets', zone: 'jambes', lrIdx: [18, 19], role: 'Fouetté cheville & impulsion murale', inferred: true },
 ]
 
 export type LoopSummary = {
@@ -273,6 +277,12 @@ export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPo
   } else {
     muscles = u < 0.5 ? a.muscles : b.muscles
   }
+  let musclesLR: number[] | undefined
+  if (a.musclesLR && b.musclesLR && a.musclesLR.length === b.musclesLR.length) {
+    musclesLR = a.musclesLR.map((ma, idx) => Math.max(0, Math.min(1, ma + (b.musclesLR![idx] - ma) * s)))
+  } else {
+    musclesLR = u < 0.5 ? a.musclesLR : b.musclesLR
+  }
   return {
     t,
     absTime: a.absTime + (b.absTime - a.absTime) * u,
@@ -283,6 +293,7 @@ export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPo
     points,
     points3d,
     muscles,
+    musclesLR,
   }
 }
 

@@ -6,23 +6,22 @@ import { MUSCLE_META, PHASE_COLORS, type LoopPoseFrame, type LoopSummary } from 
 /** Fixed global activation color scale across all 43 loops (never auto-rescaled per loop). */
 export function activationColor(a: number, alpha = 1): string {
   const c = Math.max(0, Math.min(1, a))
-  // 0.0: cool slate (#4b6b84) -> 0.4: pool teal (#0e9aa7) -> 0.7: warm amber (#d97706) -> 1.0: crimson (#e11d48)
   let r: number, g: number, b: number
-  if (c < 0.4) {
-    const u = c / 0.4
-    r = 75 + (14 - 75) * u
-    g = 107 + (154 - 107) * u
-    b = 132 + (167 - 132) * u
-  } else if (c < 0.7) {
-    const u = (c - 0.4) / 0.3
-    r = 14 + (217 - 14) * u
-    g = 154 + (119 - 154) * u
-    b = 167 + (6 - 167) * u
+  if (c < 0.38) {
+    const u = c / 0.38
+    r = 68 + (14 - 68) * u
+    g = 96 + (165 - 96) * u
+    b = 124 + (178 - 124) * u
+  } else if (c < 0.68) {
+    const u = (c - 0.38) / 0.3
+    r = 14 + (234 - 14) * u
+    g = 165 + (138 - 165) * u
+    b = 178 + (18 - 178) * u
   } else {
-    const u = (c - 0.7) / 0.3
-    r = 217 + (225 - 217) * u
-    g = 119 + (29 - 119) * u
-    b = 6 + (72 - 6) * u
+    const u = (c - 0.68) / 0.32
+    r = 234 + (239 - 234) * u
+    g = 138 + (35 - 138) * u
+    b = 18 + (60 - 18) * u
   }
   return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${alpha})`
 }
@@ -31,11 +30,15 @@ export default function MusclePanel({
   loop,
   frames,
   clipTime,
+  highlightedMuscle,
+  onHighlightMuscle,
   onSeek,
 }: {
   loop: LoopSummary
   frames: LoopPoseFrame[]
   clipTime: number
+  highlightedMuscle: string | null
+  onHighlightMuscle: (id: string | null) => void
   onSeek: (t: number) => void
 }) {
   const current = useMemo(() => {
@@ -94,18 +97,19 @@ export default function MusclePanel({
     }
   }, [frames, minT, spanT])
 
+  const mLR = current?.musclesLR
   const muscles = current?.muscles ?? []
   const hasMuscles = muscles.length === 10
 
   return (
-    <section className="swim-muscle-panel" aria-label="Activation musculaire estimée">
+    <section className="swim-muscle-panel" aria-label="Activation musculaire bilatérale estimée">
       <div className="swim-muscle-head">
         <div>
-          <h3>Activation musculaire estimée (modèle 3D + hydrodynamique)</h3>
+          <h3>Activation musculaire bilatérale (modèle crawl/culbute/coulée calqué)</h3>
           <p>
-            Sortie de modèle (non mesurée par EMG) : calculée par dynamique inverse sur le squelette rigide invariant
-            (traînée/portance SWUM + poussée murale). La co-contraction isométrique n’est pas observable par caméra ;
-            les groupes marqués <em>indirect</em> (sans points pied/rachis dédiés) portent une incertitude plus large.
+            Survolez ou cliquez un groupe pour l’isoler en 3D (faisceaux <b>G</b>auche / <b>D</b>roite alternés).
+            Sortie de modèle biomécanique (non mesurée par EMG) ; les groupes marqués <em>indirect</em> portent une
+            incertitude plus large.
           </p>
         </div>
         {current?.pW !== undefined && (
@@ -120,25 +124,48 @@ export default function MusclePanel({
         <>
           <div className="swim-muscle-bars">
             {MUSCLE_META.map((m, idx) => {
-              const val = muscles[idx] ?? 0
-              const pct = Math.round(val * 100)
+              const valL = mLR && mLR.length >= 20 ? mLR[m.lrIdx[0]] : (muscles[idx] ?? 0)
+              const valR = mLR && mLR.length >= 20 ? mLR[m.lrIdx[1]] : (muscles[idx] ?? 0)
+              const isCorePair = m.id === 'rectus_abdominis'
+              const isSel = highlightedMuscle === m.id
               return (
-                <div key={m.id} className={`swim-mbar${m.inferred ? ' is-inferred' : ''}`}>
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`swim-mbar swim-mbar-btn${m.inferred ? ' is-inferred' : ''}${isSel ? ' is-selected' : ''}`}
+                  onMouseEnter={() => onHighlightMuscle(m.id)}
+                  onMouseLeave={() => onHighlightMuscle(null)}
+                  onClick={() => onHighlightMuscle(isSel ? null : m.id)}
+                  title={`${m.label} : ${m.role}`}
+                >
                   <div className="swim-mbar-label">
                     <span>{m.label}</span>
                     {m.inferred && <em>indirect</em>}
-                    <b>{pct} %</b>
+                    <b>
+                      {isCorePair ? 'Ab' : 'G'} {Math.round(valL * 100)} · {isCorePair ? 'Do' : 'D'} {Math.round(valR * 100)} %
+                    </b>
                   </div>
-                  <div className="swim-mbar-track">
-                    <div
-                      className="swim-mbar-fill"
-                      style={{
-                        width: `${pct}%`,
-                        background: activationColor(val, m.inferred ? 0.65 : 0.92),
-                      }}
-                    />
+                  <div className="swim-mbar-dual">
+                    <div className="swim-mbar-track">
+                      <div
+                        className="swim-mbar-fill"
+                        style={{
+                          width: `${Math.round(valL * 100)}%`,
+                          background: activationColor(valL, m.inferred ? 0.72 : 0.95),
+                        }}
+                      />
+                    </div>
+                    <div className="swim-mbar-track">
+                      <div
+                        className="swim-mbar-fill"
+                        style={{
+                          width: `${Math.round(valR * 100)}%`,
+                          background: activationColor(valR, m.inferred ? 0.72 : 0.95),
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
+                </button>
               )
             })}
           </div>
@@ -146,7 +173,7 @@ export default function MusclePanel({
           {zonePaths && (
             <div className="swim-muscle-chart-wrap">
               <div className="swim-muscle-legend">
-                <span style={{ color: '#0e9aa7' }}>● Bras & dos (traction)</span>
+                <span style={{ color: '#0e9aa7' }}>● Bras & dos (traction alternée)</span>
                 <span style={{ color: '#d97706' }}>● Tronc & obliques (roulis/culbute)</span>
                 <span style={{ color: '#e11d48' }}>● Jambes (poussée mur + battement)</span>
               </div>
