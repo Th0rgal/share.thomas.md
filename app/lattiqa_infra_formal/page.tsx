@@ -25,7 +25,7 @@ export default function LattiqaInfraFormalPage() {
       <h1 className="title-display">{TITLE}</h1>
       <div className="report-subtitle">
         <a href={`${REPO_URL}/tree/${COMMIT}`}>Th0rgal/lattiqa-infra-formal@{COMMIT}</a>
-        {' · '}41 preuves vérifiées · 0 sorry ·{' '}
+        {' · '}42 preuves vérifiées · 0 sorry ·{' '}
         <a href="/lattiqa_infra_formal.md">.md</a>
       </div>
 
@@ -107,14 +107,14 @@ def lowerTfResources (resources : List TfResource) (prodClusters : List String)
 
       <LeanCodeBlock
         title="LattiqaFormal/LattiqaInfra.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean#L118-L130`}
+        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean#L120-L130`}
         code={`def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraSystem :=
   let cleanedRules := base.rules.filter fun r =>
     !(r.src == .ghUser "b0l0k" && r.dst == infraApplyWf)
   let quorumRules :=
     policy.authorizedKeys.map (fun u =>
       unconditionalEdge .gh "submit signed tfplan SHA-256" (.ghUser u) ghQuorumVerifier) ++
-    [ sigQuorumEdge "verify 2/3 tfplan sigs (GH Action / Lean4)"
+    [ sigQuorumEdge s!"verify {policy.threshold}/{policy.authorizedKeys.length} tfplan sigs (GH Action / Lean4)"
         ghQuorumVerifier infraApplyWf policy tfPlanDigest ]
   { prodClusters := base.prodClusters, rules := cleanedRules ++ quorumRules }`}
       />
@@ -243,7 +243,7 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <LeanCodeBlock
         title="LattiqaFormal/Proofs.lean & Assumptions.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Proofs.lean#L172-L215`}
+        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Proofs.lean#L188-L246`}
         code={`-- 1. Infra actuelle : b0l0k seul peut déployer en prod (1A cassée)
 theorem loaded_deployFlow_current_violates_1A :
     ¬ Inv1A_NoSingleUserProdDeploy loadedDeployFlowCurrent := by

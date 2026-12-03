@@ -42,41 +42,36 @@ export const DEPLOY_FLOW_MERMAID = `flowchart LR
   class aws_role_eu_acct_lattiqa_infra_eu_apply,gh_user_alice,gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main,k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply,prod_lattiqa_prod_eu,verifier_github_actions_gh_tfplan_quorum_verifier quorum`
 
 export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
-  root_tcb["DeploymentFlowTrust (Hypothèses : Déploiement Terraform) [Global]\\nChaque feuille est utilisée par la preuve Lean 4"]
+  root_tcb["DeploymentFlowTrust (Hypothèses — Déploiement Terraform) [Global]\\nChaque feuille est utilisée par la preuve Lean 4"]
   root_tcb --> crypto_trust
   root_tcb --> gh_actions_trust
   root_tcb --> aws_trust
   root_tcb --> app_isolation
   root_tcb --> extractor_trust
-
   crypto_trust["1. Cryptographie (CryptoTrust) [Crypto]\\nClés privées isolées entre opérateurs"]
   crypto_trust --> sig_unforgeable
-  sig_unforgeable["Signatures infalsifiables (sigUnforgeable)\\nUn opérateur seul ne peut pas forger la signature d'un autre"]
-
+  sig_unforgeable["Signatures infalsifiables (sigUnforgeable) [Crypto]\\nUn opérateur seul ne peut pas forger la signature d'un autre"]
   gh_actions_trust["2. GitHub Actions (GithubActionsTrust) [GitHub Actions]\\nExécution honnête du workflow infra-apply-run.yml"]
   gh_actions_trust --> gh_runs_verifier
-  gh_runs_verifier["Vérification 2/3 dans la GH Action (ghActionsRunsSigVerifier)\\ninfra-apply-run.yml exécute verifySignatureQuorum (Lean 4) sur le tfplan avant apply + OIDC intègre"]
-
+  gh_runs_verifier["Vérification 2/3 dans la GH Action (ghActionsRunsSigVerifier) [GitHub Actions]\\ninfra-apply-run.yml exécute verifySignatureQuorum (Lean 4) sur le tfplan avant apply + OIDC intègre"]
   aws_trust["3. AWS & EKS (AwsControlPlaneTrust) [AWS / EKS]\\nCe qu'AWS et Kubernetes appliquent à l'exécution"]
   aws_trust --> aws_iam_rbac
   aws_trust --> cedar_gap
-  aws_iam_rbac["Application IAM & RBAC (awsEnforcesIamAndRbac)\\nAWS STS valide les jetons OIDC, IAM applique les policies et EKS les droits RBAC"]
+  aws_iam_rbac["Application IAM & RBAC (awsEnforcesIamAndRbac) [AWS / EKS]\\nAWS STS valide les jetons OIDC, IAM applique les policies et EKS les droits RBAC"]
   cedar_gap["Pas de contournement Console/API AWS (noAwsOutOfBandBypass) [À prouver (Cedar)]\\nTEMPORAIRE (en attente des policies Cedar) : aucun accès direct hors pipeline Terraform"]
-
   app_isolation["4. Isolation déploiements clients (AppIsolationTrust) [Isolation Client]\\nSépare Terraform du flow client lattiqa-delivery / ArgoCD"]
   app_isolation --> app_no_sub
-  app_no_sub["Les déploiements clients ne touchent pas l'infra (appCannotSubstituteInfra)\\nLes installations gérées par lattiqa-delivery / ArgoCD restent confinées à leurs namespaces"]
-
+  app_no_sub["Les déploiements clients ne touchent pas l'infra (appCannotSubstituteInfra) [Isolation Client]\\nLes installations gérées par lattiqa-delivery / ArgoCD restent confinées à leurs namespaces"]
   extractor_trust["5. Import Terraform (ExtractorTrust) [Import TF]\\nFidélité de l'import vers Lean 4"]
   extractor_trust --> tf_loader_sound
-  tf_loader_sound["Complétude terraform show -json (tfAndLoaderSound)\\nterraform show -json + TfLoader contiennent tous les rôles IAM et accès EKS de prod"]`
+  tf_loader_sound["Complétude terraform show -json (tfAndLoaderSound) [Import TF]\\nterraform show -json + TfLoader contiennent tous les rôles IAM et accès EKS de prod"]`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = 'b6b081e'
+export const COMMIT = 'f696774'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 
-Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (41 preuves vérifiées, 0 sorry, \`--check-snapshot\` OK).
+Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (42 preuves vérifiées, 0 sorry, \`--check-snapshot\` OK).
 
 ## Périmètre : déploiement Terraform uniquement
 
