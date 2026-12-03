@@ -30,15 +30,11 @@ export default function LattiqaInfraFormalPage() {
       </div>
 
       <p>
-        Dans <code>Lattiqa/lattiqa-infra</code>, deux flows sont séparés : le{' '}
-        <strong>déploiement Terraform</strong> (infra AWS et composants permanents EKS via{' '}
-        <code>infra-plan.yml</code> puis <code>infra-apply-run.yml</code> sur GitHub Actions, sans
-        ArgoCD) et le <strong>déploiement client</strong> (namespaces clients gérés séparément par{' '}
-        <code>lattiqa-delivery</code> avec Kargo et ArgoCD).
-      </p>
-      <p>
-        On se concentre ici sur le <strong>déploiement Terraform</strong> pour les 3 clusters de
-        prod (<code>lattiqa-tools</code>, <code>lattiqa-prod-eu</code>,{' '}
+        Dans <code>Lattiqa/lattiqa-infra</code>, le <strong>déploiement Terraform</strong>{' '}
+        (<code>infra-plan.yml</code> puis <code>infra-apply-run.yml</code> sur GitHub Actions, sans
+        ArgoCD) est distinct du <strong>déploiement client</strong> (<code>lattiqa-delivery</code>{' '}
+        avec Kargo et ArgoCD). On vérifie ici deux règles sur le déploiement Terraform des 3
+        clusters de prod (<code>lattiqa-tools</code>, <code>lattiqa-prod-eu</code>,{' '}
         <code>lattiqa-prod-us</code>) :
       </p>
       <ul>
@@ -55,54 +51,38 @@ export default function LattiqaInfraFormalPage() {
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/QuorumVerifier/SignatureQuorum.lean`}>
           SignatureQuorum.lean
         </a>{' '}
-        pour vérifier les 2/3 signatures sur le SHA-256 du <code>tfplan</code> avant{' '}
-        <code>terraform apply</code>. Le modèle (
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Model.lean`}>Model.lean</a> +{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Invariants.lean`}>Invariants.lean</a>,
-        150 lignes) est un graphe de nœuds (utilisateurs, workflows, rôles IAM, groupes K8s,
-        clusters) reliés par des transitions protégées par une condition (policy IAM ou signatures
-        2/3).
+        pour vérifier 2/3 signatures sur le SHA-256 du <code>tfplan</code> avant{' '}
+        <code>terraform apply</code>.
       </p>
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">1. Modèle et import Terraform</h2>
+      <h2 className="section-heading">1. Construction du modèle</h2>
       <p>
-        <strong>Import automatique :</strong>{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean`}>TfLoader.lean</a> lit la
-        sortie JSON de <code>terraform show -json</code>. Il bloque sur <code>NotResource</code>,{' '}
-        <code>NotPrincipal</code>, toute condition IAM inconnue ou JSON invalide, et filtre les
-        règles <code>AWS</code> / <code>Federated</code> par principal exact (sans interpréter les
-        principaux <code>Service</code> ni les policies managées AWS inconnues). Les gates GitHub
-        sont lus par{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/GhLoader.lean`}>GhLoader.lean</a> et
-        rafraîchis via{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/scripts/pull-sources.sh`}>scripts/pull-sources.sh</a>.
+        Le modèle (
+        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Model.lean`}>Model.lean</a>, 129 lignes)
+        est un graphe de permissions assemblé à partir de 3 sources :
       </p>
-
-      <LeanCodeBlock
-        title="LattiqaFormal/TfLoader.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean`}
-        code={`def parseTfShowJson (raw : String) : Except String (List TfResource) := ...
-def parseIamStatementsStrict (j : Json) : Except String (List ParsedIamStatement) := ...
-
--- Garde uniquement les règles IAM qui s'appliquent à ce Principal exact
-def scopePolicyByPrincipal (pstmts : List ParsedIamStatement)
-    (pred : ParsedIamStatement → Bool) : IamPolicy :=
-  { statements := (pstmts.filter fun ps => pred ps || ps.awsPrincipals.contains "*").map (·.stmt) }
-
-def lowerTfResources (resources : List TfResource) (prodClusters : List String)
-    (workflows : List OidcWorkflowSpec) (irsaSAs : List ...) : Except String InfraSystem := ...`}
-      />
-
-      <p>
-        <strong>Partie écrite à la main :</strong>{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean`}>LattiqaInfra.lean</a>{' '}
-        définit les 3 opérateurs, les claims OIDC de test, et la fonction{' '}
-        <code>applyDeployQuorumPatch</code> qui retire l&apos;accès direct de <code>b0l0k</code>{' '}
-        pour passer par <code>gh-tfplan-quorum-verifier</code> (2/3 signatures dans{' '}
-        <code>infra-apply-run.yml</code>).
-      </p>
+      <ol>
+        <li>
+          <strong>Terraform</strong> (<code>terraform show -json</code>) :{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean`}>TfLoader.lean</a>{' '}
+          importe les rôles IAM, trusts OIDC, accès EKS et RoleBindings Kubernetes (bloque sur
+          tout champ IAM non géré comme <code>NotResource</code> ou condition inconnue).
+        </li>
+        <li>
+          <strong>GitHub</strong> (<code>gh-gates-current.json</code>) :{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/GhLoader.lean`}>GhLoader.lean</a>{' '}
+          importe qui peut lancer <code>infra-apply-run.yml</code> (rafraîchi via{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/scripts/pull-sources.sh`}>pull-sources.sh</a>).
+        </li>
+        <li>
+          <strong>Patch cible 2/3</strong> (
+          <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean`}>LattiqaInfra.lean</a>
+          ) : <code>applyDeployQuorumPatch</code> retire l&apos;accès 1/1 de <code>b0l0k</code> et
+          insère la vérification des 2/3 signatures dans <code>infra-apply-run.yml</code>.
+        </li>
+      </ol>
 
       <LeanCodeBlock
         title="LattiqaFormal/LattiqaInfra.lean"
@@ -119,37 +99,29 @@ def lowerTfResources (resources : List TfResource) (prodClusters : List String)
       />
 
       <p>
-        <strong>Génération du snapshot :</strong> Lean ne peut pas exécuter{' '}
-        <code>Json.parse</code> directement dans une preuve. À la place,{' '}
-        <code>lake exe lattiqa-verify --emit-snapshot</code> lit les JSON et génère un seul fichier
-        Lean contenant toutes les transitions chargées et le SHA-256 des sources :{' '}
+        La commande <code>lake exe lattiqa-verify --emit-snapshot</code> compile ces sources dans un
+        seul snapshot Lean vérifié en CI par <code>--check-snapshot</code> :{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LoadedSnapshot.lean`}>
           LoadedSnapshot.lean
         </a>{' '}
-        (plus la liste complète en tableau dans{' '}
+        (vue tableau :{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md`}>LOADED_MODEL_REVIEW.md</a>).
-        En CI, <code>--check-snapshot</code> vérifie que ce fichier correspond exactement aux JSON.
-      </p>
-
-      <hr className="qr-divider" />
-
-      <h2 className="section-heading">2. Diagramme du modèle (Déploiement Terraform)</h2>
-      <p>
-        Cliquer sur le diagramme pour l&apos;ouvrir en plein écran et zoomer. Les flèches vertes
-        montrent un exemple de déploiement Terraform autorisé à 2 sur 3.
+        Voici le graphe généré directement depuis ce snapshot (cliquer pour zoomer ; en vert, un
+        chemin de déploiement valide à 2 sur 3) :
       </p>
 
       <ZoomableMermaid
-        caption="Déploiement Terraform (lattiqa-infra, cible 2/3 dans GitHub Actions)"
+        caption="Modèle chargé — Déploiement Terraform (cible 2/3)"
         chart={DEPLOY_FLOW_MERMAID}
       />
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">3. Spécification cible</h2>
+      <h2 className="section-heading">2. Spécification cible</h2>
       <p>
         Les deux règles dans{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Invariants.lean`}>Invariants.lean</a> :
+        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Invariants.lean`}>Invariants.lean</a>{' '}
+        (21 lignes) :
       </p>
 
       <LeanCodeBlock
@@ -172,71 +144,39 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">4. Hypothèses et arbre</h2>
+      <h2 className="section-heading">3. Hypothèses</h2>
       <p>
-        Les preuves reposent sur 5 hypothèses explicites dans{' '}
+        Toutes les hypothèses sont déclarées dans{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Assumptions.lean`}>Assumptions.lean</a>{' '}
-        (toutes utilisées par le théorème final <code>realWorld_deployment_safe</code>) :
-      </p>
-      <ol>
-        <li>
-          <strong>Cryptographie</strong> (<code>sigUnforgeable</code>) : personne ne peut forger la
-          signature d&apos;un autre opérateur.
-        </li>
-        <li>
-          <strong>GitHub Actions</strong> (<code>ghActionsRunsSigVerifier</code>) : le workflow{' '}
-          <code>infra-apply-run.yml</code> exécute le binaire compilé{' '}
-          <code>SignatureQuorum.lean</code> sans altération sur le <code>tfplan</code> avant{' '}
-          <code>terraform apply</code>, et les jetons OIDC GitHub sont intègres.
-        </li>
-        <li>
-          <strong>AWS &amp; EKS</strong> : AWS applique bien les policies IAM/OIDC et EKS les
-          droits RBAC (<code>awsEnforcesIamAndRbac</code>). <em>Hypothèse temporaire :</em> aucun
-          déploiement direct via la Console ou l&apos;API AWS (<code>noAwsOutOfBandBypass</code>),
-          en attendant d&apos;ajouter et d&apos;importer les policies Cedar depuis Terraform.
-        </li>
-        <li>
-          <strong>Isolation des déploiements clients</strong> (<code>appCannotSubstituteInfra</code>
-          ) : les installations clients gérées séparément par <code>lattiqa-delivery</code> /
-          ArgoCD restent confinées à leurs namespaces et ne peuvent pas modifier l&apos;infra
-          AWS/EKS.
-        </li>
-        <li>
-          <strong>Import Terraform</strong> (<code>tfAndLoaderSound</code>) :{' '}
-          <code>terraform show -json</code> et <code>TfLoader.lean</code> contiennent bien tous les
-          accès prod existants.
-        </li>
-      </ol>
-      <p>
-        L&apos;arbre ci-dessous est généré directement depuis <code>lattiqaAssumptionTree</code>{' '}
-        dans <code>Assumptions.lean</code> (qui copie 1-pour-1 ces 5 blocs) :
+        et utilisées par le théorème final <code>realWorld_deployment_safe</code>. L&apos;arbre
+        ci-dessous est compilé directement depuis ce fichier (cliquer pour zoomer).{' '}
+        <code>noAwsOutOfBandBypass</code> est temporaire : elle sera remplacée par l&apos;import
+        des policies Cedar dans Terraform.
       </p>
 
       <ZoomableMermaid
-        caption="Arbre des hypothèses (généré depuis Assumptions.lean)"
+        caption="Arbre des hypothèses (compilé depuis Assumptions.lean)"
         chart={ASSUMPTIONS_TREE_MERMAID}
       />
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">5. La preuve en Lean 4</h2>
+      <h2 className="section-heading">4. La preuve en Lean 4</h2>
       <p>
         Dans <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Proofs.lean`}>Proofs.lean</a> :
       </p>
       <ul>
         <li>
-          <strong>Avant patch :</strong> on prouve que <code>b0l0k</code> seul atteint{' '}
-          <code>lattiqa-prod-eu</code> (la règle 1A est bien cassée sur l&apos;infra actuelle).
+          <strong>Avant patch :</strong> <code>b0l0k</code> seul atteint{' '}
+          <code>lattiqa-prod-eu</code> (1A cassée sur l&apos;infra actuelle).
         </li>
         <li>
-          <strong>Après patch (1A) :</strong> on marque toute la zone avant la vérification 2/3
-          dans <code>preQuorumZone</code>. Comme chaque flèche qui sort de cette zone exige au
-          moins 2 signatures, un utilisateur seul reste bloqué.
+          <strong>Après patch (1A) :</strong> toute flèche sortant de <code>preQuorumZone</code>{' '}
+          exige au moins 2 signatures, donc un utilisateur seul reste bloqué.
         </li>
         <li>
-          <strong>Après patch (1B) :</strong> avec 2 opérateurs distincts, la vérification 2/3
-          passe et Lean vérifie automatiquement par <code>decide</code> qu&apos;un chemin IAM + EKS
-          valide mène à chacun des 3 clusters.
+          <strong>Après patch (1B) :</strong> 2 opérateurs distincts passent la vérification et
+          atteignent chacun des 3 clusters via les policies IAM + EKS chargées du JSON.
         </li>
       </ul>
 
