@@ -801,199 +801,212 @@ export default function BodyReplay({
       },
     })
 
-    // Base limb shells (upper arms, forearms, hands, thighs, shanks, feet)
-    pushShell(lSh, lEl, 0.056, 0.044)
-    pushShell(rSh, rEl, 0.056, 0.044)
-    pushShell(lEl, lWr, 0.043, 0.03)
-    pushShell(rEl, rWr, 0.043, 0.03)
-    pushShell(lWr, lHand, 0.032, 0.022, [44, 72, 95], 0.005)
-    pushShell(rWr, rHand, 0.032, 0.022, [44, 72, 95], 0.005)
-    pushShell(lHip, lKn, 0.076, 0.054)
-    pushShell(rHip, rKn, 0.076, 0.054)
-    pushShell(lKn, lAk, 0.052, 0.032)
-    pushShell(rKn, rAk, 0.052, 0.032)
-    pushShell(lAk, lFoot, 0.033, 0.018, [44, 72, 95], 0.005)
-    pushShell(rAk, rFoot, 0.033, 0.018, [44, 72, 95], 0.005)
+    // Slim anatomical base limb cores (muscles themselves sculpt the true athletic silhouette!)
+    pushShell(lSh, lEl, 0.044, 0.034, [24, 42, 58])
+    pushShell(rSh, rEl, 0.044, 0.034, [24, 42, 58])
+    pushShell(lEl, lWr, 0.035, 0.025, [24, 42, 58])
+    pushShell(rEl, rWr, 0.035, 0.025, [24, 42, 58])
+    pushShell(lWr, lHand, 0.029, 0.02, [40, 66, 88], 0.005)
+    pushShell(rWr, rHand, 0.029, 0.02, [40, 66, 88], 0.005)
+    pushShell(lHip, lKn, 0.06, 0.044, [24, 42, 58])
+    pushShell(rHip, rKn, 0.06, 0.044, [24, 42, 58])
+    pushShell(lKn, lAk, 0.042, 0.026, [24, 42, 58])
+    pushShell(rKn, rAk, 0.042, 0.026, [24, 42, 58])
+    pushShell(lAk, lFoot, 0.029, 0.017, [40, 66, 88], 0.005)
+    pushShell(rAk, rFoot, 0.029, 0.017, [40, 66, 88], 0.005)
 
     // =========================================================================
-    // 2. 30 ANATOMICALLY SCULPTED, BILATERAL (L/R), STRIATED 3D MUSCLE BELLIES
+    // 2. 38 ANATOMICALLY SCULPTED MULTI-HEAD BILATERAL 3D MUSCLES (SWUM + OPENSIM QP)
     // =========================================================================
 
-    // --- BACK / DORSAL MUSCLES (offset along +tDorsal) ---
+    // --- BACK / DORSAL MUSCLES (clean non-overlapping layering along +tDorsal) ---
     const latL = actLR(0, 0)
     const latR = actLR(1, 0)
-    const spineUpperD = vAdd(vLerp(midHip, midSh, 0.84), vScale(tDorsal, 0.072))
-    const spineMidD = vAdd(vLerp(midHip, midSh, 0.44), vScale(tDorsal, 0.068))
-    const spineLowD = vAdd(vLerp(midHip, midSh, 0.16), vScale(tDorsal, 0.062))
+    const deltL = actLR(4, 2)
+    const deltR = actLR(5, 2)
+    const spineC7 = vAdd(neck, vScale(tDorsal, 0.052))
+    const spineT6 = vAdd(vLerp(midHip, midSh, 0.66), vScale(tDorsal, 0.072))
+    const spineT11 = vAdd(vLerp(midHip, midSh, 0.36), vScale(tDorsal, 0.066))
+    const spineL4 = vAdd(vLerp(midHip, midSh, 0.12), vScale(tDorsal, 0.058))
 
-    // 1-2. Grand dorsal G & D (broad fan from posterior proximal humerus -> dorsal ribcage & thoracolumbar spine)
-    const lLatApex = vAdd(vLerp(lSh, lEl, 0.22), vScale(tDorsal, 0.048))
-    const rLatApex = vAdd(vLerp(rSh, rEl, 0.22), vScale(tDorsal, 0.048))
+    // 1-2. Grand dorsal G & D (sweeping V-taper wings below scapulae: axilla/humerus -> lateral back -> lumbar fascia)
+    const lLatApex = vAdd(vLerp(lSh, lEl, 0.2), vAdd(vScale(tDorsal, 0.044), vScale(tUp, -0.04)))
+    const rLatApex = vAdd(vLerp(rSh, rEl, 0.2), vAdd(vScale(tDorsal, 0.044), vScale(tUp, -0.04)))
     pushFan(
       [
         lLatApex,
-        vAdd(vLerp(lSh, midSh, 0.42), vAdd(vScale(tDorsal, 0.072), vScale(tUp, -0.06))),
-        spineMidD,
-        spineLowD,
-        vAdd(waistL, vScale(tDorsal, 0.04)),
-        vAdd(ribL, vScale(tDorsal, 0.038)),
+        vAdd(spineT6, vScale(tRight, -0.016)),
+        vAdd(spineT11, vScale(tRight, -0.014)),
+        vAdd(spineL4, vScale(tRight, -0.018)),
+        vAdd(waistL, vScale(tDorsal, 0.036)),
+        vAdd(ribL, vAdd(vScale(tDorsal, 0.032), vScale(tRight, -0.02))),
       ],
       0,
       latL,
       'latissimus_dorsi',
-      vNorm(vAdd(tDorsal, vScale(tRight, -0.35))),
+      vNorm(vAdd(tDorsal, vScale(tRight, -0.32))),
       5,
-      0.022,
+      0.02,
     )
     pushFan(
       [
         rLatApex,
-        vAdd(ribR, vScale(tDorsal, 0.038)),
-        vAdd(waistR, vScale(tDorsal, 0.04)),
-        spineLowD,
-        spineMidD,
-        vAdd(vLerp(rSh, midSh, 0.42), vAdd(vScale(tDorsal, 0.072), vScale(tUp, -0.06))),
+        vAdd(ribR, vAdd(vScale(tDorsal, 0.032), vScale(tRight, 0.02))),
+        vAdd(waistR, vScale(tDorsal, 0.036)),
+        vAdd(spineL4, vScale(tRight, 0.018)),
+        vAdd(spineT11, vScale(tRight, 0.014)),
+        vAdd(spineT6, vScale(tRight, 0.016)),
       ],
       0,
       latR,
       'latissimus_dorsi',
-      vNorm(vAdd(tDorsal, vScale(tRight, 0.35))),
+      vNorm(vAdd(tDorsal, vScale(tRight, 0.32))),
       5,
-      0.022,
+      0.02,
     )
 
-    // 3-4. Trapèze supérieur & moyen G & D (diamond dorsal hood from neck -> acromion -> mid-thoracic spine)
-    const deltL = actLR(4, 2)
-    const deltR = actLR(5, 2)
-    const trapNeckD = vAdd(neck, vScale(tDorsal, 0.056))
-    pushFan(
-      [vAdd(lSh, vScale(tDorsal, 0.048)), trapNeckD, spineUpperD, spineMidD],
-      0,
-      0.62 * deltL + 0.38 * latL,
-      'deltoids',
-      tDorsal,
-      3,
-      0.026,
-    )
-    pushFan(
-      [vAdd(rSh, vScale(tDorsal, 0.048)), spineMidD, spineUpperD, trapNeckD],
-      0,
-      0.62 * deltR + 0.38 * latR,
-      'deltoids',
-      tDorsal,
-      3,
-      0.026,
-    )
-
-    // 5-6. Érecteurs du rachis G & D (paraspinal columns along lower/mid back, coupled to erector [13])
-    const erectorAct = actLR(13, 6)
-    pushBelly(
-      vAdd(spineMidD, vScale(tRight, -0.042)),
-      vAdd(midHip, vAdd(vScale(tDorsal, 0.064), vScale(tRight, -0.038))),
-      0.032,
-      erectorAct,
-      'rectus_abdominis',
-      tDorsal,
-      2,
-      true,
-      0,
-      0.025,
-    )
-    pushBelly(
-      vAdd(spineMidD, vScale(tRight, 0.042)),
-      vAdd(midHip, vAdd(vScale(tDorsal, 0.064), vScale(tRight, 0.038))),
-      0.032,
-      erectorAct,
-      'rectus_abdominis',
-      tDorsal,
-      2,
-      true,
-      0,
-      0.025,
-    )
-
-    // --- ANTERIOR CHEST & CORE MUSCLES (offset along +tVentral) ---
-    const pecL = actLR(2, 1)
-    const pecR = actLR(3, 1)
-    const sternumTop = vAdd(vLerp(midHip, midSh, 0.9), vScale(tVentral, 0.074))
-    const sternumBot = vAdd(vLerp(midHip, midSh, 0.62), vScale(tVentral, 0.084))
-
-    // 7-8. Grand pectoral G & D (broad fan from sternum/clavicle -> anterior proximal humerus)
+    // 3-4. Trapèze (sleek upper-back diamond hood strictly ABOVE scapular line — zero overlap with Lats!)
     pushFan(
       [
-        vAdd(vLerp(lSh, lEl, 0.24), vScale(tVentral, 0.048)),
-        vAdd(vLerp(lSh, midSh, 0.3), vScale(tVentral, 0.074)),
-        sternumTop,
-        sternumBot,
-        vAdd(vLerp(lHip, lSh, 0.62), vAdd(vScale(tVentral, 0.074), vScale(tRight, 0.02))),
+        vAdd(lSh, vAdd(vScale(tDorsal, 0.046), vScale(tUp, 0.012))),
+        vAdd(spineC7, vScale(tRight, -0.008)),
+        vAdd(spineT6, vScale(tRight, -0.01)),
+        vAdd(vLerp(lSh, midSh, 0.35), vAdd(vScale(tDorsal, 0.064), vScale(tUp, -0.08))),
+      ],
+      0,
+      0.68 * deltL + 0.32 * latL,
+      'deltoids',
+      tDorsal,
+      3,
+      0.026,
+    )
+    pushFan(
+      [
+        vAdd(rSh, vAdd(vScale(tDorsal, 0.046), vScale(tUp, 0.012))),
+        vAdd(vLerp(rSh, midSh, 0.35), vAdd(vScale(tDorsal, 0.064), vScale(tUp, -0.08))),
+        vAdd(spineT6, vScale(tRight, 0.01)),
+        vAdd(spineC7, vScale(tRight, 0.008)),
+      ],
+      0,
+      0.68 * deltR + 0.32 * latR,
+      'deltoids',
+      tDorsal,
+      3,
+      0.026,
+    )
+
+    // 5-6. Érecteurs du rachis G & D (twin paraspinal lumbar columns flanking lower spine)
+    const erectorAct = actLR(13, 6)
+    for (const sSign of [-1, 1]) {
+      pushBelly(
+        vAdd(spineT11, vScale(tRight, sSign * 0.034)),
+        vAdd(midHip, vAdd(vScale(tDorsal, 0.06), vScale(tRight, sSign * 0.032))),
+        0.029,
+        erectorAct,
+        'rectus_abdominis',
+        tDorsal,
+        2,
+        true,
+        0,
+        0.026,
+      )
+    }
+
+    // --- ANTERIOR CHEST & CORE MUSCLES (sculpted plates along +tVentral) ---
+    const pecL = actLR(2, 1)
+    const pecR = actLR(3, 1)
+    const sternTop = vAdd(vLerp(midHip, midSh, 0.91), vScale(tVentral, 0.072))
+    const sternMid = vAdd(vLerp(midHip, midSh, 0.76), vScale(tVentral, 0.082))
+    const sternBot = vAdd(vLerp(midHip, midSh, 0.61), vScale(tVentral, 0.084))
+
+    // 7-8. Grand pectoral G & D (full anatomical clavicular + sternal chest plates meeting at sternum!)
+    pushFan(
+      [
+        vAdd(vLerp(lSh, lEl, 0.22), vScale(tVentral, 0.044)),
+        vAdd(vLerp(lSh, midSh, 0.22), vAdd(vScale(tVentral, 0.07), vScale(tUp, 0.01))),
+        vAdd(sternTop, vScale(tRight, -0.01)),
+        vAdd(sternMid, vScale(tRight, -0.009)),
+        vAdd(sternBot, vScale(tRight, -0.01)),
+        vAdd(vLerp(lHip, lSh, 0.61), vAdd(vScale(tVentral, 0.072), vScale(tRight, 0.01))),
       ],
       0,
       pecL,
       'pectoralis_major',
-      tVentral,
+      vNorm(vAdd(tVentral, vScale(tRight, -0.18))),
       4,
-      0.024,
+      0.026,
     )
     pushFan(
       [
-        vAdd(vLerp(rSh, rEl, 0.24), vScale(tVentral, 0.048)),
-        vAdd(vLerp(rHip, rSh, 0.62), vAdd(vScale(tVentral, 0.074), vScale(tRight, -0.02))),
-        sternumBot,
-        sternumTop,
-        vAdd(vLerp(rSh, midSh, 0.3), vScale(tVentral, 0.074)),
+        vAdd(vLerp(rSh, rEl, 0.22), vScale(tVentral, 0.044)),
+        vAdd(vLerp(rHip, rSh, 0.61), vAdd(vScale(tVentral, 0.072), vScale(tRight, -0.01))),
+        vAdd(sternBot, vScale(tRight, 0.01)),
+        vAdd(sternMid, vScale(tRight, 0.009)),
+        vAdd(sternTop, vScale(tRight, 0.01)),
+        vAdd(vLerp(rSh, midSh, 0.22), vAdd(vScale(tVentral, 0.07), vScale(tUp, 0.01))),
       ],
       0,
       pecR,
       'pectoralis_major',
-      tVentral,
+      vNorm(vAdd(tVentral, vScale(tRight, 0.18))),
       4,
-      0.024,
+      0.026,
     )
 
-    // 9-14. Grand droit de l'abdomen (3 sculpted bilateral pairs = athletic 6-pack along +tVentral!)
+    // 9-14. Grand droit de l'abdomen (cohesive paired segmented rectus columns meeting at linea alba!)
     const absAct = actLR(12, 6)
-    const absTiers: [number, number][] = [
-      [0.57, 0.43],
-      [0.41, 0.27],
-      [0.25, 0.11],
+    const absTiers: [number, number, number][] = [
+      [0.59, 0.45, 0.05],
+      [0.44, 0.29, 0.048],
+      [0.28, 0.11, 0.044],
     ]
-    for (const [fTop, fBot] of absTiers) {
-      for (const sideSign of [-1, 1]) {
-        const aP = vAdd(vLerp(midHip, midSh, fTop), vAdd(vScale(tVentral, 0.08), vScale(tRight, sideSign * 0.042)))
-        const bP = vAdd(vLerp(midHip, midSh, fBot), vAdd(vScale(tVentral, 0.076), vScale(tRight, sideSign * 0.038)))
-        pushBelly(aP, bP, 0.032, absAct, 'rectus_abdominis', tVentral, 1, true, 0, 0.024)
+    for (const [fTop, fBot, halfW] of absTiers) {
+      for (const sSign of [-1, 1]) {
+        const inner = sSign * 0.009
+        const outer = sSign * (0.009 + halfW)
+        const cTop = vAdd(vLerp(midHip, midSh, fTop), vScale(tVentral, 0.08))
+        const cBot = vAdd(vLerp(midHip, midSh, fBot), vScale(tVentral, 0.076))
+        pushFan(
+          [
+            vAdd(cTop, vScale(tRight, inner)),
+            vAdd(cTop, vScale(tRight, outer)),
+            vAdd(cBot, vScale(tRight, outer * 0.94)),
+            vAdd(cBot, vScale(tRight, inner)),
+          ],
+          0,
+          absAct,
+          'rectus_abdominis',
+          tVentral,
+          1,
+          0.024,
+        )
       }
     }
 
-    // 15-16. Obliques externes G & D (diagonal flank ribbons from lower ribcage -> iliac crest)
+    // 15-16. Obliques externes G & D (sculpted diagonal waist plates from lower ribs -> iliac crest)
     const obliqL = actLR(10, 5)
     const obliqR = actLR(11, 5)
-    pushBelly(
-      vAdd(ribL, vAdd(vScale(tVentral, 0.044), vScale(tRight, -0.01))),
-      vAdd(lHip, vAdd(vScale(tVentral, 0.042), vScale(tUp, 0.04))),
-      0.038,
-      obliqL,
-      'obliques_core',
-      vNorm(vAdd(tVentral, vScale(tRight, -0.8))),
-      3,
-      false,
-      0,
-      0.024,
-    )
-    pushBelly(
-      vAdd(ribR, vAdd(vScale(tVentral, 0.044), vScale(tRight, 0.01))),
-      vAdd(rHip, vAdd(vScale(tVentral, 0.042), vScale(tUp, 0.04))),
-      0.038,
-      obliqR,
-      'obliques_core',
-      vNorm(vAdd(tVentral, vScale(tRight, 0.8))),
-      3,
-      false,
-      0,
-      0.024,
-    )
+    for (const [sSign, obAct, ribPt, hipPt] of [
+      [-1, obliqL, ribL, lHip] as const,
+      [1, obliqR, ribR, rHip] as const,
+    ]) {
+      pushFan(
+        [
+          vAdd(ribPt, vAdd(vScale(tVentral, 0.042), vScale(tRight, sSign * 0.015))),
+          vAdd(vLerp(midHip, midSh, 0.56), vAdd(vScale(tVentral, 0.072), vScale(tRight, sSign * 0.068))),
+          vAdd(vLerp(midHip, midSh, 0.22), vAdd(vScale(tVentral, 0.066), vScale(tRight, sSign * 0.062))),
+          vAdd(hipPt, vAdd(vScale(tVentral, 0.036), vScale(tUp, 0.03))),
+        ],
+        0,
+        obAct,
+        'obliques_core',
+        vNorm(vAdd(tVentral, vScale(tRight, sSign * 0.85))),
+        3,
+        0.023,
+      )
+    }
 
-    // --- SHOULDERS & ARMS (separate Anterior Biceps vs Posterior Triceps + Deltoid cap + Forearms) ---
+    // --- SHOULDERS & ARMS (3-head Deltoid cap + Biceps + 2-head Triceps horseshoe + Forearms) ---
     const triL = actLR(6, 3)
     const triR = actLR(7, 3)
     const bicL = actLR(8, 4)
@@ -1010,60 +1023,75 @@ export default function BodyReplay({
     ) => {
       const uaDir = vNorm(vSub(el, sh))
       const faDir = vNorm(vSub(wr, el))
-      // Compute anatomical flexor (anterior/biceps) normal using elbow bend plane when flexed, fallback to tVentral
       let bend = vSub(faDir, vScale(uaDir, vDot(faDir, uaDir)))
       if (Math.hypot(bend[0], bend[1], bend[2]) < 0.14) {
         bend = vSub(tVentral, vScale(uaDir, vDot(tVentral, uaDir)))
       }
       const armAnt = vNorm(bend)
       const armPost = vScale(armAnt, -1)
-      const armLat = vScale(tRight, sideSign)
+      const armLat = vNorm(vSub(vScale(tRight, sideSign), vScale(uaDir, vDot(vScale(tRight, sideSign), uaDir))))
 
-      // 17-18. Deltoid sculpted shoulder cap
-      pushBelly(
-        vAdd(sh, vAdd(vScale(tUp, 0.032), vScale(armLat, 0.032))),
-        vAdd(vLerp(sh, el, 0.44), vScale(armLat, 0.024)),
-        0.056,
+      // 17-20. Deltoid 2-part wrapping shoulder cap (anterior-lateral + posterior-lateral wrapping acromion!)
+      const delTop = vAdd(sh, vAdd(vScale(tUp, 0.032), vScale(armLat, 0.024)))
+      const delIns = vAdd(vLerp(sh, el, 0.44), vScale(armLat, 0.018))
+      pushFan(
+        [
+          delIns,
+          vAdd(delTop, vScale(armAnt, 0.034)),
+          vAdd(delTop, vScale(armLat, 0.026)),
+          vAdd(delTop, vScale(armPost, 0.034)),
+        ],
+        0,
         dAct,
         'deltoids',
-        vNorm(vAdd(armLat, vScale(tDorsal, 0.45))),
-        3,
-        false,
-        0,
-        0.028,
+        vNorm(vAdd(armLat, vScale(tDorsal, 0.35))),
+        4,
+        0.03,
       )
-      // 19-20. Biceps brachial (anterior flexor belly)
+      // 21-22. Biceps brachial (full sculpted anterior upper-arm belly)
       pushBelly(
-        vAdd(vLerp(sh, el, 0.14), vScale(armAnt, 0.032)),
-        vAdd(vLerp(sh, el, 0.88), vScale(armAnt, 0.024)),
-        0.042,
+        vAdd(vLerp(sh, el, 0.18), vScale(armAnt, 0.026)),
+        vAdd(vLerp(sh, el, 0.88), vScale(armAnt, 0.02)),
+        0.044,
         bAct,
         'biceps',
         armAnt,
+        3,
+        false,
+        0,
+        0.025,
+      )
+      // 23-26. Triceps brachial (2 heads: lateral + long head horseshoe along posterior humerus!)
+      pushBelly(
+        vAdd(vLerp(sh, el, 0.16), vAdd(vScale(armPost, 0.028), vScale(armLat, 0.016))),
+        vAdd(vLerp(sh, el, 0.88), vScale(armPost, 0.02)),
+        0.036,
+        tAct,
+        'triceps',
+        vNorm(vAdd(armPost, vScale(armLat, 0.45))),
+        2,
+        false,
+        0,
+        0.025,
+      )
+      pushBelly(
+        vAdd(vLerp(sh, el, 0.12), vAdd(vScale(armPost, 0.028), vScale(armLat, -0.014))),
+        vAdd(vLerp(sh, el, 0.86), vScale(armPost, 0.018)),
+        0.034,
+        tAct * 0.94,
+        'triceps',
+        vNorm(vAdd(armPost, vScale(armLat, -0.35))),
         2,
         false,
         0,
         0.024,
       )
-      // 21-22. Triceps brachial (posterior extensor belly)
+      // 27-28. Forearm brachioradialis/flexor belly tapering cleanly into slender wrist tendons
       pushBelly(
-        vAdd(vLerp(sh, el, 0.12), vScale(armPost, 0.035)),
-        vAdd(vLerp(sh, el, 0.9), vScale(armPost, 0.024)),
-        0.045,
-        tAct,
-        'triceps',
-        armPost,
-        3,
-        false,
-        0,
-        0.024,
-      )
-      // 23-24. Forearm flexor/propulsive paddle belly
-      pushBelly(
-        vAdd(vLerp(el, wr, 0.06), vScale(armAnt, 0.018)),
-        vAdd(vLerp(el, wr, 0.8), vScale(armAnt, 0.012)),
-        0.034,
-        0.65 * tAct + 0.35 * bAct,
+        vAdd(vLerp(el, wr, 0.04), vScale(armAnt, 0.014)),
+        vAdd(vLerp(el, wr, 0.72), vScale(armAnt, 0.008)),
+        0.035,
+        0.55 * tAct + 0.45 * bAct,
         'triceps',
         armAnt,
         2,
@@ -1075,7 +1103,7 @@ export default function BodyReplay({
     addArmMuscles(lSh, lEl, lWr, -1, deltL, bicL, triL)
     addArmMuscles(rSh, rEl, rWr, 1, deltR, bicR, triR)
 
-    // --- HIPS, THIGHS & CALVES (Glutes + Quads + Hamstrings + Calves) ---
+    // --- HIPS, THIGHS & CALVES (Glute fan + 2-head Quads + Hamstrings + Twin-head Diamond Calves) ---
     const quadL = actLR(14, 7)
     const quadR = actLR(15, 7)
     const gluteL = actLR(16, 8)
@@ -1095,38 +1123,52 @@ export default function BodyReplay({
       const thDir = vNorm(vSub(kn, hip))
       const legAnt = vNorm(vSub(tVentral, vScale(thDir, vDot(tVentral, thDir))))
       const legPost = vScale(legAnt, -1)
-      const legLat = vScale(tRight, sideSign)
+      const legLat = vNorm(vSub(vScale(tRight, sideSign), vScale(thDir, vDot(vScale(tRight, sideSign), thDir))))
 
-      // 25-26. Grand fessier (rounded posterior hip cushion)
-      pushBelly(
-        vAdd(hip, vAdd(vScale(tDorsal, 0.072), vAdd(vScale(tUp, 0.058), vScale(legLat, -0.02)))),
-        vAdd(vLerp(hip, kn, 0.26), vAdd(vScale(legPost, 0.068), vScale(legLat, 0.02))),
-        0.074,
+      // 29-30. Grand fessier (convex rounded anatomical gluteal plate framing posterior pelvis!)
+      const glOuter = vAdd(vLerp(hip, kn, 0.12), vAdd(vScale(legPost, 0.054), vScale(legLat, 0.042)))
+      const glUpLat = vAdd(hip, vAdd(vScale(tDorsal, 0.056), vAdd(vScale(tUp, 0.052), vScale(legLat, 0.03))))
+      const glUpMed = vAdd(midHip, vAdd(vScale(tDorsal, 0.062), vAdd(vScale(tUp, 0.054), vScale(tRight, sideSign * 0.014))))
+      const glLowMed = vAdd(midHip, vAdd(vScale(tDorsal, 0.06), vAdd(vScale(tUp, -0.068), vScale(tRight, sideSign * 0.014))))
+      const glLowLat = vAdd(vLerp(hip, kn, 0.24), vAdd(vScale(legPost, 0.056), vScale(legLat, 0.018)))
+      pushFan(
+        sideSign < 0 ? [glOuter, glUpLat, glUpMed, glLowMed, glLowLat] : [glOuter, glLowLat, glLowMed, glUpMed, glUpLat],
+        0,
         gAct,
         'glutes_hamstrings',
-        tDorsal,
+        vNorm(vAdd(tDorsal, vScale(legLat, 0.25))),
         3,
-        false,
-        0,
-        0.024,
+        0.026,
       )
-      // 27-28. Quadriceps (powerful anterior thigh sweep)
+      // 31-34. Quadriceps (2 distinct heads: central Rectus Femoris + sweeping outer Vastus Lateralis!)
       pushBelly(
-        vAdd(vLerp(hip, kn, 0.06), vScale(legAnt, 0.056)),
-        vAdd(vLerp(hip, kn, 0.9), vScale(legAnt, 0.04)),
-        0.068,
+        vAdd(vLerp(hip, kn, 0.08), vScale(legAnt, 0.048)),
+        vAdd(vLerp(hip, kn, 0.88), vScale(legAnt, 0.034)),
+        0.052,
         qAct,
         'quadriceps',
         legAnt,
         3,
         false,
         0,
+        0.025,
+      )
+      pushBelly(
+        vAdd(vLerp(hip, kn, 0.14), vAdd(vScale(legAnt, 0.024), vScale(legLat, 0.044))),
+        vAdd(vLerp(hip, kn, 0.86), vAdd(vScale(legAnt, 0.018), vScale(legLat, 0.032))),
+        0.046,
+        qAct * 0.94,
+        'quadriceps',
+        vNorm(vAdd(legAnt, vScale(legLat, 0.75))),
+        2,
+        false,
+        0,
         0.024,
       )
-      // 29-30. Ischio-jambiers (posterior thigh hamstring belly)
+      // 35-36. Ischio-jambiers (full sculpted posterior thigh hamstring sweep)
       pushBelly(
-        vAdd(vLerp(hip, kn, 0.14), vScale(legPost, 0.052)),
-        vAdd(vLerp(hip, kn, 0.9), vScale(legPost, 0.036)),
+        vAdd(vLerp(hip, kn, 0.18), vScale(legPost, 0.046)),
+        vAdd(vLerp(hip, kn, 0.9), vScale(legPost, 0.032)),
         0.058,
         gAct * 0.92,
         'glutes_hamstrings',
@@ -1134,20 +1176,32 @@ export default function BodyReplay({
         3,
         false,
         0,
-        0.023,
+        0.024,
       )
-      // 31-32. Gastrocnémiens / Mollets (tapered posterior calf belly -> Achilles tendon)
+      // 37-40. Gastrocnémiens / Mollets (twin-head medial + lateral diamond calf -> slender Achilles tendon!)
       pushBelly(
-        vAdd(vLerp(kn, ak, 0.06), vScale(legPost, 0.036)),
-        vAdd(vLerp(kn, ak, 0.74), vScale(legPost, 0.028)),
-        0.048,
+        vAdd(vLerp(kn, ak, 0.06), vAdd(vScale(legPost, 0.03), vScale(legLat, -0.016))),
+        vAdd(vLerp(kn, ak, 0.64), vScale(legPost, 0.022)),
+        0.034,
         cAct,
         'calves',
-        legPost,
+        vNorm(vAdd(legPost, vScale(legLat, -0.35))),
         2,
         true,
         0,
-        0.022,
+        0.023,
+      )
+      pushBelly(
+        vAdd(vLerp(kn, ak, 0.08), vAdd(vScale(legPost, 0.03), vScale(legLat, 0.018))),
+        vAdd(vLerp(kn, ak, 0.6), vScale(legPost, 0.022)),
+        0.032,
+        cAct * 0.95,
+        'calves',
+        vNorm(vAdd(legPost, vScale(legLat, 0.35))),
+        2,
+        true,
+        0,
+        0.023,
       )
     }
     addLegMuscles(lHip, lKn, lAk, -1, quadL, gluteL, calfL)

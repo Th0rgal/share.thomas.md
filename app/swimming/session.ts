@@ -11,6 +11,7 @@ export type LoopPoseFrame = {
   cx: number
   conf?: number
   pW?: number
+  torques?: number[]
   points: (Joint2D | null)[]
   points3d?: Joint3D[]
   muscles?: number[]
@@ -311,6 +312,12 @@ export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPo
   } else {
     musclesLR = u < 0.5 ? a.musclesLR : b.musclesLR
   }
+  let torques: number[] | undefined
+  if (a.torques && b.torques && a.torques.length === b.torques.length) {
+    torques = a.torques.map((ta, idx) => ta + (b.torques![idx] - ta) * u)
+  } else {
+    torques = u < 0.5 ? a.torques : b.torques
+  }
   return {
     t,
     absTime: a.absTime + (b.absTime - a.absTime) * u,
@@ -318,6 +325,7 @@ export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPo
     cx: a.cx + (b.cx - a.cx) * u,
     conf: a.conf !== undefined && b.conf !== undefined ? a.conf + (b.conf - a.conf) * u : (a.conf ?? b.conf),
     pW: a.pW !== undefined && b.pW !== undefined ? a.pW + (b.pW - a.pW) * u : (a.pW ?? b.pW),
+    torques,
     points,
     points3d,
     muscles,

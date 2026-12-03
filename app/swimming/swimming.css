@@ -375,6 +375,25 @@
 }
 .swim-power-pill span { display: block; font-size: 0.66rem; color: var(--ink-muted); }
 .swim-power-pill strong { font-family: var(--font-mono); font-size: 0.92rem; }
+.swim-torque-strip {
+  margin-top: 0.55rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  padding: 0.38rem 0.55rem;
+  border-radius: 0.42rem;
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  font-size: 0.69rem;
+  color: var(--ink-muted);
+}
+.swim-torque-strip b {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 600;
+  margin-left: 0.2rem;
+}
 .swim-muscle-bars {
   margin-top: 0.7rem;
   display: grid;
