@@ -318,7 +318,7 @@
 .swim-speeds { display: inline-flex; gap: 0.25rem; }
 .swim-loop-metrics {
   margin-top: 0.65rem; display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.45rem;
 }
 .swim-loop-metrics > div {
