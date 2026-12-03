@@ -107,14 +107,14 @@ export default function ZoomableMermaid({
         <div className="mermaid-frame-bar">
           <span className="mermaid-frame-caption">{caption}</span>
           <button type="button" className="mermaid-action-btn" onClick={openFullscreen}>
-            Plein écran / Zoom
+            Fullscreen / Zoom
           </button>
         </div>
         <div
           className="mermaid-diagram mermaid-inline-canvas"
           role="button"
           tabIndex={0}
-          aria-label={`Ouvrir ${caption} en plein écran`}
+          aria-label={`Open ${caption} fullscreen`}
           onClick={openFullscreen}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') openFullscreen()
@@ -132,7 +132,7 @@ export default function ZoomableMermaid({
                 type="button"
                 className="mermaid-action-btn"
                 onClick={() => setScale((s) => Math.max(0.4, +(s - 0.25).toFixed(2)))}
-                aria-label="Zoom arrière"
+                aria-label="Zoom out"
               >
                 -
               </button>
@@ -143,12 +143,12 @@ export default function ZoomableMermaid({
                 type="button"
                 className="mermaid-action-btn"
                 onClick={() => setScale((s) => Math.min(4, +(s + 0.25).toFixed(2)))}
-                aria-label="Zoom avant"
+                aria-label="Zoom in"
               >
                 +
               </button>
               <button type="button" className="mermaid-action-btn" onClick={() => setOpen(false)}>
-                Fermer (Esc)
+                Close (Esc)
               </button>
             </div>
           </div>
