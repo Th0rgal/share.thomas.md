@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import LeanCodeBlock from './LeanCodeBlock'
 import ZoomableMermaid from './ZoomableMermaid'
 import {
-  APP_FLOW_MERMAID,
   ASSUMPTIONS_TREE_MERMAID,
   COMMIT,
   DEPLOY_FLOW_MERMAID,
@@ -13,7 +12,7 @@ import {
 export const metadata: Metadata = {
   title: TITLE,
   description:
-    "Vérification en Lean 4 de l'infrastructure Lattiqa : import Terraform, snapshot, règles 2/3, hypothèses et preuves.",
+    "Vérification en Lean 4 du déploiement Terraform Lattiqa : import Terraform, snapshot, règles 2/3 dans GitHub Actions, hypothèses et preuves.",
   alternates: {
     canonical: 'https://share.thomas.md/lattiqa_infra_formal',
   },
@@ -31,8 +30,16 @@ export default function LattiqaInfraFormalPage() {
       </div>
 
       <p>
-        On vérifie deux règles sur les 3 clusters EKS de prod (<code>lattiqa-tools</code>,{' '}
-        <code>lattiqa-prod-eu</code>, <code>lattiqa-prod-us</code>) :
+        Dans <code>Lattiqa/lattiqa-infra</code>, deux flows sont séparés : le{' '}
+        <strong>déploiement Terraform</strong> (infra AWS et composants permanents EKS via{' '}
+        <code>infra-plan.yml</code> puis <code>infra-apply-run.yml</code> sur GitHub Actions, sans
+        ArgoCD) et le <strong>déploiement client</strong> (namespaces clients gérés séparément par{' '}
+        <code>lattiqa-delivery</code> avec Kargo et ArgoCD).
+      </p>
+      <p>
+        On se concentre ici sur le <strong>déploiement Terraform</strong> pour les 3 clusters de
+        prod (<code>lattiqa-tools</code>, <code>lattiqa-prod-eu</code>,{' '}
+        <code>lattiqa-prod-us</code>) :
       </p>
       <ul>
         <li>
@@ -44,12 +51,18 @@ export default function LattiqaInfraFormalPage() {
         </li>
       </ul>
       <p>
-        Le modèle (
+        Comme il n&apos;y a pas d&apos;ArgoCD dans ce flow, la vérification des 2/3 signatures sur
+        le SHA-256 du <code>tfplan</code> se fait dans la GitHub Action{' '}
+        <code>infra-apply-run.yml</code> (potentiellement avec le même script Lean 4{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/QuorumVerifier/SignatureQuorum.lean`}>
+          SignatureQuorum.lean
+        </a>
+        ). Le modèle (
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Model.lean`}>Model.lean</a> +{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Invariants.lean`}>Invariants.lean</a>,
-        150 lignes) est un simple graphe : des nœuds (utilisateurs, workflows, rôles IAM, groupes
-        K8s, clusters) reliés par des transitions protégées par une condition (policy IAM ou
-        signatures 2/3).
+        150 lignes) est un graphe de nœuds (utilisateurs, workflows, rôles IAM, groupes K8s,
+        clusters) reliés par des transitions protégées par une condition (policy IAM ou signatures
+        2/3).
       </p>
 
       <hr className="qr-divider" />
@@ -61,12 +74,9 @@ export default function LattiqaInfraFormalPage() {
         sortie JSON de <code>terraform show -json</code>. Si une policy IAM contient un champ non
         géré (<code>NotResource</code>, <code>NotPrincipal</code>, condition inconnue ou JSON
         invalide), le loader bloque au lieu d&apos;ignorer. Chaque règle IAM est filtrée sur son{' '}
-        <code>Principal</code> exact. Les accès GitHub et le flow applicatif sont lus par{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/GhLoader.lean`}>GhLoader.lean</a> et{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/DeliveryLoader.lean`}>
-          DeliveryLoader.lean
-        </a>
-        , mis à jour via{' '}
+        <code>Principal</code> exact. Les gates GitHub sont lus par{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/GhLoader.lean`}>GhLoader.lean</a> et
+        rafraîchis via{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/scripts/pull-sources.sh`}>scripts/pull-sources.sh</a>.
       </p>
 
@@ -90,8 +100,8 @@ def lowerTfResources (resources : List TfResource) (prodClusters : List String)
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean`}>LattiqaInfra.lean</a>{' '}
         définit les 3 opérateurs, les claims OIDC de test, et la fonction{' '}
         <code>applyDeployQuorumPatch</code> qui retire l&apos;accès direct de <code>b0l0k</code>{' '}
-        pour passer par le hook <code>argocd-infra-quorum-hook</code> (2/3 signatures) dans{' '}
-        <code>lattiqa-tools</code>.
+        pour passer par <code>gh-tfplan-quorum-verifier</code> (2/3 signatures dans{' '}
+        <code>infra-apply-run.yml</code>).
       </p>
 
       <LeanCodeBlock
@@ -102,9 +112,9 @@ def lowerTfResources (resources : List TfResource) (prodClusters : List String)
     !(r.src == .ghUser "b0l0k" && r.dst == infraApplyWf)
   let quorumRules :=
     policy.authorizedKeys.map (fun u =>
-      unconditionalEdge .gh "submit signed tfplan (untrusted GH)" (.ghUser u) infraQuorumHook) ++
-    [ sigQuorumEdge "verify 2/3 tfplan sigs (Argo/cluster hook)"
-        infraQuorumHook infraApplyWf policy tfPlanDigest ]
+      unconditionalEdge .gh "submit signed tfplan SHA-256" (.ghUser u) ghQuorumVerifier) ++
+    [ sigQuorumEdge "verify 2/3 tfplan sigs (GH Action / Lean4)"
+        ghQuorumVerifier infraApplyWf policy tfPlanDigest ]
   { prodClusters := base.prodClusters, rules := cleanedRules ++ quorumRules }`}
       />
 
@@ -123,20 +133,15 @@ def lowerTfResources (resources : List TfResource) (prodClusters : List String)
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">2. Diagrammes du modèle</h2>
+      <h2 className="section-heading">2. Diagramme du modèle (Déploiement Terraform)</h2>
       <p>
-        Cliquer sur un diagramme pour l&apos;ouvrir en plein écran et zoomer. Les flèches vertes
-        montrent un exemple de déploiement autorisé à 2 sur 3.
+        Cliquer sur le diagramme pour l&apos;ouvrir en plein écran et zoomer. Les flèches vertes
+        montrent un exemple de déploiement Terraform autorisé à 2 sur 3.
       </p>
 
       <ZoomableMermaid
-        caption="Flow de déploiement (Infra, cible 2/3)"
+        caption="Déploiement Terraform (lattiqa-infra, cible 2/3 dans GitHub Actions)"
         chart={DEPLOY_FLOW_MERMAID}
-      />
-
-      <ZoomableMermaid
-        caption="Flow applicatif (lattiqa-delivery, graphe séparé)"
-        chart={APP_FLOW_MERMAID}
       />
 
       <hr className="qr-divider" />
@@ -144,12 +149,7 @@ def lowerTfResources (resources : List TfResource) (prodClusters : List String)
       <h2 className="section-heading">3. Spécification cible</h2>
       <p>
         Les deux règles dans{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Invariants.lean`}>Invariants.lean</a>{' '}
-        (la vérification des signatures 2/3 est séparée dans{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/QuorumVerifier/SignatureQuorum.lean`}>
-          SignatureQuorum.lean
-        </a>
-        ) :
+        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Invariants.lean`}>Invariants.lean</a> :
       </p>
 
       <LeanCodeBlock
@@ -184,9 +184,10 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
           signature d&apos;un autre opérateur.
         </li>
         <li>
-          <strong>Hook Argo / Cluster</strong> (<code>hookEnforcesSigQuorum</code>) : le contrôle
-          des signatures 2/3 tourne dans le cluster (<code>lattiqa-tools</code>), pas dans GitHub
-          Actions.
+          <strong>GitHub Actions</strong> (<code>ghActionsRunsSigVerifier</code>) : le workflow{' '}
+          <code>infra-apply-run.yml</code> exécute bien la vérification des 2/3 signatures (script
+          Lean 4) sur le <code>tfplan</code> avant <code>terraform apply</code>, et les jetons OIDC
+          GitHub sont intègres.
         </li>
         <li>
           <strong>AWS &amp; EKS</strong> : AWS applique bien les policies IAM/OIDC et EKS les
@@ -195,9 +196,10 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
           en attendant d&apos;ajouter et d&apos;importer les policies Cedar depuis Terraform.
         </li>
         <li>
-          <strong>Isolation applicative</strong> (<code>appCannotSubstituteInfra</code>) :
-          l&apos;application déployée (<code>lattiqa-delivery</code>) ne peut pas modifier
-          l&apos;infra AWS/EKS.
+          <strong>Isolation des déploiements clients</strong> (<code>appCannotSubstituteInfra</code>
+          ) : les installations clients gérées séparément par <code>lattiqa-delivery</code> /
+          ArgoCD restent confinées à leurs namespaces et ne peuvent pas modifier l&apos;infra
+          AWS/EKS.
         </li>
         <li>
           <strong>Import Terraform</strong> (<code>tfAndLoaderSound</code>) :{' '}
@@ -227,14 +229,14 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
           <code>lattiqa-prod-eu</code> (la règle 1A est bien cassée sur l&apos;infra actuelle).
         </li>
         <li>
-          <strong>Après patch (1A) :</strong> on marque toute la zone avant le hook cluster
-          (utilisateurs, GitHub) dans <code>preQuorumZone</code>. Comme chaque flèche qui sort de
-          cette zone exige au moins 2 signatures, un utilisateur seul reste bloqué.
+          <strong>Après patch (1A) :</strong> on marque toute la zone avant la vérification 2/3
+          dans <code>preQuorumZone</code>. Comme chaque flèche qui sort de cette zone exige au
+          moins 2 signatures, un utilisateur seul reste bloqué.
         </li>
         <li>
-          <strong>Après patch (1B) :</strong> avec 2 opérateurs distincts, le hook passe et Lean
-          vérifie automatiquement par <code>decide</code> qu&apos;un chemin IAM + EKS valide mène à
-          chacun des 3 clusters.
+          <strong>Après patch (1B) :</strong> avec 2 opérateurs distincts, la vérification 2/3
+          passe et Lean vérifie automatiquement par <code>decide</code> qu&apos;un chemin IAM + EKS
+          valide mène à chacun des 3 clusters.
         </li>
       </ul>
 
@@ -250,7 +252,7 @@ theorem loaded_deployFlow_current_violates_1A :
       (Reachable.actor (by simp)) (by decide)
   exact h1A "b0l0k" ⟨"lattiqa-prod-eu", by decide, hreach⟩
 
--- 2. Infra patchée : aucun utilisateur seul ne passe le hook (1A prouvée)
+-- 2. Infra patchée : aucun utilisateur seul ne passe la vérif 2/3 (1A prouvée)
 theorem loaded_deployFlow_target_satisfies_1A :
     Inv1A_NoSingleUserProdDeploy loadedDeployFlowTarget :=
   inv1A_of_cutSet preQuorumZone loadedDeployFlowTarget
@@ -267,14 +269,14 @@ theorem loaded_deployFlow_target_satisfies_1B :
 
 -- 4. Lien avec le monde réel : utilise les 5 hypothèses de DeploymentFlowTrust
 theorem realWorld_deployment_safe
-    (hTrust : DeploymentFlowTrust sys verifySig producedBy keyOf policy releaseDigest
-                hookGatedDeploy pipelineDeploy awsModelDeploy awsConsoleOrApiBypass appInfraSubstitution)
+    (hTrust : DeploymentFlowTrust sys verifySig producedBy keyOf policy tfPlanDigest
+                ghActionGatedApply pipelineDeploy awsModelDeploy awsConsoleOrApiBypass appInfraSubstitution)
     (hThresh : policy.threshold ≥ 2) (hInv1A : Inv1A_NoSingleUserProdDeploy sys) :
     ∀ u : String,
-      ¬ (hookGatedDeploy [u] ∨ pipelineDeploy [u] ∨ awsConsoleOrApiBypass [u] ∨ appInfraSubstitution [u]) := by
+      ¬ (ghActionGatedApply [u] ∨ pipelineDeploy [u] ∨ awsConsoleOrApiBypass [u] ∨ appInfraSubstitution [u]) := by
   intro u hreal
-  rcases hreal with hhook | hpipe | hcedar | happ
-  · exact realWorld_hook_safe hTrust hThresh u hhook
+  rcases hreal with hgh | hpipe | hcedar | happ
+  · exact realWorld_ghAction_safe hTrust hThresh u hgh
   · exact hInv1A u (hTrust.awsControl.awsEnforcesIamAndRbac [u] (hTrust.extractor.tfAndLoaderSound [u] hpipe))
   · exact hTrust.awsControl.noAwsOutOfBandBypass u hcedar
   · exact hTrust.appIsolation.appCannotSubstituteInfra u happ`}
