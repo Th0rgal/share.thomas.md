@@ -12,7 +12,7 @@ import {
 export const metadata: Metadata = {
   title: TITLE,
   description:
-    "Vérification en Lean 4 du déploiement Terraform Lattiqa : import Terraform, snapshot, règles 2/3 dans GitHub Actions, hypothèses et preuves.",
+    "Vérification en Lean 4 du déploiement Terraform Lattiqa : import Terraform, snapshot, signatures 2/3 dans infra-apply.yml, hypothèses et preuves.",
   alternates: {
     canonical: 'https://share.thomas.md/lattiqa_infra_formal',
   },
@@ -25,13 +25,13 @@ export default function LattiqaInfraFormalPage() {
       <h1 className="title-display">{TITLE}</h1>
       <div className="report-subtitle">
         <a href={`${REPO_URL}/tree/${COMMIT}`}>Th0rgal/lattiqa-infra-formal@{COMMIT}</a>
-        {' · '}43 preuves vérifiées · 0 sorry ·{' '}
+        {' · '}43 preuves vérifiées (turbo-lean) · 0 sorry ·{' '}
         <a href="/lattiqa_infra_formal.md">.md</a>
       </div>
 
       <p>
         Dans <code>Lattiqa/lattiqa-infra</code>, le <strong>déploiement Terraform</strong>{' '}
-        (<code>infra-plan.yml</code> puis <code>infra-apply-run.yml</code> sur GitHub Actions, sans
+        (<code>infra-plan.yml</code> puis <code>infra-apply.yml</code> sur GitHub Actions, sans
         ArgoCD) est distinct du <strong>déploiement client</strong> (<code>lattiqa-delivery</code>{' '}
         avec Kargo et ArgoCD). On vérifie ici deux règles sur le déploiement Terraform des 3
         clusters de prod (<code>lattiqa-tools</code>, <code>lattiqa-prod-eu</code>,{' '}
@@ -46,13 +46,22 @@ export default function LattiqaInfraFormalPage() {
           <code>carol</code>) peuvent déployer sur les 3 clusters.
         </li>
       </ul>
+
       <p>
-        La GitHub Action <code>infra-apply-run.yml</code> exécute le binaire compilé de{' '}
+        <strong>Flow concret des signatures (A, B, C) :</strong> (1) <code>Infra · Plan</code>{' '}
+        produit le plan Terraform sauvegardé et son reçu <code>plan.json</code> (<code>stack</code>,{' '}
+        <code>revision</code>, <code>runId</code>, <code>planSha256</code>) — signer ce reçu évite
+        le rejeu entre stacks ou runs et lie l&apos;approbation au diff AWS exact, pas seulement au
+        commit Git ; (2) 2 opérateurs parmi <code>alice</code>, <code>bob</code>, <code>carol</code>{' '}
+        signent localement ce reçu via <code>ssh-keygen -Y sign -n lattiqa-tfplan</code> ; (3) un
+        opérateur passe <code>sig_1</code> et <code>sig_2</code> en{' '}
+        <strong>inputs <code>workflow_dispatch</code></strong> de <code>infra-apply.yml</code>, qui
+        exécute le binaire compilé{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/QuorumVerifier/SignatureQuorum.lean`}>
           SignatureQuorum.lean
         </a>{' '}
-        pour vérifier 2/3 signatures sur le SHA-256 du <code>tfplan</code> avant{' '}
-        <code>terraform apply</code>.
+        (clés publiques stockées dans <code>config/quorum-pubkeys.json</code> sur <code>main</code>)
+        avant d&apos;assumer le rôle AWS OIDC.
       </p>
 
       <hr className="qr-divider" />
@@ -80,41 +89,35 @@ export default function LattiqaInfraFormalPage() {
           <strong>Patch cible 2/3</strong> (
           <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean`}>LattiqaInfra.lean</a>
           ) : <code>applyDeployQuorumPatch</code> retire l&apos;accès 1/1 de <code>b0l0k</code> et
-          insère la vérification des 2/3 signatures dans <code>infra-apply-run.yml</code>.
+          insère la vérification des 2/3 signatures avant <code>infra-apply-run.yml</code>.
         </li>
       </ol>
 
       <LeanCodeBlock
         title="LattiqaFormal/LattiqaInfra.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean#L120-L135`}
-        code={`def submitTfPlanRule (user : String) : Rule :=
-  unconditionalEdge .gh "submit signed tfplan SHA-256" (.ghUser user) ghQuorumVerifier
-
-def verifyTfPlanRule (policy : QuorumPolicy) : Rule :=
-  let label := s!"verify {policy.threshold}/{policy.authorizedKeys.length} tfplan sigs (GH Action / Lean4)"
-  sigQuorumEdge label ghQuorumVerifier infraApplyWf policy tfPlanDigest
-
-def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraSystem :=
+        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean#L68-L72`}
+        code={`def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraSystem :=
   base
     |>.removeEdge (.ghUser "b0l0k") infraApplyWf
-    |>.addRules (policy.authorizedKeys.map submitTfPlanRule)
-    |>.addRules [verifyTfPlanRule policy]`}
+    |>.requireSigQuorum policy tfPlanDigest ghQuorumVerifier infraApplyWf`}
       />
 
       <p>
-        La commande <code>lake exe lattiqa-verify --emit-snapshot</code> compile ces sources dans un
-        seul snapshot Lean vérifié en CI par <code>--check-snapshot</code> :{' '}
+        <code>turbo-lean build</code> puis <code>.lake/build/bin/lattiqa-verify --emit-snapshot</code>{' '}
+        compilent ces sources dans un unique snapshot vérifié en CI par{' '}
+        <code>--check-snapshot</code> :{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LoadedSnapshot.lean`}>
           LoadedSnapshot.lean
         </a>{' '}
         (vue tableau :{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md`}>LOADED_MODEL_REVIEW.md</a>).
-        Voici le graphe généré directement depuis ce snapshot (cliquer pour zoomer ; en vert, un
-        chemin de déploiement valide à 2 sur 3) :
+        Voici le graphe généré directement depuis ce snapshot (cliquer pour zoomer ;{' '}
+        <strong>en vert : la barrière 2/3 obligatoire</strong>, vérifiée dans{' '}
+        <code>infra-apply.yml</code> avant OIDC) :
       </p>
 
       <ZoomableMermaid
-        caption="Modèle chargé — Déploiement Terraform (cible 2/3)"
+        caption="Modèle chargé — Déploiement Terraform (Vert = barrière 2/3 obligatoire)"
         chart={DEPLOY_FLOW_MERMAID}
       />
 
@@ -149,12 +152,12 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <h2 className="section-heading">3. Hypothèses</h2>
       <p>
-        Toutes les hypothèses sont déclarées dans{' '}
+        Toutes les hypothèses (6 feuilles, dont <code>pubKeysAuthentic</code> sur le registre{' '}
+        <code>quorum-pubkeys.json</code>) sont déclarées dans{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Assumptions.lean`}>Assumptions.lean</a>{' '}
-        et utilisées par le théorème final <code>realWorld_deployment_safe</code>. L&apos;arbre
-        ci-dessous est compilé directement depuis ce fichier (cliquer pour zoomer).{' '}
-        <code>noAwsOutOfBandBypass</code> est temporaire : elle sera remplacée par l&apos;import
-        des policies Cedar dans Terraform.
+        et utilisées par le théorème final <code>loaded_deployFlow_target_realWorld_safe</code>.{' '}
+        <code>noAwsOutOfBandBypass</code> est temporaire en attendant l&apos;import des policies
+        Cedar depuis Terraform.
       </p>
 
       <ZoomableMermaid
@@ -213,9 +216,9 @@ theorem loaded_deployFlow_target_satisfies_1B :
       rcases hCases with rfl | rfl | rfl <;>
         exact canReachActorFree_sound _ _ _ 4 infraApplyWf hWf (by decide)
 
--- 4. Corollaire final : relie 1A aux 5 hypothèses de DeploymentFlowTrust
+-- 4. Corollaire final : relie 1A aux 6 feuilles de DeploymentFlowTrust
 theorem loaded_deployFlow_target_realWorld_safe
-    (hTrust : DeploymentFlowTrust loadedDeployFlowTarget verifySig producedBy keyOf
+    (hTrust : DeploymentFlowTrust loadedDeployFlowTarget verifySig producedBy controls keyOf
                 prodQuorumPolicy tfPlanDigest ghActionGatedApply pipelineDeploy
                 awsModelDeploy awsConsoleOrApiBypass appInfraSubstitution) :
     ∀ u : String,

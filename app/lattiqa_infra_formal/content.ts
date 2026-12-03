@@ -25,35 +25,37 @@ export const DEPLOY_FLOW_MERMAID = `flowchart LR
     k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply["K8s Group: lattiqa-infra-component-apply"]
     prod_lattiqa_prod_us["PROD EKS: lattiqa-prod-us"]
   end
-  gh_user_alice ==>|"[GH] submit signed tfplan SHA-256"| verifier_github_actions_gh_tfplan_quorum_verifier
-  gh_user_bob -->|"[GH] submit signed tfplan SHA-256"| verifier_github_actions_gh_tfplan_quorum_verifier
-  gh_user_carol -->|"[GH] submit signed tfplan SHA-256"| verifier_github_actions_gh_tfplan_quorum_verifier
-  verifier_github_actions_gh_tfplan_quorum_verifier ==>|"[Crypto 2/3] verify 2/3 tfplan sigs (GH Action / Lean4)"| gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main
+  gh_user_alice -->|"[GH] sig_1, sig_2 (workflow_dispatch -> infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
+  gh_user_bob -->|"[GH] sig_1, sig_2 (workflow_dispatch -> infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
+  gh_user_carol -->|"[GH] sig_1, sig_2 (workflow_dispatch -> infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
+  verifier_github_actions_gh_tfplan_quorum_verifier ==>|"[Crypto] verify 2/3 plan.json sigs (Lean 4 SignatureQuorum)"| gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main
   gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"[TF] OIDC AssumeRole (lattiqa-infra-tools-apply)"| aws_role_474398633918_lattiqa_infra_tools_apply
-  gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main ==>|"[TF] OIDC AssumeRole (lattiqa-infra-eu-apply)"| aws_role_eu_acct_lattiqa_infra_eu_apply
+  gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"[TF] OIDC AssumeRole (lattiqa-infra-eu-apply)"| aws_role_eu_acct_lattiqa_infra_eu_apply
   gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"[TF] OIDC AssumeRole (lattiqa-infra-us-apply)"| aws_role_us_acct_lattiqa_infra_us_apply
   aws_role_474398633918_lattiqa_infra_tools_apply -->|"[TF] eks_access_entry (lattiqa-infra-component-apply)"| k8s_grp_lattiqa_tools_lattiqa_infra_component_apply
-  aws_role_eu_acct_lattiqa_infra_eu_apply ==>|"[TF] eks_access_entry (lattiqa-infra-component-apply)"| k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply
+  aws_role_eu_acct_lattiqa_infra_eu_apply -->|"[TF] eks_access_entry (lattiqa-infra-component-apply)"| k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply
   aws_role_us_acct_lattiqa_infra_us_apply -->|"[TF] eks_access_entry (lattiqa-infra-component-apply)"| k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply
   k8s_grp_lattiqa_tools_lattiqa_infra_component_apply -->|"[K8s] K8s ClusterRoleBinding (lattiqa-infra-component-apply)"| prod_lattiqa_tools
-  k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply ==>|"[K8s] K8s ClusterRoleBinding (lattiqa-infra-component-apply)"| prod_lattiqa_prod_eu
+  k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply -->|"[K8s] K8s ClusterRoleBinding (lattiqa-infra-component-apply)"| prod_lattiqa_prod_eu
   k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply -->|"[K8s] K8s ClusterRoleBinding (lattiqa-infra-component-apply)"| prod_lattiqa_prod_us
   classDef quorum stroke:#16a34a,stroke-width:3px
-  class aws_role_eu_acct_lattiqa_infra_eu_apply,gh_user_alice,gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main,k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply,prod_lattiqa_prod_eu,verifier_github_actions_gh_tfplan_quorum_verifier quorum`
+  class verifier_github_actions_gh_tfplan_quorum_verifier quorum`
 
 export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
-  root_tcb["DeploymentFlowTrust<br/>5 hypothèses utilisées par la preuve Lean 4"]
+  root_tcb["DeploymentFlowTrust<br/>6 feuilles utilisées par la preuve Lean 4"]
   root_tcb --> crypto_trust
   root_tcb --> gh_actions_trust
   root_tcb --> aws_trust
   root_tcb --> app_isolation
   root_tcb --> extractor_trust
-  crypto_trust["1. CryptoTrust<br/>Clés privées isolées"]
+  crypto_trust["1. CryptoTrust<br/>Clés et signatures"]
   crypto_trust --> sig_unforgeable
+  crypto_trust --> pub_keys_authentic
   sig_unforgeable["sigUnforgeable<br/>Impossible de forger<br/>la signature d'un autre"]
-  gh_actions_trust["2. GithubActionsTrust<br/>Workflow infra-apply-run.yml"]
+  pub_keys_authentic["pubKeysAuthentic<br/>Les clés de quorum-pubkeys.json<br/>appartiennent bien à A, B, C"]
+  gh_actions_trust["2. GithubActionsTrust<br/>Workflow infra-apply.yml + main"]
   gh_actions_trust --> gh_runs_verifier
-  gh_runs_verifier["ghActionsRunsSigVerifier<br/>Exécute SignatureQuorum (Lean 4)<br/>avant apply + OIDC intègre"]
+  gh_runs_verifier["ghActionsRunsSigVerifier<br/>Exécute SignatureQuorum (Lean 4)<br/>avant OIDC + main protégé (2 revues)"]
   aws_trust["3. AwsControlPlaneTrust<br/>Exécution AWS & EKS"]
   aws_trust --> aws_iam_rbac
   aws_trust --> cedar_gap
@@ -67,44 +69,42 @@ export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
   tf_loader_sound["tfAndLoaderSound<br/>terraform show -json + TfLoader<br/>couvrent tous les accès prod"]`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = '7597c75'
+export const COMMIT = '5ba4f5f'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 
-Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (43 preuves vérifiées, 0 sorry, \`--check-snapshot\` OK).
+Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (43 preuves vérifiées via \`turbo-lean\`, 0 sorry, \`--check-snapshot\` OK).
 
-## Périmètre : déploiement Terraform uniquement
+## Périmètre et flow de signature (A, B, C)
 
-Dans \`Lattiqa/lattiqa-infra\`, il y a deux flows distincts :
-1. **Déploiement Terraform (\`lattiqa-infra\`)** : \`infra-plan.yml\` produit un plan sauvegardé (run ID + SHA-256), puis \`infra-apply-run.yml\` (GitHub Actions) assume un rôle AWS OIDC et applique Terraform sur \`lattiqa-tools\`, \`lattiqa-prod-eu\`, \`lattiqa-prod-us\`. Il n'y a pas d'ArgoCD dans ce flow.
-2. **Déploiement client / applicatif (\`lattiqa-delivery\`)** : flow séparé (Helm + Kargo + ArgoCD) pour les namespaces clients.
+Cette preuve porte sur le **déploiement Terraform** (\`lattiqa-infra\`, sans ArgoCD) pour \`lattiqa-tools\`, \`lattiqa-prod-eu\` et \`lattiqa-prod-us\` :
+1. **Plan** : \`Infra · Plan\` sauvegarde le plan et son reçu \`plan.json\` (\`stack\`, \`revision\`, \`runId\`, \`runAttempt\`, \`planSha256\`).
+2. **Signatures** : 2 opérateurs parmi \`alice\`, \`bob\`, \`carol\` signent localement ce reçu avec \`ssh-keygen -Y sign -n lattiqa-tfplan\`.
+3. **Apply** : un opérateur passe \`sig_1\` et \`sig_2\` en inputs \`workflow_dispatch\` de \`infra-apply.yml\`, qui vérifie les 2 signatures distinctes via \`SignatureQuorum.lean\` (clés publiques dans \`config/quorum-pubkeys.json\` sur \`main\`) avant \`configure-aws-credentials\` (OIDC).
 
-Cette preuve porte sur le **déploiement Terraform**. La GitHub Action \`infra-apply-run.yml\` exécute le binaire compilé de \`SignatureQuorum.lean\` pour vérifier les 2/3 signatures sur le SHA-256 du \`tfplan\` avant \`terraform apply\`.
+## 1. Construction du modèle
 
-## 1. Modèle et import Terraform
-
-- **Import automatique** : [TfLoader.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean) lit \`terraform show -json\`, bloque sur \`NotResource\`, \`NotPrincipal\`, toute condition IAM inconnue ou JSON invalide, et filtre les règles \`AWS\` / \`Federated\` par principal exact.
-- **Partie écrite à la main** : [LattiqaInfra.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean) définit les 3 opérateurs (\`alice\`, \`bob\`, \`carol\`) et le patch \`applyDeployQuorumPatch\` qui remplace l'accès 1/1 \`b0l0k\` par \`gh-tfplan-quorum-verifier\` (2/3 signatures dans \`infra-apply-run.yml\`).
-- **Snapshot** : \`lake exe lattiqa-verify --emit-snapshot\` génère [LoadedSnapshot.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LoadedSnapshot.lean) et [LOADED_MODEL_REVIEW.md](${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md). \`--check-snapshot\` vérifie l'identité bit à bit avec les JSON.
-
-## 2. Diagramme du modèle (Déploiement Terraform, cible 2/3)
+- **Sources** : \`terraform show -json\` ([TfLoader.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean)), \`gh-gates-current.json\` ([GhLoader.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/GhLoader.lean)), et patch 2/3 ([LattiqaInfra.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean)).
+- **Snapshot** : \`turbo-lean build && .lake/build/bin/lattiqa-verify --emit-snapshot\` génère [LoadedSnapshot.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LoadedSnapshot.lean) et [LOADED_MODEL_REVIEW.md](${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md).
 
 \`\`\`mermaid
 ${DEPLOY_FLOW_MERMAID}
 \`\`\`
 
-## 3. Spécification cible
+*Vert = barrière 2/3 obligatoire (vérifiée dans \`infra-apply.yml\` avant OIDC).*
 
-- **1A** : un utilisateur GitHub seul ne peut pas déployer en prod (\`Inv1A_NoSingleUserProdDeploy\`).
-- **1B** : 2 opérateurs sur 3 peuvent déployer sur les 3 clusters (\`Inv1B_QuorumCanProdDeploy\`).
+## 2. Spécification cible
 
-## 4. Hypothèses et arbre
+- **1A** : \`Inv1A_NoSingleUserProdDeploy\` (un utilisateur seul ne peut pas déployer en prod).
+- **1B** : \`Inv1B_QuorumCanProdDeploy\` (2 opérateurs sur 3 peuvent déployer sur les 3 clusters).
+
+## 3. Hypothèses
 
 \`\`\`mermaid
 ${ASSUMPTIONS_TREE_MERMAID}
 \`\`\`
 
-## 5. La preuve en Lean 4
+## 4. La preuve en Lean 4
 
 Voir [Proofs.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Proofs.lean) et [Assumptions.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Assumptions.lean).
 `
