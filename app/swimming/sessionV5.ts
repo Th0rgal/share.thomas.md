@@ -1,0 +1,1196 @@
+import type { LoopPhase, LoopPoseFrame } from './session'
+
+// ============================================================================
+// 1. CANONICAL V5 ANATOMICAL MUSCLE & SKELETON CONTRACT (matches spec_v5_contract.py)
+// ============================================================================
+
+export const SWM5_MAGIC_STR = 'SWM5'
+export const SWM5_VERSION = 1
+
+/** Published Winter (2009) dimensionless reference segment lengths at generic 1.76m stature (0 PII). */
+export const STD_SEG_FALLBACK = {
+  hip_half_w: 0.102,
+  sh_half_w: 0.192,
+  pelvis_to_thorax: 0.278,
+  thorax_to_sh: 0.242,
+  sh_to_head: 0.214,
+  upper_arm: 0.318,
+  forearm: 0.264,
+  hand: 0.184,
+  thigh: 0.428,
+  shank: 0.418,
+  foot: 0.248,
+} as const
+
+export const PHASE_ID_TO_NAME: readonly LoopPhase[] = [
+  'approach_crawl',
+  'flip_turn',
+  'underwater_glide',
+  'breakout_exit',
+] as const
+
+export const PHASE_NAME_TO_ID: Record<LoopPhase, number> = {
+  approach_crawl: 0,
+  flip_turn: 1,
+  underwater_glide: 2,
+  breakout_exit: 3,
+}
+
+export const MUSCLE_ORDER_20 = [
+  'lats_L', 'lats_R',
+  'pecs_L', 'pecs_R',
+  'deltoids_L', 'deltoids_R',
+  'biceps_L', 'biceps_R',
+  'triceps_L', 'triceps_R',
+  'core_L', 'core_R',
+  'glutes_L', 'glutes_R',
+  'quads_L', 'quads_R',
+  'hamstrings_L', 'hamstrings_R',
+  'calves_L', 'calves_R',
+] as const
+
+export type MuscleChannelNameV5 = (typeof MUSCLE_ORDER_20)[number]
+
+export type MuscleGroupIdV5 =
+  | 'lats'
+  | 'pecs'
+  | 'deltoids'
+  | 'biceps'
+  | 'triceps'
+  | 'core'
+  | 'glutes'
+  | 'quads'
+  | 'hamstrings'
+  | 'calves'
+
+export interface MuscleGroupMetaV5 {
+  id: MuscleGroupIdV5
+  label: string
+  shortLabel: string
+  leftChannel: MuscleChannelNameV5
+  rightChannel: MuscleChannelNameV5
+  defaultIdx: [number, number]
+}
+
+export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
+  { id: 'lats', label: 'Grand dorsal', shortLabel: 'Dorsaux', leftChannel: 'lats_L', rightChannel: 'lats_R', defaultIdx: [0, 1] },
+  { id: 'pecs', label: 'Grand pectoral', shortLabel: 'Pectoraux', leftChannel: 'pecs_L', rightChannel: 'pecs_R', defaultIdx: [2, 3] },
+  { id: 'deltoids', label: 'Deltoïdes', shortLabel: 'Deltoïdes', leftChannel: 'deltoids_L', rightChannel: 'deltoids_R', defaultIdx: [4, 5] },
+  { id: 'biceps', label: 'Biceps brachial', shortLabel: 'Biceps', leftChannel: 'biceps_L', rightChannel: 'biceps_R', defaultIdx: [6, 7] },
+  { id: 'triceps', label: 'Triceps brachial', shortLabel: 'Triceps', leftChannel: 'triceps_L', rightChannel: 'triceps_R', defaultIdx: [8, 9] },
+  { id: 'core', label: 'Gainage & obliques', shortLabel: 'Gainage', leftChannel: 'core_L', rightChannel: 'core_R', defaultIdx: [10, 11] },
+  { id: 'glutes', label: 'Grand fessier', shortLabel: 'Fessiers', leftChannel: 'glutes_L', rightChannel: 'glutes_R', defaultIdx: [12, 13] },
+  { id: 'quads', label: 'Quadriceps', shortLabel: 'Quadriceps', leftChannel: 'quads_L', rightChannel: 'quads_R', defaultIdx: [14, 15] },
+  { id: 'hamstrings', label: 'Ischio-jambiers', shortLabel: 'Ischios', leftChannel: 'hamstrings_L', rightChannel: 'hamstrings_R', defaultIdx: [16, 17] },
+  { id: 'calves', label: 'Mollets', shortLabel: 'Mollets', leftChannel: 'calves_L', rightChannel: 'calves_R', defaultIdx: [18, 19] },
+] as const
+
+/**
+ * Honest thermal activation color (slate -> amber -> coral-red) with uncertainty desaturation.
+ * High uncertainty shifts chroma toward neutral slate and reduces opacity so uncertain estimates
+ * never look falsely confident.
+ */
+export function muscleThermalRgba(
+  activation: number,
+  uncertainty = 0,
+  isDark = true,
+): { r: number; g: number; b: number; alpha: number } {
+  const a = Math.max(0, Math.min(1, activation))
+  const u = Math.max(0, Math.min(1, uncertainty))
+
+  // Base slate (rest) -> warm amber (0.48) -> coral-red (1.0)
+  const slateR = isDark ? 82 : 108
+  const slateG = isDark ? 90 : 118
+  const slateB = isDark ? 104 : 134
+
+  let r: number
+  let g: number
+  let b: number
+  if (a < 0.46) {
+    const t = a / 0.46
+    r = slateR + (204 - slateR) * t
+    g = slateG + (134 - slateG) * t
+    b = slateB + (20 - slateB) * t
+  } else {
+    const t = (a - 0.46) / 0.54
+    r = 204 + (224 - 204) * t
+    g = 134 + (74 - 134) * t
+    b = 20 + (64 - 20) * t
+  }
+
+  // Desaturate toward neutral fascia slate when uncertainty is elevated
+  const desat = 0.62 * u
+  r = r * (1 - desat) + slateR * desat
+  g = g * (1 - desat) + slateG * desat
+  b = b * (1 - desat) + slateB * desat
+
+  const alpha = Math.max(0.52, Math.min(0.98, 0.96 - 0.36 * u))
+  return {
+    r: Math.round(r),
+    g: Math.round(g),
+    b: Math.round(b),
+    alpha,
+  }
+}
+
+export function muscleThermalCss(activation: number, uncertainty = 0, isDark = true): string {
+  const { r, g, b, alpha } = muscleThermalRgba(activation, uncertainty, isDark)
+  return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
+}
+
+// ============================================================================
+// 2. CHAPTERS V5 MANIFEST & EXACT OURA CLOCK BIJECTION
+// ============================================================================
+
+export interface ChapterV5 {
+  loop: number
+  frameCount: number
+  outputStartS: number
+  outputEndS: number
+  outputLastFrameS: number
+  sourceStartS: number
+  sourceEndSExact: number
+  sourceSpanExactS: number
+  turnOutputS: number
+  splitS: number | null
+  meanHr: number | null
+  met: number | null
+}
+
+export interface ChaptersV5Manifest {
+  schema: string
+  fps: number
+  width: number
+  height: number
+  totalMontageDurationS: number
+  totalSessionDurationS: number
+  ouraSessionDurationS: number
+  loops: ChapterV5[]
+}
+
+// Exact 43-chapter timings from .paloma/swimming/v5/chapters_v5.json (privacy-verified, 0 PII)
+// [loop, frameCount, outputStartS, outputEndS, sourceStartS, sourceEndSExact, turnOutputS, splitS, meanHr, met]
+const EMBEDDED_CHAPTER_TUPLES: readonly [
+  number, number, number, number, number, number, number, number | null, number | null, number | null,
+][] = [
+  [1, 202, 0, 13.466667, 62.48, 75.946667, 5.98, null, 131, 1.9],
+  [2, 202, 13.466667, 26.933333, 94.47, 107.936667, 19.556667, 31.99, 125, 2.3],
+  [3, 202, 26.933333, 40.4, 127.46, 140.926667, 33.413333, 32.99, 120, 2.3],
+  [4, 187, 40.4, 52.866667, 161.45, 173.916667, 46.81, 33.99, 140, 2.9],
+  [5, 188, 52.866667, 65.4, 194.43, 206.963333, 58.836667, 32.98, 157.5, 4.1],
+  [6, 218, 65.4, 79.933333, 227.42, 241.953333, 72.53, 32.99, 169, 5.3],
+  [7, 203, 79.933333, 93.466667, 262.41, 275.943333, 86.513333, 34.99, 166, 6.9],
+  [8, 203, 93.466667, 107, 297.4, 310.933333, 99.776667, 34.99, 161, 6.9],
+  [9, 218, 107, 121.533333, 330.39, 344.923333, 114.95, 32.99, 164, 5.7],
+  [10, 202, 121.533333, 135, 365.38, 378.846667, 127.553333, 34.99, 164, 5.7],
+  [11, 217, 135, 149.466667, 398.37, 412.836667, 141.98, 32.99, 167.5, 4.3],
+  [12, 172, 149.466667, 160.933333, 433.36, 444.826667, 155.266667, 34.99, 161, 4.3],
+  [13, 203, 160.933333, 174.466667, 467.34, 480.873333, 167.433333, 33.98, 161, 4.2],
+  [14, 189, 174.466667, 187.066667, 502.33, 514.93, 180.386667, 34.99, 161, 4.2],
+  [15, 202, 187.066667, 200.533333, 535.31, 548.776667, 194.816667, 32.98, 164, 4.2],
+  [16, 173, 200.533333, 212.066667, 570.29, 581.823333, 206.503333, 34.98, 164, 5.3],
+  [17, 217, 212.066667, 226.533333, 604.28, 618.746667, 219.046667, 33.99, 161, 5.3],
+  [18, 203, 226.533333, 240.066667, 641.26, 654.793333, 232.773333, 36.98, 158, 4.4],
+  [19, 203, 240.066667, 253.6, 676.24, 689.773333, 246.526667, 34.98, 161, 4.2],
+  [20, 203, 253.6, 267.133333, 711.23, 724.763333, 260.68, 34.99, 161, 4.2],
+  [21, 203, 267.133333, 280.666667, 747.21, 760.743333, 273.763333, 35.98, 156.5, 3.6],
+  [22, 188, 280.666667, 293.2, 783.19, 795.723333, 286.836667, 35.98, 161, 3.6],
+  [23, 217, 293.2, 307.666667, 818.18, 832.646667, 300.4, 34.99, 161, 3.9],
+  [24, 188, 307.666667, 320.2, 855.16, 867.693333, 313.716667, 36.98, 155, 3.9],
+  [25, 188, 320.2, 332.733333, 891.14, 903.673333, 326.89, 35.98, 158, 4.4],
+  [26, 202, 332.733333, 346.2, 927.13, 940.596667, 339.663333, 35.99, 158, 4.2],
+  [27, 187, 346.2, 358.666667, 964.11, 976.576667, 352.49, 36.98, 164, 4.2],
+  [28, 203, 358.666667, 372.2, 1000.09, 1013.623333, 365.556667, 35.98, 155, 4.8],
+  [29, 203, 372.2, 385.733333, 1037.07, 1050.603333, 379.19, 36.98, 158, 6.5],
+  [30, 187, 385.733333, 398.2, 1074.06, 1086.526667, 392.103333, 36.99, 158, 6.5],
+  [31, 188, 398.2, 410.733333, 1110.04, 1122.573333, 404.46, 35.98, 158, 9.7],
+  [32, 203, 410.733333, 424.266667, 1147.02, 1160.553333, 417.023333, 36.98, 161, 9.7],
+  [33, 202, 424.266667, 437.733333, 1183.01, 1196.476667, 431.426667, 35.99, 158, 8.2],
+  [34, 202, 437.733333, 451.2, 1218.99, 1232.456667, 445.033333, 35.98, 155, 8.4],
+  [35, 188, 451.2, 463.733333, 1257.97, 1270.503333, 457.77, 38.98, 155, 8.4],
+  [36, 188, 463.733333, 476.266667, 1295.95, 1308.483333, 470.353333, 37.98, 155, 8.2],
+  [37, 187, 476.266667, 488.733333, 1333.94, 1346.406667, 482.606667, 37.99, 158, 8.2],
+  [38, 172, 488.733333, 500.2, 1370.92, 1382.386667, 494.823333, 36.98, 152, 8.9],
+  [39, 188, 500.2, 512.733333, 1405.9, 1418.433333, 506.01, 34.98, 155, 9.9],
+  [40, 187, 512.733333, 525.2, 1441.89, 1454.356667, 518.793333, 35.99, 161, 9.9],
+  [41, 202, 525.2, 538.666667, 1478.87, 1492.336667, 531.98, 36.98, 158, 9.3],
+  [42, 173, 538.666667, 550.2, 1517.85, 1529.383333, 543.516667, 38.98, 155, 9.5],
+  [43, 188, 550.2, 562.733333, 1551.83, 1564.363333, 556.09, 33.98, 137, 9.5],
+]
+
+export const FALLBACK_CHAPTERS_V5: ChaptersV5Manifest = {
+  schema: 'paloma.swimming.v5.chapters/1',
+  fps: 15,
+  width: 960,
+  height: 682,
+  totalMontageDurationS: 562.733333,
+  totalSessionDurationS: 1501.883333,
+  ouraSessionDurationS: 1587.351,
+  loops: EMBEDDED_CHAPTER_TUPLES.map(
+    ([loop, frameCount, outputStartS, outputEndS, sourceStartS, sourceEndSExact, turnOutputS, splitS, meanHr, met]) => ({
+      loop,
+      frameCount,
+      outputStartS,
+      outputEndS,
+      outputLastFrameS: Math.max(outputStartS, outputEndS - 1 / 15),
+      sourceStartS,
+      sourceEndSExact,
+      sourceSpanExactS: sourceEndSExact - sourceStartS,
+      turnOutputS,
+      splitS,
+      meanHr,
+      met,
+    }),
+  ),
+}
+
+/** Find active chapter covering media time tMedia in [outputStartS, outputEndS). */
+export function findChapterAtMediaTime(tMedia: number, chapters: readonly ChapterV5[]): ChapterV5 {
+  const n = chapters.length
+  if (n === 0) return FALLBACK_CHAPTERS_V5.loops[0]
+  if (tMedia <= chapters[0].outputStartS) return chapters[0]
+  if (tMedia >= chapters[n - 1].outputEndS) return chapters[n - 1]
+
+  let lo = 0
+  let hi = n - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const c = chapters[mid]
+    if (tMedia < c.outputStartS) {
+      hi = mid - 1
+    } else if (tMedia >= c.outputEndS) {
+      lo = mid + 1
+    } else {
+      return c
+    }
+  }
+  return chapters[Math.max(0, Math.min(n - 1, lo))]
+}
+
+/**
+ * Exact piecewise-linear Oura clock forward map:
+ * t_source = sourceStartS + (t_media - outputStartS) * (sourceEndSExact - sourceStartS) / (outputEndS - outputStartS)
+ */
+export function mediaTimeToSessionTime(tMedia: number, chapters: readonly ChapterV5[]): number {
+  if (!chapters.length) return tMedia
+  const c = findChapterAtMediaTime(tMedia, chapters)
+  const clamped = Math.max(c.outputStartS, Math.min(c.outputEndS, tMedia))
+  const outSpan = Math.max(1e-9, c.outputEndS - c.outputStartS)
+  const u = (clamped - c.outputStartS) / outSpan
+  return c.sourceStartS + u * (c.sourceEndSExact - c.sourceStartS)
+}
+
+/**
+ * Exact piecewise-linear inverse Oura clock map:
+ * Maps session clock tSession back to stitched montage mediaTime.
+ * Inside any filmed segment [sourceStartS, sourceEndSExact], inverts to machine precision.
+ * Across unfilmed turn-around gaps, snaps cleanly to the nearest chapter boundary.
+ */
+export function sessionTimeToMediaTime(tSession: number, chapters: readonly ChapterV5[]): number {
+  const n = chapters.length
+  if (n === 0) return 0
+  if (tSession <= chapters[0].sourceStartS) return chapters[0].outputStartS
+  const last = chapters[n - 1]
+  if (tSession >= last.sourceEndSExact) return last.outputLastFrameS
+
+  let lo = 0
+  let hi = n - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const c = chapters[mid]
+    if (tSession < c.sourceStartS) {
+      hi = mid - 1
+    } else if (tSession > c.sourceEndSExact) {
+      lo = mid + 1
+    } else {
+      const srcSpan = Math.max(1e-9, c.sourceEndSExact - c.sourceStartS)
+      const u = (tSession - c.sourceStartS) / srcSpan
+      return c.outputStartS + u * (c.outputEndS - c.outputStartS)
+    }
+  }
+
+  // tSession lies in unfilmed gap between chapters[hi] and chapters[lo]
+  const prev = chapters[Math.max(0, hi)]
+  const next = chapters[Math.min(n - 1, lo)]
+  const dPrev = Math.abs(tSession - prev.sourceEndSExact)
+  const dNext = Math.abs(next.sourceStartS - tSession)
+  return dNext <= dPrev ? next.outputStartS : prev.outputStartS
+}
+
+// ============================================================================
+// 3. SWM5 LITTLE-ENDIAN BINARY STREAM DECODER & ENCODER
+// ============================================================================
+
+export interface Swm5Header {
+  version: number
+  nFrames: number
+  nJoints3d: number
+  nBonesQuat: number
+  nJoints2d: number
+  nMuscles: number
+  muscleNames: string[]
+  phaseNames: string[]
+  endian: 'little'
+  noCrossCutInterp?: boolean
+  [key: string]: unknown
+}
+
+export interface Swm5Stream {
+  header: Swm5Header
+  timestampsMedia: Float32Array     // (N)
+  points3d: Float32Array            // (N * 21 * 3)
+  quatsXyzw: Float32Array           // (N * 13 * 4)
+  proj2dNorm: Float32Array          // (N * 17 * 2)
+  powerW: Float32Array              // (N)
+  conf: Float32Array                // (N)
+  segmentIds: Uint16Array           // (N) loop index 1..43
+  phaseIds: Uint8Array              // (N) 0..3
+  musclesLr: Float32Array           // (N * M) in [0, 1]
+  muscleUnc: Float32Array           // (N * M) in [0, 1]
+  muscleNames: string[]
+  channelPairByGroup: Record<MuscleGroupIdV5, [number, number]>
+}
+
+const IS_LITTLE_ENDIAN = (() => {
+  const u16 = new Uint16Array([0x0102])
+  return new Uint8Array(u16.buffer)[0] === 0x02
+})()
+
+function buildChannelPairMap(muscleNames: readonly string[]): Record<MuscleGroupIdV5, [number, number]> {
+  const indexByName = new Map<string, number>()
+  muscleNames.forEach((nm, idx) => indexByName.set(nm, idx))
+  const out = {} as Record<MuscleGroupIdV5, [number, number]>
+  for (const g of MUSCLE_GROUPS_V5) {
+    const lIdx = indexByName.get(g.leftChannel) ?? g.defaultIdx[0]
+    const rIdx = indexByName.get(g.rightChannel) ?? g.defaultIdx[1]
+    out[g.id] = [lIdx, rIdx]
+  }
+  return out
+}
+
+/**
+ * Exact little-endian SWM5 binary decoder matching spec_v5_contract.py (encode_session_v5_bin).
+ */
+export function decodeSwm5(input: ArrayBuffer | Uint8Array): Swm5Stream {
+  let buf: ArrayBuffer
+  let baseOffset = 0
+  let byteLen: number
+
+  if (input instanceof Uint8Array) {
+    byteLen = input.byteLength
+    if (input.byteOffset % 4 === 0) {
+      buf = input.buffer as ArrayBuffer
+      baseOffset = input.byteOffset
+    } else {
+      const copy = new Uint8Array(byteLen)
+      copy.set(input)
+      buf = copy.buffer
+      baseOffset = 0
+    }
+  } else {
+    buf = input
+    byteLen = input.byteLength
+  }
+
+  if (byteLen < 12) {
+    throw new Error(`SWM5 stream too short (${byteLen} bytes)`)
+  }
+
+  const dv = new DataView(buf, baseOffset, byteLen)
+  const magic = String.fromCharCode(
+    dv.getUint8(0),
+    dv.getUint8(1),
+    dv.getUint8(2),
+    dv.getUint8(3),
+  )
+  if (magic !== SWM5_MAGIC_STR) {
+    throw new Error(`Invalid SWM5 magic: ${magic}`)
+  }
+
+  const hdrLen = dv.getUint32(4, true)
+  if (8 + hdrLen > byteLen) {
+    throw new Error(`Corrupt SWM5 header length: ${hdrLen}`)
+  }
+
+  const hdrBytes = new Uint8Array(buf, baseOffset + 8, hdrLen)
+  const header = JSON.parse(new TextDecoder('utf-8').decode(hdrBytes)) as Swm5Header
+  const N = header.nFrames | 0
+  const J3 = header.nJoints3d | 0
+  const BQ = header.nBonesQuat | 0
+  const J2 = header.nJoints2d | 0
+  const M = header.nMuscles | 0
+
+  if (J3 !== 21 || BQ !== 13 || J2 !== 17 || N < 0 || M <= 0) {
+    throw new Error(`Unexpected SWM5 dimensions: N=${N}, J3=${J3}, BQ=${BQ}, J2=${J2}, M=${M}`)
+  }
+
+  let off = 8 + hdrLen
+
+  const readF32 = (count: number): Float32Array => {
+    const nBytes = count * 4
+    if (off + nBytes > byteLen) throw new Error('SWM5 truncated in Float32 section')
+    let arr: Float32Array
+    if (IS_LITTLE_ENDIAN && (baseOffset + off) % 4 === 0) {
+      arr = new Float32Array(buf, baseOffset + off, count)
+    } else {
+      arr = new Float32Array(count)
+      for (let i = 0; i < count; i++) arr[i] = dv.getFloat32(off + i * 4, true)
+    }
+    off += nBytes
+    return arr
+  }
+
+  const readU16 = (count: number): Uint16Array => {
+    const nBytes = count * 2
+    if (off + nBytes > byteLen) throw new Error('SWM5 truncated in Uint16 section')
+    let arr: Uint16Array
+    if (IS_LITTLE_ENDIAN && (baseOffset + off) % 2 === 0) {
+      arr = new Uint16Array(buf, baseOffset + off, count)
+    } else {
+      arr = new Uint16Array(count)
+      for (let i = 0; i < count; i++) arr[i] = dv.getUint16(off + i * 2, true)
+    }
+    off += nBytes
+    return arr
+  }
+
+  const readU8 = (count: number): Uint8Array => {
+    if (off + count > byteLen) throw new Error('SWM5 truncated in Uint8 section')
+    const arr = new Uint8Array(buf, baseOffset + off, count)
+    off += count
+    return arr
+  }
+
+  const timestampsMedia = readF32(N)
+  const points3d = readF32(N * 21 * 3)
+  const quatsXyzw = readF32(N * 13 * 4)
+  const proj2dNorm = readF32(N * 17 * 2)
+  const powerW = readF32(N)
+  const conf = readF32(N)
+  const segmentIds = readU16(N)
+  const phaseIds = readU8(N)
+
+  const alignPad = (4 - ((N * 2 + N) % 4)) % 4
+  off += alignPad
+
+  const musclesRaw = readU8(N * M)
+  const uncRaw = readU8(N * M)
+
+  if (off !== byteLen) {
+    throw new Error(`SWM5 trailing bytes mismatch: read ${off} of ${byteLen}`)
+  }
+
+  const inv255 = 1 / 255
+  const musclesLr = new Float32Array(N * M)
+  const muscleUnc = new Float32Array(N * M)
+  for (let i = 0; i < N * M; i++) {
+    musclesLr[i] = musclesRaw[i] * inv255
+    muscleUnc[i] = uncRaw[i] * inv255
+  }
+
+  const muscleNames = Array.isArray(header.muscleNames) ? header.muscleNames : [...MUSCLE_ORDER_20]
+  return {
+    header,
+    timestampsMedia,
+    points3d,
+    quatsXyzw,
+    proj2dNorm,
+    powerW,
+    conf,
+    segmentIds,
+    phaseIds,
+    musclesLr,
+    muscleUnc,
+    muscleNames,
+    channelPairByGroup: buildChannelPairMap(muscleNames),
+  }
+}
+
+// ============================================================================
+// 4. CUT-AWARE SO(3) SLERP SAMPLER (ZERO BONE SHRINKAGE, ZERO CROSS-CUT INTERP)
+// ============================================================================
+
+export interface Swm5Sample {
+  mediaTime: number
+  segmentId: number
+  phaseId: number
+  phase: LoopPhase
+  powerW: number
+  conf: number
+  points3d: Float32Array     // (21 * 3)
+  quatsXyzw: Float32Array    // (13 * 4)
+  proj2dNorm: Float32Array   // (17 * 2)
+  muscles20: Float32Array    // (20) canonical MUSCLE_GROUPS_V5 L/R order
+  unc20: Float32Array        // (20) canonical MUSCLE_GROUPS_V5 L/R uncertainty
+}
+
+export function createEmptySwm5Sample(): Swm5Sample {
+  return {
+    mediaTime: 0,
+    segmentId: 1,
+    phaseId: 0,
+    phase: 'approach_crawl',
+    powerW: 0,
+    conf: 0,
+    points3d: new Float32Array(21 * 3),
+    quatsXyzw: new Float32Array(13 * 4),
+    proj2dNorm: new Float32Array(17 * 2),
+    muscles20: new Float32Array(20),
+    unc20: new Float32Array(20),
+  }
+}
+
+/** Exact shortest-path unit quaternion SLERP (xyzw order, antipodal hemisphere safe). */
+export function slerpQuatXyzw(
+  ax: number, ay: number, az: number, aw: number,
+  bx: number, by: number, bz: number, bw: number,
+  t: number,
+  out: Float32Array,
+  outOff: number,
+): void {
+  let dot = ax * bx + ay * by + az * bz + aw * bw
+  if (dot < 0) {
+    dot = -dot
+    bx = -bx
+    by = -by
+    bz = -bz
+    bw = -bw
+  }
+  let s0: number
+  let s1: number
+  if (1 - dot > 1e-6) {
+    const omega = Math.acos(Math.min(1, dot))
+    const invSin = 1 / Math.sin(omega)
+    s0 = Math.sin((1 - t) * omega) * invSin
+    s1 = Math.sin(t * omega) * invSin
+  } else {
+    s0 = 1 - t
+    s1 = t
+  }
+  const rx = s0 * ax + s1 * bx
+  const ry = s0 * ay + s1 * by
+  const rz = s0 * az + s1 * bz
+  const rw = s0 * aw + s1 * bw
+  const invN = 1 / Math.max(1e-12, Math.hypot(rx, ry, rz, rw))
+  out[outOff] = rx * invN
+  out[outOff + 1] = ry * invN
+  out[outOff + 2] = rz * invN
+  out[outOff + 3] = rw * invN
+}
+
+/** Rotate vector v by unit quaternion q (xyzw) or its conjugate (conj = true). */
+function quatRotateVec(
+  qx: number, qy: number, qz: number, qw: number,
+  vx: number, vy: number, vz: number,
+  conj: boolean,
+): [number, number, number] {
+  if (conj) {
+    qx = -qx
+    qy = -qy
+    qz = -qz
+  }
+  const tx = 2 * (qy * vz - qz * vy)
+  const ty = 2 * (qz * vx - qx * vz)
+  const tz = 2 * (qx * vy - qy * vx)
+  return [
+    vx + qw * tx + (qy * tz - qz * ty),
+    vy + qw * ty + (qz * tx - qx * tz),
+    vz + qw * tz + (qx * ty - qy * tx),
+  ]
+}
+
+/**
+ * Propagate child joint from interpolated parent joint along SLERPed bone quaternion,
+ * guaranteeing 0.000 mm bone shrinkage at every sub-frame u in [0, 1] even during fast somersaults.
+ */
+function propagateRigidBoneJoint(
+  ptsAll: Float32Array,
+  quatsAll: Float32Array,
+  iA: number,
+  iB: number,
+  parentJoint: number,
+  childJoint: number,
+  boneIdx: number,
+  u: number,
+  outPts: Float32Array,
+  outQuats: Float32Array,
+): void {
+  const baseA = iA * 63
+  const baseB = iB * 63
+  const pOff = parentJoint * 3
+  const cOff = childJoint * 3
+  const qOffA = (iA * 13 + boneIdx) * 4
+  const qOffB = (iB * 13 + boneIdx) * 4
+  const qOut = boneIdx * 4
+
+  const dax = ptsAll[baseA + cOff] - ptsAll[baseA + pOff]
+  const day = ptsAll[baseA + cOff + 1] - ptsAll[baseA + pOff + 1]
+  const daz = ptsAll[baseA + cOff + 2] - ptsAll[baseA + pOff + 2]
+
+  const dbx = ptsAll[baseB + cOff] - ptsAll[baseB + pOff]
+  const dby = ptsAll[baseB + cOff + 1] - ptsAll[baseB + pOff + 1]
+  const dbz = ptsAll[baseB + cOff + 2] - ptsAll[baseB + pOff + 2]
+
+  const lenA = Math.hypot(dax, day, daz)
+  const lenB = Math.hypot(dbx, dby, dbz)
+  const targetLen = lenA + (lenB - lenA) * u
+
+  const locA = quatRotateVec(
+    quatsAll[qOffA], quatsAll[qOffA + 1], quatsAll[qOffA + 2], quatsAll[qOffA + 3],
+    dax, day, daz,
+    true,
+  )
+  const locB = quatRotateVec(
+    quatsAll[qOffB], quatsAll[qOffB + 1], quatsAll[qOffB + 2], quatsAll[qOffB + 3],
+    dbx, dby, dbz,
+    true,
+  )
+
+  let lx = locA[0] + (locB[0] - locA[0]) * u
+  let ly = locA[1] + (locB[1] - locA[1]) * u
+  let lz = locA[2] + (locB[2] - locA[2]) * u
+  const locNorm = Math.hypot(lx, ly, lz)
+  if (locNorm > 1e-8 && targetLen > 1e-8) {
+    const s = targetLen / locNorm
+    lx *= s
+    ly *= s
+    lz *= s
+  }
+
+  const rot = quatRotateVec(
+    outQuats[qOut], outQuats[qOut + 1], outQuats[qOut + 2], outQuats[qOut + 3],
+    lx, ly, lz,
+    false,
+  )
+  outPts[cOff] = outPts[pOff] + rot[0]
+  outPts[cOff + 1] = outPts[pOff + 1] + rot[1]
+  outPts[cOff + 2] = outPts[pOff + 2] + rot[2]
+}
+
+function copyFrameExact(stream: Swm5Stream, idx: number, tMedia: number, out: Swm5Sample): Swm5Sample {
+  out.mediaTime = tMedia
+  out.segmentId = stream.segmentIds[idx]
+  const phId = stream.phaseIds[idx] & 3
+  out.phaseId = phId
+  out.phase = PHASE_ID_TO_NAME[phId] ?? 'approach_crawl'
+  out.powerW = stream.powerW[idx]
+  out.conf = stream.conf[idx]
+
+  const pOff = idx * 63
+  for (let k = 0; k < 63; k++) out.points3d[k] = stream.points3d[pOff + k]
+
+  const qOff = idx * 52
+  for (let k = 0; k < 52; k++) out.quatsXyzw[k] = stream.quatsXyzw[qOff + k]
+
+  const j2Off = idx * 34
+  for (let k = 0; k < 34; k++) out.proj2dNorm[k] = stream.proj2dNorm[j2Off + k]
+
+  const M = stream.header.nMuscles
+  const mOff = idx * M
+  for (let gIdx = 0; gIdx < MUSCLE_GROUPS_V5.length; gIdx++) {
+    const g = MUSCLE_GROUPS_V5[gIdx]
+    const [lCh, rCh] = stream.channelPairByGroup[g.id]
+    out.muscles20[gIdx * 2] = lCh < M ? stream.musclesLr[mOff + lCh] : 0
+    out.muscles20[gIdx * 2 + 1] = rCh < M ? stream.musclesLr[mOff + rCh] : 0
+    out.unc20[gIdx * 2] = lCh < M ? stream.muscleUnc[mOff + lCh] : 0
+    out.unc20[gIdx * 2 + 1] = rCh < M ? stream.muscleUnc[mOff + rCh] : 0
+  }
+  return out
+}
+
+/**
+ * Cut-aware SWM5 sampler at exact presented video mediaTime (0 extrapolation lead!).
+ * - Within the same segment & dt <= 0.25s: smooth root LERP + unit quaternion SLERP + rigid bone FK.
+ * - Across any montage cut (segmentIds[i] !== segmentIds[i+1]) or gap > 0.25s: NEVER interpolates
+ *   across the cut; snaps cleanly to the frame belonging to the active chapter.
+ */
+export function sampleSwm5AtMediaTime(
+  stream: Swm5Stream,
+  tMedia: number,
+  chapters?: readonly ChapterV5[],
+  target?: Swm5Sample,
+): Swm5Sample {
+  const out = target ?? createEmptySwm5Sample()
+  const N = stream.header.nFrames
+  if (N === 0) return out
+
+  const ts = stream.timestampsMedia
+  if (N === 1 || tMedia <= ts[0]) {
+    return copyFrameExact(stream, 0, tMedia, out)
+  }
+  if (tMedia >= ts[N - 1]) {
+    return copyFrameExact(stream, N - 1, tMedia, out)
+  }
+
+  let lo = 0
+  let hi = N - 1
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1
+    if (ts[mid] <= tMedia) lo = mid
+    else hi = mid
+  }
+
+  const segLo = stream.segmentIds[lo]
+  const segHi = stream.segmentIds[hi]
+  const dt = ts[hi] - ts[lo]
+
+  // Cut guard: NEVER interpolate across a montage chapter boundary or missing-frame gap
+  if (segLo !== segHi || dt <= 1e-5 || dt > 0.25) {
+    if (chapters && chapters.length > 0) {
+      const activeLoop = findChapterAtMediaTime(tMedia, chapters).loop
+      if (segLo === activeLoop) return copyFrameExact(stream, lo, tMedia, out)
+      if (segHi === activeLoop) return copyFrameExact(stream, hi, tMedia, out)
+    }
+    // Sample-and-hold: frame lo owns [ts[lo], ts[hi]) up to the cut timestamp
+    const snapIdx = tMedia < ts[hi] - 1e-5 ? lo : hi
+    return copyFrameExact(stream, snapIdx, tMedia, out)
+  }
+
+  const u = Math.max(0, Math.min(1, (tMedia - ts[lo]) / dt))
+  if (u <= 1e-4) return copyFrameExact(stream, lo, tMedia, out)
+  if (u >= 1 - 1e-4) return copyFrameExact(stream, hi, tMedia, out)
+
+  out.mediaTime = tMedia
+  out.segmentId = segLo
+  const phId = (u < 0.5 ? stream.phaseIds[lo] : stream.phaseIds[hi]) & 3
+  out.phaseId = phId
+  out.phase = PHASE_ID_TO_NAME[phId] ?? 'approach_crawl'
+  out.powerW = stream.powerW[lo] + (stream.powerW[hi] - stream.powerW[lo]) * u
+  out.conf = stream.conf[lo] + (stream.conf[hi] - stream.conf[lo]) * u
+
+  // 1. SLERP all 13 canonical unit bone quaternions
+  const qBaseA = lo * 52
+  const qBaseB = hi * 52
+  for (let b = 0; b < 13; b++) {
+    const o = b * 4
+    slerpQuatXyzw(
+      stream.quatsXyzw[qBaseA + o],
+      stream.quatsXyzw[qBaseA + o + 1],
+      stream.quatsXyzw[qBaseA + o + 2],
+      stream.quatsXyzw[qBaseA + o + 3],
+      stream.quatsXyzw[qBaseB + o],
+      stream.quatsXyzw[qBaseB + o + 1],
+      stream.quatsXyzw[qBaseB + o + 2],
+      stream.quatsXyzw[qBaseB + o + 3],
+      u,
+      out.quatsXyzw,
+      o,
+    )
+  }
+
+  // 2. Reconstruct 21 rigid joints from pelvis root + SLERPed bone quaternions (0 shrinkage!)
+  const pA = lo * 63
+  const pB = hi * 63
+
+  // Pelvis center = 0.5 * (hip_L [11] + hip_R [12])
+  const pelAx = 0.5 * (stream.points3d[pA + 33] + stream.points3d[pA + 36])
+  const pelAy = 0.5 * (stream.points3d[pA + 34] + stream.points3d[pA + 37])
+  const pelAz = 0.5 * (stream.points3d[pA + 35] + stream.points3d[pA + 38])
+  const pelBx = 0.5 * (stream.points3d[pB + 33] + stream.points3d[pB + 36])
+  const pelBy = 0.5 * (stream.points3d[pB + 34] + stream.points3d[pB + 37])
+  const pelBz = 0.5 * (stream.points3d[pB + 35] + stream.points3d[pB + 38])
+
+  const pelX = pelAx + (pelBx - pelAx) * u
+  const pelY = pelAy + (pelBy - pelAy) * u
+  const pelZ = pelAz + (pelBz - pelAz) * u
+
+  // Hips (11, 12) rigidly attached to R_pelvis (bone 0)
+  for (const hJoint of [11, 12]) {
+    const hOff = hJoint * 3
+    const hLocA = quatRotateVec(
+      stream.quatsXyzw[qBaseA], stream.quatsXyzw[qBaseA + 1], stream.quatsXyzw[qBaseA + 2], stream.quatsXyzw[qBaseA + 3],
+      stream.points3d[pA + hOff] - pelAx,
+      stream.points3d[pA + hOff + 1] - pelAy,
+      stream.points3d[pA + hOff + 2] - pelAz,
+      true,
+    )
+    const hRot = quatRotateVec(
+      out.quatsXyzw[0], out.quatsXyzw[1], out.quatsXyzw[2], out.quatsXyzw[3],
+      hLocA[0], hLocA[1], hLocA[2],
+      false,
+    )
+    out.points3d[hOff] = pelX + hRot[0]
+    out.points3d[hOff + 1] = pelY + hRot[1]
+    out.points3d[hOff + 2] = pelZ + hRot[2]
+  }
+
+  // Spine vector pelvis -> shoulder midpoint rotated via mid-spine SLERPed quaternion
+  const shMidAx = 0.5 * (stream.points3d[pA + 15] + stream.points3d[pA + 18])
+  const shMidAy = 0.5 * (stream.points3d[pA + 16] + stream.points3d[pA + 19])
+  const shMidAz = 0.5 * (stream.points3d[pA + 17] + stream.points3d[pA + 20])
+  const shMidBx = 0.5 * (stream.points3d[pB + 15] + stream.points3d[pB + 18])
+  const shMidBy = 0.5 * (stream.points3d[pB + 16] + stream.points3d[pB + 19])
+  const shMidBz = 0.5 * (stream.points3d[pB + 17] + stream.points3d[pB + 20])
+
+  const spAx = shMidAx - pelAx
+  const spAy = shMidAy - pelAy
+  const spAz = shMidAz - pelAz
+  const spBx = shMidBx - pelBx
+  const spBy = shMidBy - pelBy
+  const spBz = shMidBz - pelBz
+  const spLenA = Math.hypot(spAx, spAy, spAz)
+  const spLenB = Math.hypot(spBx, spBy, spBz)
+  const spTargetLen = spLenA + (spLenB - spLenA) * u
+
+  let spX = spAx + (spBx - spAx) * u
+  let spY = spAy + (spBy - spAy) * u
+  let spZ = spAz + (spBz - spAz) * u
+  const spNorm = Math.hypot(spX, spY, spZ)
+  if (spNorm > 1e-8 && spTargetLen > 1e-8) {
+    const s = spTargetLen / spNorm
+    spX *= s
+    spY *= s
+    spZ *= s
+  }
+  const shMidX = pelX + spX
+  const shMidY = pelY + spY
+  const shMidZ = pelZ + spZ
+
+  // Shoulders (5, 6) rigidly attached to R_thorax (bone 1)
+  for (const sJoint of [5, 6]) {
+    const sOff = sJoint * 3
+    const sLocA = quatRotateVec(
+      stream.quatsXyzw[qBaseA + 4], stream.quatsXyzw[qBaseA + 5], stream.quatsXyzw[qBaseA + 6], stream.quatsXyzw[qBaseA + 7],
+      stream.points3d[pA + sOff] - shMidAx,
+      stream.points3d[pA + sOff + 1] - shMidAy,
+      stream.points3d[pA + sOff + 2] - shMidAz,
+      true,
+    )
+    const sRot = quatRotateVec(
+      out.quatsXyzw[4], out.quatsXyzw[5], out.quatsXyzw[6], out.quatsXyzw[7],
+      sLocA[0], sLocA[1], sLocA[2],
+      false,
+    )
+    out.points3d[sOff] = shMidX + sRot[0]
+    out.points3d[sOff + 1] = shMidY + sRot[1]
+    out.points3d[sOff + 2] = shMidZ + sRot[2]
+  }
+
+  // Head landmarks (0..4) rigidly attached to R_head (bone 2) around shMid
+  for (let hj = 0; hj < 5; hj++) {
+    const hOff = hj * 3
+    const hLocA = quatRotateVec(
+      stream.quatsXyzw[qBaseA + 8], stream.quatsXyzw[qBaseA + 9], stream.quatsXyzw[qBaseA + 10], stream.quatsXyzw[qBaseA + 11],
+      stream.points3d[pA + hOff] - shMidAx,
+      stream.points3d[pA + hOff + 1] - shMidAy,
+      stream.points3d[pA + hOff + 2] - shMidAz,
+      true,
+    )
+    const hRot = quatRotateVec(
+      out.quatsXyzw[8], out.quatsXyzw[9], out.quatsXyzw[10], out.quatsXyzw[11],
+      hLocA[0], hLocA[1], hLocA[2],
+      false,
+    )
+    out.points3d[hOff] = shMidX + hRot[0]
+    out.points3d[hOff + 1] = shMidY + hRot[1]
+    out.points3d[hOff + 2] = shMidZ + hRot[2]
+  }
+
+  // Left arm: sh_L(5) -> el_L(7) [bone 3] -> wr_L(9) [bone 4] -> hd_L(17) [bone 4]
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 5, 7, 3, u, out.points3d, out.quatsXyzw)
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 7, 9, 4, u, out.points3d, out.quatsXyzw)
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 9, 17, 4, u, out.points3d, out.quatsXyzw)
+
+  // Right arm: sh_R(6) -> el_R(8) [bone 5] -> wr_R(10) [bone 6] -> hd_R(18) [bone 6]
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 6, 8, 5, u, out.points3d, out.quatsXyzw)
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 8, 10, 6, u, out.points3d, out.quatsXyzw)
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 10, 18, 6, u, out.points3d, out.quatsXyzw)
+
+  // Left leg: hip_L(11) -> kn_L(13) [bone 7] -> an_L(15) [bone 8] -> toe_L(19) [bone 9]
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 11, 13, 7, u, out.points3d, out.quatsXyzw)
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 13, 15, 8, u, out.points3d, out.quatsXyzw)
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 15, 19, 9, u, out.points3d, out.quatsXyzw)
+
+  // Right leg: hip_R(12) -> kn_R(14) [bone 10] -> an_R(16) [bone 11] -> toe_R(20) [bone 12]
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 12, 14, 10, u, out.points3d, out.quatsXyzw)
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 14, 16, 11, u, out.points3d, out.quatsXyzw)
+  propagateRigidBoneJoint(stream.points3d, stream.quatsXyzw, lo, hi, 16, 20, 12, u, out.points3d, out.quatsXyzw)
+
+  // 2D normalized overlay projection & 20-channel bilateral muscles + uncertainty
+  const j2A = lo * 34
+  const j2B = hi * 34
+  for (let k = 0; k < 34; k++) {
+    out.proj2dNorm[k] = stream.proj2dNorm[j2A + k] + (stream.proj2dNorm[j2B + k] - stream.proj2dNorm[j2A + k]) * u
+  }
+
+  const M = stream.header.nMuscles
+  const mA = lo * M
+  const mB = hi * M
+  for (let gIdx = 0; gIdx < MUSCLE_GROUPS_V5.length; gIdx++) {
+    const g = MUSCLE_GROUPS_V5[gIdx]
+    const [lCh, rCh] = stream.channelPairByGroup[g.id]
+    out.muscles20[gIdx * 2] =
+      lCh < M ? stream.musclesLr[mA + lCh] + (stream.musclesLr[mB + lCh] - stream.musclesLr[mA + lCh]) * u : 0
+    out.muscles20[gIdx * 2 + 1] =
+      rCh < M ? stream.musclesLr[mA + rCh] + (stream.musclesLr[mB + rCh] - stream.musclesLr[mA + rCh]) * u : 0
+    out.unc20[gIdx * 2] =
+      lCh < M ? stream.muscleUnc[mA + lCh] + (stream.muscleUnc[mB + lCh] - stream.muscleUnc[mA + lCh]) * u : 0
+    out.unc20[gIdx * 2 + 1] =
+      rCh < M ? stream.muscleUnc[mA + rCh] + (stream.muscleUnc[mB + rCh] - stream.muscleUnc[mA + rCh]) * u : 0
+  }
+
+  return out
+}
+
+// ============================================================================
+// 5. FALLBACK GUARD: SYNTHESIZE SWM5 STREAM FROM EXISTING loop_*.json IF NEEDED
+// ============================================================================
+
+type Vec3 = [number, number, number]
+
+function vSub(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+function vCross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+function vDot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+function vNorm(a: Vec3, fallback: Vec3 = [1, 0, 0]): Vec3 {
+  const n = Math.hypot(a[0], a[1], a[2])
+  return n > 1e-6 ? [a[0] / n, a[1] / n, a[2] / n] : fallback
+}
+function ortho(v: Vec3, axis: Vec3, fallback: Vec3): Vec3 {
+  const d = vDot(v, axis)
+  return vNorm([v[0] - axis[0] * d, v[1] - axis[1] * d, v[2] - axis[2] * d], fallback)
+}
+
+/** Convert 3x3 rotation columns (c0, c1, c2) into unit quaternion [x, y, z, w]. */
+function colsToQuatXyzw(c0: Vec3, c1: Vec3, c2: Vec3, out: Float32Array, off: number): void {
+  const m00 = c0[0], m01 = c1[0], m02 = c2[0]
+  const m10 = c0[1], m11 = c1[1], m12 = c2[1]
+  const m20 = c0[2], m21 = c1[2], m22 = c2[2]
+  const tr = m00 + m11 + m22
+  let x: number, y: number, z: number, w: number
+  if (tr > 0) {
+    const s = Math.sqrt(tr + 1) * 2
+    w = 0.25 * s
+    x = (m21 - m12) / s
+    y = (m02 - m20) / s
+    z = (m10 - m01) / s
+  } else if (m00 > m11 && m00 > m22) {
+    const s = Math.sqrt(Math.max(1e-12, 1 + m00 - m11 - m22)) * 2
+    w = (m21 - m12) / s
+    x = 0.25 * s
+    y = (m01 + m10) / s
+    z = (m02 + m20) / s
+  } else if (m11 > m22) {
+    const s = Math.sqrt(Math.max(1e-12, 1 + m11 - m00 - m22)) * 2
+    w = (m02 - m20) / s
+    x = (m01 + m10) / s
+    y = 0.25 * s
+    z = (m12 + m21) / s
+  } else {
+    const s = Math.sqrt(Math.max(1e-12, 1 + m22 - m00 - m11)) * 2
+    w = (m10 - m01) / s
+    x = (m02 + m20) / s
+    y = (m12 + m21) / s
+    z = 0.25 * s
+  }
+  const inv = 1 / Math.max(1e-12, Math.hypot(x, y, z, w))
+  out[off] = x * inv
+  out[off + 1] = y * inv
+  out[off + 2] = z * inv
+  out[off + 3] = w * inv
+}
+
+/** Derive the exact 13 canonical SO(3) bone quaternions from 21 3D joints when session_v5.bin isn't packed yet. */
+function deriveBoneQuatsFromPoints3d(pts: Vec3[], out: Float32Array, baseOff: number): void {
+  const pelMid: Vec3 = [0.5 * (pts[11][0] + pts[12][0]), 0.5 * (pts[11][1] + pts[12][1]), 0.5 * (pts[11][2] + pts[12][2])]
+  const shMid: Vec3 = [0.5 * (pts[5][0] + pts[6][0]), 0.5 * (pts[5][1] + pts[6][1]), 0.5 * (pts[5][2] + pts[6][2])]
+  const spineDir = vNorm(vSub(shMid, pelMid), [1, 0, 0])
+
+  // 0: R_pelvis (+Z = hip_R - hip_L, +X = cranial, +Y = Z x X = ventral)
+  const pelZ = vNorm(vSub(pts[12], pts[11]), [0, 0, 1])
+  const pelX = ortho(spineDir, pelZ, [1, 0, 0])
+  const pelY = vNorm(vCross(pelZ, pelX), [0, 1, 0])
+  colsToQuatXyzw(pelX, pelY, pelZ, out, baseOff + 0)
+
+  // 1: R_thorax (+Z = sh_R - sh_L, +X = cranial, +Y = Z x X = ventral)
+  const thZ = vNorm(vSub(pts[6], pts[5]), [0, 0, 1])
+  const thX = ortho(spineDir, thZ, [1, 0, 0])
+  const thY = vNorm(vCross(thZ, thX), [0, 1, 0])
+  colsToQuatXyzw(thX, thY, thZ, out, baseOff + 4)
+
+  // 2: R_head (+Z = ear_R - ear_L, +Y = facial toward nose, +X = Y x Z = cranial)
+  const earMid: Vec3 = [0.5 * (pts[3][0] + pts[4][0]), 0.5 * (pts[3][1] + pts[4][1]), 0.5 * (pts[3][2] + pts[4][2])]
+  const hdZ = vNorm(vSub(pts[4], pts[3]), thZ)
+  const hdY = ortho(vSub(pts[0], earMid), hdZ, thY)
+  const hdX = vNorm(vCross(hdY, hdZ), thX)
+  colsToQuatXyzw(hdX, hdY, hdZ, out, baseOff + 8)
+
+  // Helper for arm chains (3,4 = L; 5,6 = R): +X = distal, +Y = elbow-flexion side
+  const buildArm = (sh: Vec3, el: Vec3, wr: Vec3, uaIdx: number, faIdx: number) => {
+    const uaX = vNorm(vSub(el, sh), thX)
+    const faRaw = vNorm(vSub(wr, el), uaX)
+    const bendSin = Math.hypot(...vCross(uaX, faRaw))
+    const uaY = bendSin > 0.12 ? ortho(faRaw, uaX, thY) : ortho(thY, uaX, [0, 1, 0])
+    const uaZ = vNorm(vCross(uaX, uaY), thZ)
+    colsToQuatXyzw(uaX, uaY, uaZ, out, baseOff + uaIdx * 4)
+
+    const faX = faRaw
+    const faZ = ortho(uaZ, faX, thZ)
+    const faY = vNorm(vCross(faZ, faX), uaY)
+    colsToQuatXyzw(faX, faY, faZ, out, baseOff + faIdx * 4)
+  }
+  buildArm(pts[5], pts[7], pts[9], 3, 4)
+  buildArm(pts[6], pts[8], pts[10], 5, 6)
+
+  // Helper for leg chains (7,8,9 = L; 10,11,12 = R): -X = distal (so +X = proximal), +Y = anterior quads
+  const buildLeg = (hip: Vec3, kn: Vec3, an: Vec3, toe: Vec3, thIdx: number, shkIdx: number, ftIdx: number) => {
+    const fmX = vNorm(vSub(hip, kn), pelX)
+    const shkDist = vNorm(vSub(an, kn), [-fmX[0], -fmX[1], -fmX[2]])
+    const kneeSin = Math.hypot(...vCross(fmX, shkDist))
+    // Shank flexes toward -Y -> +Y is opposite to shank bend component
+    const negShk = [-shkDist[0], -shkDist[1], -shkDist[2]] as Vec3
+    const fmY = kneeSin > 0.12 ? ortho(negShk, fmX, pelY) : ortho(pelY, fmX, [0, 1, 0])
+    const fmZ = vNorm(vCross(fmX, fmY), pelZ)
+    colsToQuatXyzw(fmX, fmY, fmZ, out, baseOff + thIdx * 4)
+
+    const skX = vNorm(vSub(kn, an), fmX)
+    const skZ = ortho(fmZ, skX, pelZ)
+    const skY = vNorm(vCross(skZ, skX), fmY)
+    colsToQuatXyzw(skX, skY, skZ, out, baseOff + shkIdx * 4)
+
+    const ftX = vNorm(vSub(an, toe), skX)
+    const ftZ = ortho(skZ, ftX, pelZ)
+    const ftY = vNorm(vCross(ftZ, ftX), skY)
+    colsToQuatXyzw(ftX, ftY, ftZ, out, baseOff + ftIdx * 4)
+  }
+  buildLeg(pts[11], pts[13], pts[15], pts[19], 7, 8, 9)
+  buildLeg(pts[12], pts[14], pts[16], pts[20], 10, 11, 12)
+}
+
+/**
+ * Build an in-memory Swm5Stream from legacy per-loop JSON frames while session_v5.bin is not yet present.
+ * Leaves public/swimming/poses/loop_*.json completely untouched.
+ */
+export function buildFallbackSwm5FromLegacyLoops(
+  posesByLoop: Record<number, LoopPoseFrame[]>,
+  chapters: readonly ChapterV5[],
+): Swm5Stream {
+  const validEntries: { ch: ChapterV5; frame: LoopPoseFrame }[] = []
+  for (const ch of chapters) {
+    const frames = posesByLoop[ch.loop]
+    if (!frames || !frames.length) continue
+    for (const f of frames) {
+      if (!f.points3d || f.points3d.length < 21) continue
+      const tMedia = ch.outputStartS + f.t
+      if (tMedia > ch.outputEndS + 0.02) break
+      validEntries.push({ ch, frame: f })
+    }
+  }
+
+  const N = validEntries.length
+  const M = 20
+  const timestampsMedia = new Float32Array(N)
+  const points3d = new Float32Array(N * 63)
+  const quatsXyzw = new Float32Array(N * 52)
+  const proj2dNorm = new Float32Array(N * 34)
+  const powerW = new Float32Array(N)
+  const conf = new Float32Array(N)
+  const segmentIds = new Uint16Array(N)
+  const phaseIds = new Uint8Array(N)
+  const musclesLr = new Float32Array(N * M)
+  const muscleUnc = new Float32Array(N * M)
+
+  for (let i = 0; i < N; i++) {
+    const { ch, frame } = validEntries[i]
+    timestampsMedia[i] = Math.min(ch.outputEndS - 1e-4, ch.outputStartS + frame.t)
+    segmentIds[i] = ch.loop
+    phaseIds[i] = PHASE_NAME_TO_ID[frame.phase] ?? 0
+    powerW[i] = frame.pW ?? 0
+    const cf = frame.conf ?? 0.5
+    conf[i] = cf
+
+    const pts = frame.points3d as Vec3[]
+    // Place swimmer x slightly offset by (cx - 0.5) * 4.2m for natural lane progression in fallback
+    const xLane = ((frame.cx ?? 0.5) - 0.5) * 4.2
+    const shiftedPts: Vec3[] = new Array(21)
+    for (let j = 0; j < 21; j++) {
+      const px = pts[j][0] + xLane
+      const py = pts[j][1]
+      const pz = pts[j][2]
+      shiftedPts[j] = [px, py, pz]
+      points3d[i * 63 + j * 3] = px
+      points3d[i * 63 + j * 3 + 1] = py
+      points3d[i * 63 + j * 3 + 2] = pz
+    }
+    deriveBoneQuatsFromPoints3d(shiftedPts, quatsXyzw, i * 52)
+
+    for (let j = 0; j < 17; j++) {
+      const pt2 = frame.points[j]
+      proj2dNorm[i * 34 + j * 2] = pt2 ? pt2[0] : -1
+      proj2dNorm[i * 34 + j * 2 + 1] = pt2 ? pt2[1] : -1
+    }
+
+    // Remap legacy 20-channel V4 musclesLR into canonical V5 MUSCLE_ORDER_20
+    const lr = frame.musclesLR
+    const m10 = frame.muscles
+    const mOff = i * M
+    if (lr && lr.length >= 20) {
+      musclesLr[mOff + 0] = lr[0]   // lats_L
+      musclesLr[mOff + 1] = lr[1]   // lats_R
+      musclesLr[mOff + 2] = lr[2]   // pecs_L
+      musclesLr[mOff + 3] = lr[3]   // pecs_R
+      musclesLr[mOff + 4] = lr[4]   // deltoids_L
+      musclesLr[mOff + 5] = lr[5]   // deltoids_R
+      musclesLr[mOff + 6] = lr[8]   // biceps_L (V4 8,9 -> V5 6,7)
+      musclesLr[mOff + 7] = lr[9]   // biceps_R
+      musclesLr[mOff + 8] = lr[6]   // triceps_L (V4 6,7 -> V5 8,9)
+      musclesLr[mOff + 9] = lr[7]   // triceps_R
+      musclesLr[mOff + 10] = Math.max(lr[10], lr[12] * 0.85) // core_L
+      musclesLr[mOff + 11] = Math.max(lr[11], lr[12] * 0.85) // core_R
+      musclesLr[mOff + 12] = lr[16] // glutes_L
+      musclesLr[mOff + 13] = lr[17] // glutes_R
+      musclesLr[mOff + 14] = lr[14] // quads_L
+      musclesLr[mOff + 15] = lr[15] // quads_R
+      musclesLr[mOff + 16] = lr[16] * 0.9 // hamstrings_L
+      musclesLr[mOff + 17] = lr[17] * 0.9 // hamstrings_R
+      musclesLr[mOff + 18] = lr[18] // calves_L
+      musclesLr[mOff + 19] = lr[19] // calves_R
+    } else if (m10 && m10.length >= 10) {
+      const pairs = [m10[0], m10[1], m10[2], m10[4], m10[3], m10[5], m10[8], m10[7], m10[8] * 0.9, m10[9]]
+      for (let g = 0; g < 10; g++) {
+        musclesLr[mOff + g * 2] = pairs[g]
+        musclesLr[mOff + g * 2 + 1] = pairs[g]
+      }
+    }
+
+    // Honest uncertainty derived from observation confidence (higher when occluded)
+    const baseUnc = Math.max(0.08, Math.min(0.55, (1 - cf) * 0.55))
+    for (let k = 0; k < M; k++) {
+      muscleUnc[mOff + k] = k >= 18 || k === 10 || k === 11 ? Math.min(0.65, baseUnc + 0.08) : baseUnc
+    }
+  }
+
+  const muscleNames = [...MUSCLE_ORDER_20]
+  return {
+    header: {
+      version: SWM5_VERSION,
+      nFrames: N,
+      nJoints3d: 21,
+      nBonesQuat: 13,
+      nJoints2d: 17,
+      nMuscles: M,
+      muscleNames,
+      phaseNames: [...PHASE_ID_TO_NAME],
+      endian: 'little',
+      noCrossCutInterp: true,
+      fallback: true,
+    },
+    timestampsMedia,
+    points3d,
+    quatsXyzw,
+    proj2dNorm,
+    powerW,
+    conf,
+    segmentIds,
+    phaseIds,
+    musclesLr,
+    muscleUnc,
+    muscleNames,
+    channelPairByGroup: buildChannelPairMap(muscleNames),
+  }
+}

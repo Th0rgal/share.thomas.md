@@ -1,0 +1,1238 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import * as THREE from 'three'
+import {
+  MUSCLE_GROUPS_V5,
+  STD_SEG_FALLBACK,
+  type MuscleGroupIdV5,
+  type Swm5Sample,
+  muscleThermalRgba,
+} from './sessionV5'
+
+export interface SwimmerWebGLProps {
+  /** Latest sampled SWM5 frame (used when paused/seeking and as fallback). */
+  sample: Swm5Sample | null
+  /** Optional zero-overhead live getter read inside WebGL rAF loop during playback. */
+  getLiveSample?: () => Swm5Sample | null
+  /** Whether continuous video is currently playing. */
+  isPlaying: boolean
+  /** Currently spotlighted muscle group (synced bidirectionally with MuscleStrip). */
+  highlightedMuscle: MuscleGroupIdV5 | null
+  /** Callback when user hovers or clicks a 3D muscle mesh. */
+  onHighlightMuscle: (id: MuscleGroupIdV5 | null, locked?: boolean) => void
+}
+
+const DEFAULT_ORBIT = {
+  azimuth: 0.34,     // slight 3/4 oblique angle from near lane side (+Z_scene)
+  elevation: 0.34,   // ~19.5 deg above waterline (matches pool deck perspective, free 360 orbit)
+  distance: 2.82,
+}
+
+interface MuscleMeshEntry {
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  groupId: MuscleGroupIdV5
+  side: 'G' | 'D'
+  pairIndex: number   // 0..19 in sample.muscles20 / sample.unc20
+  baseScaleY: number
+  baseScaleZ: number
+}
+
+function detectDarkTheme(): boolean {
+  if (typeof document === 'undefined') return true
+  const root = document.documentElement
+  return root.classList.contains('dark') || root.getAttribute('data-theme') === 'dark'
+}
+
+/**
+ * Build a watertight, smooth-shaded 3D parametric anatomical muscle geometry:
+ * u in [0, 1] runs from proximal tendon origin to distal tendon insertion;
+ * v in [0, 2*pi) wraps around the cross-section with multi-head anatomical lobes & fiber striations.
+ */
+function createSculptedBellyGeometry(opts: {
+  uSteps?: number
+  vSteps?: number
+  spine: (u: number) => [number, number, number]
+  radii: (u: number) => [number, number] // [rThicknessY, rWidthZ]
+  lobeMod?: (u: number, theta: number) => number
+}): THREE.BufferGeometry {
+  const uSteps = opts.uSteps ?? 22
+  const vSteps = opts.vSteps ?? 18
+  const verts: number[] = []
+  const indices: number[] = []
+
+  // Finite-difference tangent frame along spine(u)
+  const samplePoint = (u: number): [number, number, number] => opts.spine(Math.max(0, Math.min(1, u)))
+
+  for (let iu = 0; iu <= uSteps; iu++) {
+    const u = iu / uSteps
+    const [cx, cy, cz] = samplePoint(u)
+
+    // Pinched tendon caps at u=0 and u=1 so mesh is strictly closed & watertight
+    if (iu === 0 || iu === uSteps) {
+      for (let iv = 0; iv <= vSteps; iv++) {
+        verts.push(cx, cy, cz)
+      }
+      continue
+    }
+
+    const eps = 0.02
+    const pPrev = samplePoint(u - eps)
+    const pNext = samplePoint(u + eps)
+    let tx = pNext[0] - pPrev[0]
+    let ty = pNext[1] - pPrev[1]
+    let tz = pNext[2] - pPrev[2]
+    const tLen = Math.hypot(tx, ty, tz) || 1
+    tx /= tLen
+    ty /= tLen
+    tz /= tLen
+
+    // Orthonormal cross-section basis (nY ~ local +Y, nZ ~ local +Z)
+    let refY = 0
+    let refX = 0
+    let refZ = 0
+    if (Math.abs(ty) < 0.92) {
+      refY = 1
+    } else {
+      refX = 1
+    }
+    // bZ = T x ref
+    let bzX = ty * refZ - tz * refY
+    let bzY = tz * refX - tx * refZ
+    let bzZ = tx * refY - ty * refX
+    const bzLen = Math.hypot(bzX, bzY, bzZ) || 1
+    bzX /= bzLen
+    bzY /= bzLen
+    bzZ /= bzLen
+
+    // bY = bZ x T (aligns closely with +Y when T is along +-X)
+    const byX = bzY * tz - bzZ * ty
+    const byY = bzZ * tx - bzX * tz
+    const byZ = bzX * ty - bzY * tx
+
+    const [ry, rz] = opts.radii(u)
+    // Smooth tendon taper envelope
+    const tendonEnv = Math.pow(Math.sin(Math.PI * u), 0.58)
+
+    for (let iv = 0; iv <= vSteps; iv++) {
+      const theta = (iv / vSteps) * Math.PI * 2
+      const mod = opts.lobeMod ? opts.lobeMod(u, theta) : 1
+      const dy = Math.cos(theta) * ry * tendonEnv * mod
+      const dz = Math.sin(theta) * rz * tendonEnv * mod
+      verts.push(
+        cx + byX * dy + bzX * dz,
+        cy + byY * dy + bzY * dz,
+        cz + byZ * dy + bzZ * dz,
+      )
+    }
+  }
+
+  const ring = vSteps + 1
+  for (let iu = 0; iu < uSteps; iu++) {
+    for (let iv = 0; iv < vSteps; iv++) {
+      const a = iu * ring + iv
+      const b = (iu + 1) * ring + iv
+      const c = (iu + 1) * ring + (iv + 1)
+      const d = iu * ring + (iv + 1)
+      indices.push(a, b, d)
+      indices.push(b, c, d)
+    }
+  }
+
+  const geom = new THREE.BufferGeometry()
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  geom.setIndex(indices)
+  geom.computeVertexNormals()
+  return geom
+}
+
+/**
+ * Build a broad 3D anatomical sheet/fan muscle (Latissimus dorsi, Pectoralis major, Gluteus maximus)
+ * with genuine thickness (dorsal + ventral walls stitched seamlessly along perimeter).
+ */
+function createSculptedFanGeometry(opts: {
+  uSteps?: number // 0 = broad origin line -> 1 = humeral/femoral tendon apex
+  wSteps?: number // -1..+1 across fan breadth
+  evalSurface: (u: number, w: number) => { pos: [number, number, number]; normal: [number, number, number]; halfThick: number }
+}): THREE.BufferGeometry {
+  const uSteps = opts.uSteps ?? 16
+  const wSteps = opts.wSteps ?? 14
+  const vRing = wSteps * 2 // closed cross-section loop around fan breadth (top surface + bottom surface)
+  const verts: number[] = []
+  const indices: number[] = []
+
+  for (let iu = 0; iu <= uSteps; iu++) {
+    const u = iu / uSteps
+    const endTaper = iu === 0 || iu === uSteps ? 0 : Math.pow(Math.sin(Math.PI * u), 0.45)
+
+    for (let ir = 0; ir <= vRing; ir++) {
+      const angle = (ir / vRing) * Math.PI * 2
+      const w = Math.sin(angle) // -1..+1 across fan width
+      const side = Math.cos(angle) // +1 outer surface, -1 inner surface, 0 at fan edges!
+      const { pos, normal, halfThick } = opts.evalSurface(u, w)
+      const h = halfThick * endTaper * side
+      const edgeSquash = iu === 0 || iu === uSteps ? 0 : 1
+      const base = opts.evalSurface(u, 0).pos
+      const px = edgeSquash ? pos[0] + normal[0] * h : base[0]
+      const py = edgeSquash ? pos[1] + normal[1] * h : base[1]
+      const pz = edgeSquash ? pos[2] + normal[2] * h : base[2]
+      verts.push(px, py, pz)
+    }
+  }
+
+  const stride = vRing + 1
+  for (let iu = 0; iu < uSteps; iu++) {
+    for (let ir = 0; ir < vRing; ir++) {
+      const a = iu * stride + ir
+      const b = (iu + 1) * stride + ir
+      const c = (iu + 1) * stride + (ir + 1)
+      const d = iu * stride + (ir + 1)
+      indices.push(a, b, d)
+      indices.push(b, c, d)
+    }
+  }
+
+  const geom = new THREE.BufferGeometry()
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  geom.setIndex(indices)
+  geom.computeVertexNormals()
+  return geom
+}
+
+export default function SwimmerWebGL({
+  sample,
+  getLiveSample,
+  isPlaying,
+  highlightedMuscle,
+  onHighlightMuscle,
+}: SwimmerWebGLProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const latestSampleRef = useRef<Swm5Sample | null>(sample)
+  const getLiveSampleRef = useRef(getLiveSample)
+  const highlightedRef = useRef<MuscleGroupIdV5 | null>(highlightedMuscle)
+  const hoveredRef = useRef<MuscleGroupIdV5 | null>(null)
+  const lockedRef = useRef<boolean>(false)
+  const onHighlightRef = useRef(onHighlightMuscle)
+  const isPlayingRef = useRef(isPlaying)
+  const needsRenderRef = useRef(true)
+
+  const [hoveredMuscle, setHoveredMuscle] = useState<MuscleGroupIdV5 | null>(null)
+  const [isDragging, setIsDragging] = useState(false)
+
+  latestSampleRef.current = sample
+  getLiveSampleRef.current = getLiveSample
+  highlightedRef.current = highlightedMuscle
+  onHighlightRef.current = onHighlightMuscle
+  isPlayingRef.current = isPlaying
+  needsRenderRef.current = true
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+
+    let isDark = detectDarkTheme()
+
+    // 1. WebGL2 Renderer & Scene
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.06
+    container.appendChild(renderer.domElement)
+
+    const scene = new THREE.Scene()
+    const bgDark = new THREE.Color('#141414')
+    const bgLight = new THREE.Color('#F5F6F8')
+    scene.background = isDark ? bgDark : bgLight
+
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.08, 25)
+    camera.up.set(0, 1, 0)
+
+    // Balanced studio + underwater rim lighting (clean PBR, zero muddy shadows)
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x283848, isDark ? 1.05 : 1.25)
+    hemiLight.position.set(0, 4, 0)
+    scene.add(hemiLight)
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, isDark ? 1.35 : 1.15)
+    keyLight.position.set(1.6, 3.2, 2.8)
+    scene.add(keyLight)
+
+    const rimLight = new THREE.DirectionalLight(0x9ec5e8, isDark ? 0.65 : 0.45)
+    rimLight.position.set(-2.2, -1.4, -2.4)
+    scene.add(rimLight)
+
+    const fillLight = new THREE.DirectionalLight(0xf3efe8, isDark ? 0.42 : 0.55)
+    fillLight.position.set(-1.2, 1.5, 2.4)
+    scene.add(fillLight)
+
+    // 2. Waterline plane at y = 0 (exact solver water surface!)
+    const waterGroup = new THREE.Group()
+    scene.add(waterGroup)
+
+    const waterGeom = new THREE.PlaneGeometry(5.6, 2.2)
+    waterGeom.rotateX(-Math.PI / 2)
+    const waterMat = new THREE.MeshBasicMaterial({
+      color: isDark ? 0x1d313d : 0xc5d7e3,
+      transparent: true,
+      opacity: isDark ? 0.22 : 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    const waterMesh = new THREE.Mesh(waterGeom, waterMat)
+    waterMesh.renderOrder = 5
+    waterGroup.add(waterMesh)
+
+    // Subtle 0.5m lane tick hairlines on y = 0
+    const gridVerts: number[] = []
+    for (let x = -2.5; x <= 2.501; x += 0.5) {
+      gridVerts.push(x, 0.001, -0.95, x, 0.001, 0.95)
+    }
+    gridVerts.push(-2.8, 0.001, -0.95, 2.8, 0.001, -0.95)
+    gridVerts.push(-2.8, 0.001, 0.95, 2.8, 0.001, 0.95)
+    const gridGeom = new THREE.BufferGeometry()
+    gridGeom.setAttribute('position', new THREE.Float32BufferAttribute(gridVerts, 3))
+    const gridMat = new THREE.LineBasicMaterial({
+      color: isDark ? 0x355063 : 0x8ea7b8,
+      transparent: true,
+      opacity: isDark ? 0.36 : 0.42,
+      depthWrite: false,
+    })
+    const waterGrid = new THREE.LineSegments(gridGeom, gridMat)
+    waterGrid.renderOrder = 5
+    waterGroup.add(waterGrid)
+
+    // 3. Swimmer Root in exact Solver World Frame via proper SO(3) Rx(pi)
+    // (+X right/away from wall, +Y down into water, +Z swimmer right when facing +X prone)
+    const swimmerWorld = new THREE.Group()
+    swimmerWorld.rotation.x = Math.PI
+    scene.add(swimmerWorld)
+
+    // Shared materials for skeleton & translucent subcutaneous envelope
+    const boneMat = new THREE.MeshStandardMaterial({
+      color: isDark ? 0x5c616b : 0xd5d2c9,
+      roughness: 0.58,
+      metalness: 0.06,
+    })
+
+    const shellMat = new THREE.MeshPhysicalMaterial({
+      color: isDark ? 0x8a96a6 : 0x6b7685,
+      transparent: true,
+      opacity: isDark ? 0.11 : 0.12,
+      roughness: 0.42,
+      metalness: 0.0,
+      clearcoat: 0.2,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    })
+
+    // CapMat for minimalist swim cap & goggles silhouette on head
+    const capMat = new THREE.MeshStandardMaterial({
+      color: isDark ? 0x2b3038 : 0x47505e,
+      roughness: 0.45,
+      metalness: 0.08,
+    })
+
+    const disposables: { dispose: () => void }[] = [
+      waterGeom, waterMat, gridGeom, gridMat, boneMat, shellMat, capMat,
+    ]
+    const trackGeom = <T extends THREE.BufferGeometry>(g: T): T => {
+      disposables.push(g)
+      return g
+    }
+
+    // 14 canonical articulated bone nodes
+    const pelvisNode = new THREE.Group()
+    const midSpineNode = new THREE.Group()
+    const thoraxNode = new THREE.Group()
+    const headNode = new THREE.Group()
+    const uaLNode = new THREE.Group()
+    const faLNode = new THREE.Group()
+    const uaRNode = new THREE.Group()
+    const faRNode = new THREE.Group()
+    const thLNode = new THREE.Group()
+    const shkLNode = new THREE.Group()
+    const ftLNode = new THREE.Group()
+    const thRNode = new THREE.Group()
+    const shkRNode = new THREE.Group()
+    const ftRNode = new THREE.Group()
+
+    swimmerWorld.add(
+      pelvisNode, midSpineNode, thoraxNode, headNode,
+      uaLNode, faLNode, uaRNode, faRNode,
+      thLNode, shkLNode, ftLNode, thRNode, shkRNode, ftRNode,
+    )
+
+    // Dynamic endpoint-locked bone shafts (unit Y cylinder oriented from joint A -> joint B)
+    const unitCylGeom = trackGeom(new THREE.CylinderGeometry(1, 0.82, 1, 12, 1))
+    const jointSphereGeom = trackGeom(new THREE.SphereGeometry(1, 12, 10))
+
+    interface EndpointLimb {
+      boneMesh: THREE.Mesh
+      shellMesh?: THREE.Mesh
+      jA: number
+      jB: number
+      rBone: number
+      rShellY?: number
+      rShellZ?: number
+    }
+    const endpointLimbs: EndpointLimb[] = []
+
+    const addEndpointSegment = (
+      jA: number,
+      jB: number,
+      rBone: number,
+      rShellY?: number,
+      rShellZ?: number,
+    ) => {
+      const bMesh = new THREE.Mesh(unitCylGeom, boneMat)
+      bMesh.renderOrder = 1
+      swimmerWorld.add(bMesh)
+      let sMesh: THREE.Mesh | undefined
+      if (rShellY && rShellZ) {
+        sMesh = new THREE.Mesh(unitCylGeom, shellMat)
+        sMesh.renderOrder = 4
+        swimmerWorld.add(sMesh)
+      }
+      endpointLimbs.push({ boneMesh: bMesh, shellMesh: sMesh, jA, jB, rBone, rShellY, rShellZ })
+    }
+
+    // Upper arms, forearms, thighs, shanks (bone shafts + subtle skin silhouettes)
+    addEndpointSegment(5, 7, 0.015, 0.044, 0.042)   // Humerus L
+    addEndpointSegment(6, 8, 0.015, 0.044, 0.042)   // Humerus R
+    addEndpointSegment(7, 9, 0.013, 0.036, 0.033)   // Radius/Ulna L (no fake muscle!)
+    addEndpointSegment(8, 10, 0.013, 0.036, 0.033)  // Radius/Ulna R
+    addEndpointSegment(11, 13, 0.019, 0.064, 0.060) // Femur L
+    addEndpointSegment(12, 14, 0.019, 0.064, 0.060) // Femur R
+    addEndpointSegment(13, 15, 0.016, 0.045, 0.042) // Tibia/Fibula L
+    addEndpointSegment(14, 16, 0.016, 0.045, 0.042) // Tibia/Fibula R
+    addEndpointSegment(5, 6, 0.012)                 // Clavicular girdle bar
+    addEndpointSegment(11, 12, 0.014)               // Pelvic inter-acetabular bar
+
+    // Sculpted Hands (9->17, 10->18) and Feet (15->19, 16->20)
+    const handGeom = trackGeom(
+      createSculptedBellyGeometry({
+        uSteps: 12,
+        vSteps: 14,
+        spine: u => [u * STD_SEG_FALLBACK.hand, 0, 0],
+        radii: u => [0.012 * (1 - 0.35 * u), 0.041 * Math.sin(Math.PI * (0.12 + 0.78 * u))],
+      }),
+    )
+    const handBoneL = new THREE.Mesh(handGeom, boneMat)
+    const handBoneR = new THREE.Mesh(handGeom, boneMat)
+    const handShellL = new THREE.Mesh(handGeom, shellMat)
+    const handShellR = new THREE.Mesh(handGeom, shellMat)
+    handShellL.scale.set(1.02, 1.18, 1.08)
+    handShellR.scale.set(1.02, 1.18, 1.08)
+    handShellL.renderOrder = 4
+    handShellR.renderOrder = 4
+    swimmerWorld.add(handBoneL, handBoneR, handShellL, handShellR)
+
+    const footGeom = trackGeom(
+      createSculptedBellyGeometry({
+        uSteps: 12,
+        vSteps: 14,
+        spine: u => [-u * STD_SEG_FALLBACK.foot, 0.008 * (1 - u), 0],
+        radii: u => [0.022 * (1 - 0.55 * u), 0.044 * (0.65 + 0.35 * Math.sin(Math.PI * u))],
+      }),
+    )
+    const footBoneL = new THREE.Mesh(footGeom, boneMat)
+    const footBoneR = new THREE.Mesh(footGeom, boneMat)
+    const footShellL = new THREE.Mesh(footGeom, shellMat)
+    const footShellR = new THREE.Mesh(footGeom, shellMat)
+    footShellL.scale.set(1.02, 1.15, 1.08)
+    footShellR.scale.set(1.02, 1.15, 1.08)
+    footShellL.renderOrder = 4
+    footShellR.renderOrder = 4
+    ftLNode.add(footBoneL, footShellL)
+    ftRNode.add(footBoneR, footShellR)
+
+    // Joint condyle spheres (shoulders, elbows, wrists, hips, knees, ankles)
+    const condyleJoints: { idx: number; r: number }[] = [
+      { idx: 5, r: 0.024 }, { idx: 6, r: 0.024 },
+      { idx: 7, r: 0.020 }, { idx: 8, r: 0.020 },
+      { idx: 9, r: 0.015 }, { idx: 10, r: 0.015 },
+      { idx: 11, r: 0.026 }, { idx: 12, r: 0.026 },
+      { idx: 13, r: 0.024 }, { idx: 14, r: 0.024 },
+      { idx: 15, r: 0.018 }, { idx: 16, r: 0.018 },
+    ]
+    const condyleMeshes = condyleJoints.map(({ r }) => {
+      const m = new THREE.Mesh(jointSphereGeom, boneMat)
+      m.scale.setScalar(r)
+      m.renderOrder = 1
+      swimmerWorld.add(m)
+      return m
+    })
+
+    // Anatomical Cranium + Swim Cap + Subtle Torso Ribcage & Pelvis Skeleton
+    const skullGeom = trackGeom(new THREE.SphereGeometry(1, 20, 16))
+    const skullMesh = new THREE.Mesh(skullGeom, boneMat)
+    skullMesh.position.set(STD_SEG_FALLBACK.sh_to_head, 0.008, 0)
+    skullMesh.scale.set(0.106, 0.092, 0.078)
+    skullMesh.renderOrder = 1
+    headNode.add(skullMesh)
+
+    const capGeom = trackGeom(new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62))
+    const capMesh = new THREE.Mesh(capGeom, capMat)
+    capMesh.position.set(STD_SEG_FALLBACK.sh_to_head + 0.006, -0.004, 0)
+    capMesh.rotation.z = Math.PI * 0.42
+    capMesh.scale.set(0.109, 0.096, 0.081)
+    capMesh.renderOrder = 2
+    headNode.add(capMesh)
+
+    const headShell = new THREE.Mesh(skullGeom, shellMat)
+    headShell.position.set(STD_SEG_FALLBACK.sh_to_head, 0.012, 0)
+    headShell.scale.set(0.114, 0.100, 0.084)
+    headShell.renderOrder = 4
+    headNode.add(headShell)
+
+    // Cervical neck cylinder inside headNode (0 -> sh_to_head * 0.62)
+    const neckBone = new THREE.Mesh(unitCylGeom, boneMat)
+    neckBone.position.set(0.068, -0.006, 0)
+    neckBone.rotation.z = Math.PI / 2
+    neckBone.scale.set(0.016, 0.135, 0.016)
+    neckBone.renderOrder = 1
+    headNode.add(neckBone)
+
+    const neckShell = new THREE.Mesh(unitCylGeom, shellMat)
+    neckShell.position.set(0.068, 0, 0)
+    neckShell.rotation.z = Math.PI / 2
+    neckShell.scale.set(0.046, 0.13, 0.048)
+    neckShell.renderOrder = 4
+    headNode.add(neckShell)
+
+    // Thoracic ribcage basket + translucent torso shell on thoraxNode (origin = p_sh_mid, ribcage extends -X)
+    const ribBasketGeom = trackGeom(
+      createSculptedBellyGeometry({
+        uSteps: 16,
+        vSteps: 20,
+        spine: u => [-0.02 - u * 0.27, 0.004, 0],
+        radii: u => [
+          0.078 * (0.72 + 0.34 * Math.sin(Math.PI * Math.min(1, u * 1.15))),
+          0.145 * (0.82 + 0.22 * Math.sin(Math.PI * Math.min(1, u * 1.1))),
+        ],
+      }),
+    )
+    const ribCoreBone = new THREE.Mesh(ribBasketGeom, boneMat)
+    ribCoreBone.scale.set(0.94, 0.84, 0.88)
+    ribCoreBone.renderOrder = 1
+    thoraxNode.add(ribCoreBone)
+
+    const thoraxShell = new THREE.Mesh(ribBasketGeom, shellMat)
+    thoraxShell.scale.set(1.06, 1.12, 1.12)
+    thoraxShell.renderOrder = 4
+    thoraxNode.add(thoraxShell)
+
+    // Segmented spine vertebrae (10 discs interpolated along pelvis -> mid -> sh_mid)
+    const vertebraeMeshes = Array.from({ length: 10 }, () => {
+      const v = new THREE.Mesh(jointSphereGeom, boneMat)
+      v.scale.set(0.017, 0.020, 0.024)
+      v.renderOrder = 1
+      swimmerWorld.add(v)
+      return v
+    })
+
+    // Pelvic iliac ring on pelvisNode
+    const pelvisBoneGeom = trackGeom(
+      createSculptedBellyGeometry({
+        uSteps: 12,
+        vSteps: 18,
+        spine: u => [-0.05 + u * 0.13, -0.004, 0],
+        radii: u => [0.062 * (0.8 + 0.2 * Math.sin(Math.PI * u)), 0.128 * (0.75 + 0.3 * u)],
+      }),
+    )
+    const pelvisBoneMesh = new THREE.Mesh(pelvisBoneGeom, boneMat)
+    pelvisBoneMesh.scale.set(0.92, 0.82, 0.88)
+    pelvisBoneMesh.renderOrder = 1
+    pelvisNode.add(pelvisBoneMesh)
+
+    const pelvisShell = new THREE.Mesh(pelvisBoneGeom, shellMat)
+    pelvisShell.scale.set(1.12, 1.15, 1.14)
+    pelvisShell.renderOrder = 4
+    pelvisNode.add(pelvisShell)
+
+    // ========================================================================
+    // 4. TWENTY (10 x L/R) SCULPTED 3D ANATOMICAL MUSCLE VOLUMES (1-to-1 SWM5)
+    // ========================================================================
+    const muscleMeshes: MuscleMeshEntry[] = []
+    const raycastTargets: THREE.Mesh[] = []
+
+    const registerMusclePair = (
+      groupId: MuscleGroupIdV5,
+      pairBaseIdx: number, // 0, 2, 4, ..., 18
+      parentL: THREE.Object3D,
+      parentR: THREE.Object3D,
+      buildSideGeom: (sideSign: -1 | 1) => THREE.BufferGeometry,
+    ) => {
+      const sides: readonly [{ side: 'G'; sign: -1; parent: THREE.Object3D; idx: number }, { side: 'D'; sign: 1; parent: THREE.Object3D; idx: number }] = [
+        { side: 'G', sign: -1, parent: parentL, idx: pairBaseIdx },
+        { side: 'D', sign: 1, parent: parentR, idx: pairBaseIdx + 1 },
+      ]
+      for (const s of sides) {
+        const geom = trackGeom(buildSideGeom(s.sign))
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0x586272,
+          roughness: 0.46,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.94,
+          depthWrite: true,
+          depthTest: true,
+        })
+        disposables.push(mat)
+        const mesh = new THREE.Mesh(geom, mat)
+        mesh.renderOrder = 2
+        mesh.userData = { groupId, side: s.side, pairIndex: s.idx }
+        s.parent.add(mesh)
+        muscleMeshes.push({
+          mesh,
+          groupId,
+          side: s.side,
+          pairIndex: s.idx,
+          baseScaleY: 1,
+          baseScaleZ: 1,
+        })
+        raycastTargets.push(mesh)
+      }
+    }
+
+    // (1) Grand dorsal (lats_L / lats_R) — broad dorsal fan wrapping posterior-lateral ribcage to axilla
+    registerMusclePair('lats', 0, thoraxNode, thoraxNode, s =>
+      createSculptedFanGeometry({
+        uSteps: 18,
+        wSteps: 14,
+        evalSurface: (u, w) => {
+          // u=0: thoracolumbar fascia origin (-X); u=1: axillary/humeral insertion (+X, lateral Z)
+          const x = -0.31 + u * 0.29 + w * 0.035 * (1 - u)
+          const zSpan = (1 - 0.72 * u) * 0.068
+          const zCenter = s * (0.048 + 0.125 * Math.pow(u, 0.82))
+          const z = zCenter + s * w * zSpan
+          // Wrap smoothly around dorsal-lateral ribcage contour
+          const latWrap = Math.min(1, Math.abs(z) / 0.165)
+          const y = -0.076 + 0.052 * Math.pow(latWrap, 1.7)
+          const nx = -0.08
+          const ny = -Math.cos(latWrap * 0.95)
+          const nz = s * Math.sin(latWrap * 0.95)
+          const nLen = Math.hypot(nx, ny, nz) || 1
+          const striation = 1 + 0.06 * Math.cos(w * Math.PI * 3)
+          const halfThick = (0.011 + 0.008 * Math.sin(Math.PI * u)) * (1 - 0.55 * w * w) * striation
+          return { pos: [x, y, z], normal: [nx / nLen, ny / nLen, nz / nLen], halfThick }
+        },
+      }),
+    )
+
+    // (2) Grand pectoral (pecs_L / pecs_R) — clavicular + sternocostal fan across anterior chest to humerus
+    registerMusclePair('pecs', 2, thoraxNode, thoraxNode, s =>
+      createSculptedFanGeometry({
+        uSteps: 16,
+        wSteps: 14,
+        evalSurface: (u, w) => {
+          // u=0: sternal border; u=1: lateral humeral crest
+          const xCenter = -0.105 + 0.082 * u
+          const xBreadth = (1 - 0.68 * u) * 0.072
+          const x = xCenter + w * xBreadth
+          const z = s * (0.022 + u * 0.158)
+          const latCurve = Math.min(1, Math.abs(z) / 0.175)
+          const y = 0.074 - 0.034 * Math.pow(latCurve, 1.65)
+          const ny = Math.cos(latCurve * 0.7)
+          const nz = s * Math.sin(latCurve * 0.7)
+          const striation = 1 + 0.05 * Math.cos(w * Math.PI * 2.5)
+          const halfThick = (0.015 + 0.007 * Math.sin(Math.PI * (0.15 + 0.75 * u))) * (1 - 0.52 * w * w) * striation
+          return { pos: [x, y, z], normal: [0.05, ny, nz], halfThick }
+        },
+      }),
+    )
+
+    // (3) Deltoïdes (deltoids_L / deltoids_R) — 3-head multipennate shoulder cap on proximal humerus
+    registerMusclePair('deltoids', 4, uaLNode, uaRNode, s =>
+      createSculptedFanGeometry({
+        uSteps: 15,
+        wSteps: 14,
+        evalSurface: (u, w) => {
+          // Wraps glenohumeral joint from acromion (u=0) to deltoid tuberosity (u=1 at x=0.14m)
+          const x = -0.028 + u * 0.168
+          const wrapAngle = w * 1.18 * (1 - 0.42 * u) // spans anterior (+Y) -> lateral (s*Z) -> posterior (-Y)
+          const rCap = 0.048 * (1 - 0.46 * u * u)
+          const y = Math.sin(wrapAngle) * rCap
+          const z = s * (0.012 + Math.cos(wrapAngle) * rCap)
+          // 3 anatomical heads (anterior, acromial middle, posterior)
+          const threeHeads = 1 + 0.11 * Math.cos(w * Math.PI * 2)
+          const halfThick = 0.015 * Math.sin(Math.PI * (0.12 + 0.82 * u)) * (1 - 0.45 * w * w) * threeHeads
+          return {
+            pos: [x, y, z],
+            normal: [-0.08 * u, Math.sin(wrapAngle), s * Math.cos(wrapAngle)],
+            halfThick,
+          }
+        },
+      }),
+    )
+
+    // (4) Biceps brachial (biceps_L / biceps_R) — two-headed fusiform anterior upper-arm belly (+Y)
+    registerMusclePair('biceps', 6, uaLNode, uaRNode, s =>
+      createSculptedBellyGeometry({
+        uSteps: 20,
+        vSteps: 16,
+        spine: u => [0.042 + u * 0.242, 0.024 + 0.008 * Math.sin(Math.PI * u), s * 0.003],
+        radii: u => {
+          const belly = Math.exp(-Math.pow((u - 0.54) / 0.34, 2))
+          return [0.016 + 0.013 * belly, 0.020 + 0.014 * belly]
+        },
+        lobeMod: (_u, th) => 1 - 0.06 * Math.pow(Math.cos(th), 2) * Math.cos(2 * th),
+      }),
+    )
+
+    // (5) Triceps brachial (triceps_L / triceps_R) — 3-head horseshoe posterior upper-arm belly (-Y)
+    registerMusclePair('triceps', 8, uaLNode, uaRNode, s =>
+      createSculptedBellyGeometry({
+        uSteps: 20,
+        vSteps: 16,
+        spine: u => [0.034 + u * 0.256, -0.025 - 0.007 * Math.sin(Math.PI * u * 0.85), -s * 0.002],
+        radii: u => {
+          // High horseshoe belly (u ~ 0.42) tapering into flat distal olecranon tendon (u > 0.75)
+          const horseshoe = Math.exp(-Math.pow((u - 0.42) / 0.30, 2))
+          return [0.014 + 0.015 * horseshoe, 0.022 + 0.016 * horseshoe]
+        },
+        lobeMod: (u, th) => (u < 0.68 ? 1 + 0.08 * Math.cos(2 * th) : 1),
+      }),
+    )
+
+    // (6) Gainage & obliques (core_L / core_R) — segmented Rectus abdominis + lateral Oblique wrap on midSpineNode
+    registerMusclePair('core', 10, midSpineNode, midSpineNode, s =>
+      createSculptedFanGeometry({
+        uSteps: 20,
+        wSteps: 14,
+        evalSurface: (u, w) => {
+          // Spans from pubic/iliac crest (-0.17m) to costal arch (+0.16m) around midSpineNode
+          const x = -0.165 + u * 0.33
+          const tLat = (w + 1) * 0.5 // 0 = linea alba midline, 1 = lateral external oblique flank
+          const z = s * (0.012 + tLat * 0.118)
+          const wrap = Math.min(1, tLat * 0.95)
+          const y = 0.066 * Math.cos(wrap * 1.12)
+          // 3 tendinous intersections on medial rectus portion
+          const rectusSeg = (1 - tLat) * 0.16 * Math.cos(u * Math.PI * 6)
+          const halfThick = (0.013 - 0.003 * tLat) * (1 + rectusSeg) * (1 - 0.38 * w * w)
+          return {
+            pos: [x, y, z],
+            normal: [0, Math.cos(wrap * 1.12), s * Math.sin(wrap * 1.12)],
+            halfThick,
+          }
+        },
+      }),
+    )
+
+    // (7) Grand fessier (glutes_L / glutes_R) — sculpted posterior-lateral pelvic extensor volume (-Y, +-Z)
+    registerMusclePair('glutes', 12, pelvisNode, pelvisNode, s =>
+      createSculptedFanGeometry({
+        uSteps: 16,
+        wSteps: 14,
+        evalSurface: (u, w) => {
+          // u=0: sacral/iliac dorsal crest (+X); u=1: gluteal tuberosity / iliotibial tract (-X, lateral)
+          const x = 0.065 - u * 0.175 + w * 0.025 * (1 - u)
+          const z = s * (0.024 + u * 0.086 + w * 0.048 * (1 - 0.35 * u))
+          const lat = Math.min(1, Math.abs(z) / 0.135)
+          const dome = Math.sin(Math.PI * u) * (1 - 0.35 * w * w)
+          const y = -0.056 - 0.024 * dome + 0.028 * Math.pow(lat, 1.6)
+          const halfThick = (0.018 + 0.012 * dome) * (1 - 0.45 * w * w)
+          return {
+            pos: [x, y, z],
+            normal: [-0.14, -Math.cos(lat * 0.8), s * Math.sin(lat * 0.8)],
+            halfThick,
+          }
+        },
+      }),
+    )
+
+    // (8) Quadriceps (quads_L / quads_R) — 3-head Rectus femoris + Vastus lateralis + Vastus medialis teardrop (+Y)
+    registerMusclePair('quads', 14, thLNode, thRNode, s =>
+      createSculptedBellyGeometry({
+        uSteps: 22,
+        vSteps: 18,
+        spine: u => [-0.028 - u * 0.368, 0.032 + 0.010 * Math.sin(Math.PI * u), s * 0.004],
+        radii: u => {
+          const rfBelly = Math.exp(-Math.pow((u - 0.46) / 0.36, 2))
+          const vmoDistal = 0.25 * Math.exp(-Math.pow((u - 0.76) / 0.16, 2))
+          return [0.022 + 0.020 * (rfBelly + vmoDistal), 0.032 + 0.022 * (rfBelly + vmoDistal)]
+        },
+        lobeMod: (u, th) => 1 + 0.09 * Math.cos(3 * th) * Math.sin(Math.PI * u),
+      }),
+    )
+
+    // (9) Ischio-jambiers (hamstrings_L / hamstrings_R) — dual-belly Biceps femoris + Semitendinosus (-Y)
+    registerMusclePair('hamstrings', 16, thLNode, thRNode, s =>
+      createSculptedBellyGeometry({
+        uSteps: 20,
+        vSteps: 16,
+        spine: u => [-0.048 - u * 0.348, -0.030 - 0.008 * Math.sin(Math.PI * u), -s * 0.002],
+        radii: u => {
+          const belly = Math.exp(-Math.pow((u - 0.48) / 0.34, 2))
+          return [0.018 + 0.017 * belly, 0.026 + 0.019 * belly]
+        },
+        lobeMod: (_u, th) => 1 + 0.08 * Math.cos(2 * th),
+      }),
+    )
+
+    // (10) Mollets (calves_L / calves_R) — twin-head Gastrocnemius + Soleus tapering into Achilles tendon (-Y)
+    registerMusclePair('calves', 18, shkLNode, shkRNode, _s =>
+      createSculptedBellyGeometry({
+        uSteps: 22,
+        vSteps: 16,
+        spine: u => [-0.024 - u * 0.362, -0.022 - 0.012 * Math.exp(-Math.pow((u - 0.32) / 0.24, 2)), 0],
+        radii: u => {
+          // High twin gastrocnemius heads at u ~ 0.30, tapering to slender Achilles tendon for u > 0.65
+          const gastroc = Math.exp(-Math.pow((u - 0.30) / 0.23, 2))
+          const soleus = 0.45 * Math.exp(-Math.pow((u - 0.52) / 0.25, 2))
+          return [0.010 + 0.021 * (gastroc + soleus), 0.012 + 0.025 * (gastroc + soleus)]
+        },
+        lobeMod: (u, th) => (u < 0.58 ? 1 + 0.10 * Math.cos(2 * th) : 1),
+      }),
+    )
+
+    // ========================================================================
+    // 5. ORBIT, ZOOM, RESET & RAYCAST INTERACTION (PointerEvents + Wheel)
+    // ========================================================================
+    let azimuth = DEFAULT_ORBIT.azimuth
+    let elevation = DEFAULT_ORBIT.elevation
+    let distance = DEFAULT_ORBIT.distance
+    const camTarget = new THREE.Vector3(0, 0, 0)
+    let smoothedPelvisX = 0
+    let smoothedPelvisZ = 0
+    let initializedTarget = false
+
+    const activePointers = new Map<number, { x: number; y: number }>()
+    let pointerDownPos: { x: number; y: number } | null = null
+    let lastPinchDist: number | null = null
+
+    const raycaster = new THREE.Raycaster()
+    const ndc = new THREE.Vector2()
+
+    const pickMuscleAtClient = (clientX: number, clientY: number): MuscleGroupIdV5 | null => {
+      const rect = renderer.domElement.getBoundingClientRect()
+      if (rect.width < 4 || rect.height < 4) return null
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1
+      raycaster.setFromCamera(ndc, camera)
+      const hits = raycaster.intersectObjects(raycastTargets, false)
+      if (!hits.length) return null
+      return (hits[0].object.userData?.groupId as MuscleGroupIdV5 | undefined) ?? null
+    }
+
+    const dom = renderer.domElement
+
+    const onPointerDown = (e: PointerEvent) => {
+      dom.setPointerCapture(e.pointerId)
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (activePointers.size === 1) {
+        pointerDownPos = { x: e.clientX, y: e.clientY }
+        setIsDragging(true)
+      } else if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values())
+        lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+      }
+      needsRenderRef.current = true
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      const prev = activePointers.get(e.pointerId)
+      if (prev) {
+        const dx = e.clientX - prev.x
+        const dy = e.clientY - prev.y
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+        if (activePointers.size === 1) {
+          azimuth -= dx * 0.0075
+          elevation = Math.max(-1.28, Math.min(1.38, elevation + dy * 0.0065))
+          needsRenderRef.current = true
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values())
+          const d = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+          if (lastPinchDist && lastPinchDist > 8) {
+            distance = Math.max(1.15, Math.min(4.2, distance * (lastPinchDist / Math.max(8, d))))
+            needsRenderRef.current = true
+          }
+          lastPinchDist = d
+        }
+        return
+      }
+
+      // Hover raycast when not dragging
+      const hit = pickMuscleAtClient(e.clientX, e.clientY)
+      dom.style.cursor = hit ? 'pointer' : 'grab'
+      if (hoveredRef.current !== hit) {
+        hoveredRef.current = hit
+        setHoveredMuscle(hit)
+        if (!lockedRef.current) {
+          onHighlightRef.current(hit, false)
+        }
+        needsRenderRef.current = true
+      }
+    }
+
+    const finishPointer = (e: PointerEvent) => {
+      if (dom.hasPointerCapture(e.pointerId)) {
+        dom.releasePointerCapture(e.pointerId)
+      }
+      activePointers.delete(e.pointerId)
+      if (activePointers.size < 2) lastPinchDist = null
+      if (activePointers.size === 0) {
+        setIsDragging(false)
+        if (pointerDownPos && Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 5) {
+          const hit = pickMuscleAtClient(e.clientX, e.clientY)
+          if (hit && lockedRef.current && highlightedRef.current === hit) {
+            lockedRef.current = false
+            onHighlightRef.current(null, false)
+          } else if (hit) {
+            lockedRef.current = true
+            onHighlightRef.current(hit, true)
+          } else {
+            lockedRef.current = false
+            onHighlightRef.current(null, false)
+          }
+          needsRenderRef.current = true
+        }
+        pointerDownPos = null
+      }
+    }
+
+    const onPointerLeave = () => {
+      if (activePointers.size === 0 && hoveredRef.current !== null) {
+        hoveredRef.current = null
+        setHoveredMuscle(null)
+        if (!lockedRef.current) {
+          onHighlightRef.current(null, false)
+        }
+        needsRenderRef.current = true
+      }
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const factor = Math.exp(e.deltaY * 0.0011)
+      distance = Math.max(1.15, Math.min(4.2, distance * factor))
+      needsRenderRef.current = true
+    }
+
+    const onDoubleClick = () => {
+      azimuth = DEFAULT_ORBIT.azimuth
+      elevation = DEFAULT_ORBIT.elevation
+      distance = DEFAULT_ORBIT.distance
+      lockedRef.current = false
+      onHighlightRef.current(null, false)
+      needsRenderRef.current = true
+    }
+
+    dom.addEventListener('pointerdown', onPointerDown)
+    dom.addEventListener('pointermove', onPointerMove)
+    dom.addEventListener('pointerup', finishPointer)
+    dom.addEventListener('pointercancel', finishPointer)
+    dom.addEventListener('pointerleave', onPointerLeave)
+    dom.addEventListener('wheel', onWheel, { passive: false })
+    dom.addEventListener('dblclick', onDoubleClick)
+
+    // 6. Responsive ResizeObserver & Live Theme MutationObserver
+    const updateSize = () => {
+      const w = Math.max(1, container.clientWidth)
+      const h = Math.max(1, container.clientHeight)
+      renderer.setSize(w, h, false)
+      camera.aspect = w / h
+      camera.updateProjectionMatrix()
+      needsRenderRef.current = true
+    }
+    updateSize()
+    const resizeObs = new ResizeObserver(updateSize)
+    resizeObs.observe(container)
+
+    const syncTheme = () => {
+      const nextDark = detectDarkTheme()
+      if (nextDark === isDark) return
+      isDark = nextDark
+      scene.background = isDark ? bgDark : bgLight
+      hemiLight.intensity = isDark ? 1.05 : 1.25
+      keyLight.intensity = isDark ? 1.35 : 1.15
+      waterMat.color.setHex(isDark ? 0x1d313d : 0xc5d7e3)
+      waterMat.opacity = isDark ? 0.22 : 0.28
+      gridMat.color.setHex(isDark ? 0x355063 : 0x8ea7b8)
+      boneMat.color.setHex(isDark ? 0x5c616b : 0xd5d2c9)
+      shellMat.color.setHex(isDark ? 0x8a96a6 : 0x6b7685)
+      shellMat.opacity = isDark ? 0.11 : 0.12
+      capMat.color.setHex(isDark ? 0x2b3038 : 0x47505e)
+      needsRenderRef.current = true
+    }
+    const themeObs = new MutationObserver(syncTheme)
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
+
+    // Reusable math scratch objects (zero per-frame allocations!)
+    const tmpVecA = new THREE.Vector3()
+    const tmpVecB = new THREE.Vector3()
+    const tmpMid = new THREE.Vector3()
+    const tmpDir = new THREE.Vector3()
+    const upY = new THREE.Vector3(0, 1, 0)
+    const qPelvis = new THREE.Quaternion()
+    const qThorax = new THREE.Quaternion()
+    const qMid = new THREE.Quaternion()
+    const qTmp = new THREE.Quaternion()
+    const tmpColor = new THREE.Color()
+
+    const applySampleToRig = (s: Swm5Sample, activeSpotlight: MuscleGroupIdV5 | null) => {
+      const p = s.points3d
+      const q = s.quatsXyzw
+
+      // Pelvis & shoulder midpoints in solver coordinates
+      const pelX = 0.5 * (p[33] + p[36])
+      const pelY = 0.5 * (p[34] + p[37])
+      const pelZ = 0.5 * (p[35] + p[38])
+
+      const shX = 0.5 * (p[15] + p[18])
+      const shY = 0.5 * (p[16] + p[19])
+      const shZ = 0.5 * (p[17] + p[20])
+
+      qPelvis.set(q[0], q[1], q[2], q[3])
+      qThorax.set(q[4], q[5], q[6], q[7])
+      qMid.slerpQuaternions(qPelvis, qThorax, 0.5)
+
+      pelvisNode.position.set(pelX, pelY, pelZ)
+      pelvisNode.quaternion.copy(qPelvis)
+
+      thoraxNode.position.set(shX, shY, shZ)
+      thoraxNode.quaternion.copy(qThorax)
+
+      // Mid-spine node + dynamic core length scaling along spine arc
+      const spineDx = shX - pelX
+      const spineDy = shY - pelY
+      const spineDz = shZ - pelZ
+      const spineDist = Math.hypot(spineDx, spineDy, spineDz) || 0.52
+      midSpineNode.position.set(0.5 * (pelX + shX), 0.5 * (pelY + shY), 0.5 * (pelZ + shZ))
+      midSpineNode.quaternion.copy(qMid)
+      midSpineNode.scale.set(spineDist / 0.52, 1, 1)
+
+      // Head node at shoulder midpoint
+      headNode.position.set(shX, shY, shZ)
+      headNode.quaternion.set(q[8], q[9], q[10], q[11])
+
+      // Limb bone nodes (quaternions directly from SWM5!)
+      uaLNode.position.set(p[15], p[16], p[17])
+      uaLNode.quaternion.set(q[12], q[13], q[14], q[15])
+
+      faLNode.position.set(p[21], p[22], p[23])
+      faLNode.quaternion.set(q[16], q[17], q[18], q[19])
+
+      uaRNode.position.set(p[18], p[19], p[20])
+      uaRNode.quaternion.set(q[20], q[21], q[22], q[23])
+
+      faRNode.position.set(p[24], p[25], p[26])
+      faRNode.quaternion.set(q[24], q[25], q[26], q[27])
+
+      thLNode.position.set(p[33], p[34], p[35])
+      thLNode.quaternion.set(q[28], q[29], q[30], q[31])
+
+      shkLNode.position.set(p[39], p[40], p[41])
+      shkLNode.quaternion.set(q[32], q[33], q[34], q[35])
+
+      ftLNode.position.set(p[45], p[46], p[47])
+      ftLNode.quaternion.set(q[36], q[37], q[38], q[39])
+
+      thRNode.position.set(p[36], p[37], p[38])
+      thRNode.quaternion.set(q[40], q[41], q[42], q[43])
+
+      shkRNode.position.set(p[42], p[43], p[44])
+      shkRNode.quaternion.set(q[44], q[45], q[46], q[47])
+
+      ftRNode.position.set(p[48], p[49], p[50])
+      ftRNode.quaternion.set(q[48], q[49], q[50], q[51])
+
+      // Hands anchored at wrists (9, 10) with R_fa orientation
+      handBoneL.position.set(p[27], p[28], p[29])
+      handBoneL.quaternion.copy(faLNode.quaternion)
+      handShellL.position.copy(handBoneL.position)
+      handShellL.quaternion.copy(faLNode.quaternion)
+
+      handBoneR.position.set(p[30], p[31], p[32])
+      handBoneR.quaternion.copy(faRNode.quaternion)
+      handShellR.position.copy(handBoneR.position)
+      handShellR.quaternion.copy(faRNode.quaternion)
+
+      // Endpoint-locked bone shafts & subcutaneous limb shells
+      for (const seg of endpointLimbs) {
+        const a3 = seg.jA * 3
+        const b3 = seg.jB * 3
+        tmpVecA.set(p[a3], p[a3 + 1], p[a3 + 2])
+        tmpVecB.set(p[b3], p[b3 + 1], p[b3 + 2])
+        tmpMid.addVectors(tmpVecA, tmpVecB).multiplyScalar(0.5)
+        tmpDir.subVectors(tmpVecB, tmpVecA)
+        const len = Math.max(1e-4, tmpDir.length())
+        tmpDir.divideScalar(len)
+        qTmp.setFromUnitVectors(upY, tmpDir)
+
+        seg.boneMesh.position.copy(tmpMid)
+        seg.boneMesh.quaternion.copy(qTmp)
+        seg.boneMesh.scale.set(seg.rBone, len, seg.rBone)
+
+        if (seg.shellMesh && seg.rShellY && seg.rShellZ) {
+          seg.shellMesh.position.copy(tmpMid)
+          seg.shellMesh.quaternion.copy(qTmp)
+          seg.shellMesh.scale.set(seg.rShellY, len * 0.94, seg.rShellZ)
+        }
+      }
+
+      // Condyle spheres
+      for (let i = 0; i < condyleJoints.length; i++) {
+        const j3 = condyleJoints[i].idx * 3
+        condyleMeshes[i].position.set(p[j3], p[j3 + 1], p[j3 + 2])
+      }
+
+      // Vertebral discs along curved spine
+      for (let i = 0; i < vertebraeMeshes.length; i++) {
+        const t = (i + 0.5) / vertebraeMeshes.length
+        vertebraeMeshes[i].position.set(
+          pelX + spineDx * t,
+          pelY + spineDy * t - 0.022 * Math.sin(Math.PI * t),
+          pelZ + spineDz * t,
+        )
+        vertebraeMeshes[i].quaternion.slerpQuaternions(qPelvis, qThorax, t)
+      }
+
+      // Update 20 muscle materials: honest activation color + uncertainty desaturation/opacity + spotlight
+      for (let i = 0; i < muscleMeshes.length; i++) {
+        const entry = muscleMeshes[i]
+        const act = s.muscles20[entry.pairIndex] ?? 0
+        const unc = s.unc20[entry.pairIndex] ?? 0
+        const { r, g, b, alpha } = muscleThermalRgba(act, unc, isDark)
+        const mat = entry.mesh.material
+
+        const isSpot = activeSpotlight !== null
+        const isMine = activeSpotlight === entry.groupId
+
+        if (isSpot && !isMine) {
+          mat.color.setRGB(isDark ? 0.24 : 0.62, isDark ? 0.27 : 0.65, isDark ? 0.31 : 0.70)
+          mat.emissive.setRGB(0, 0, 0)
+          mat.opacity = 0.26
+          entry.mesh.renderOrder = 2
+        } else {
+          tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
+          mat.color.copy(tmpColor)
+          const glow = isMine ? 0.26 : Math.max(0, (act - 0.42) * 0.24 * (1 - 0.7 * unc))
+          mat.emissive.copy(tmpColor).multiplyScalar(glow)
+          mat.opacity = isMine ? 0.99 : alpha
+          entry.mesh.renderOrder = isMine ? 3 : 2
+        }
+
+        // Subtle physiological contraction bulge on fusiform limb bellies
+        const bulge = 1 + 0.12 * act
+        entry.mesh.scale.set(1, entry.baseScaleY * bulge, entry.baseScaleZ * bulge)
+      }
+
+      // Smoothly center horizontal camera target on swimmer while preserving exact vertical y=0 waterline!
+      // Remember swimmerWorld has Rx(pi), so solver (x, y, z) maps to scene (x, -y, -z)
+      const scenePelvisX = pelX
+      const scenePelvisZ = -pelZ
+      if (!initializedTarget || Math.abs(scenePelvisX - smoothedPelvisX) > 1.2) {
+        smoothedPelvisX = scenePelvisX
+        smoothedPelvisZ = scenePelvisZ
+        initializedTarget = true
+      } else {
+        smoothedPelvisX += (scenePelvisX - smoothedPelvisX) * 0.22
+        smoothedPelvisZ += (scenePelvisZ - smoothedPelvisZ) * 0.22
+      }
+
+      camTarget.set(smoothedPelvisX, -0.04, smoothedPelvisZ)
+      waterMesh.position.set(smoothedPelvisX, 0, smoothedPelvisZ)
+      // World-anchored grid ticks: slide modulo 0.5m so forward velocity through water is visible!
+      const modX = ((smoothedPelvisX % 0.5) + 0.5) % 0.5
+      waterGrid.position.set(smoothedPelvisX - modX, 0, smoothedPelvisZ)
+    }
+
+    // 7. Render Loop (60-120Hz when playing/interacting, 0% idle GPU when paused & still)
+    let rafId = 0
+    let lastRenderedMediaTime = -1
+    let lastSpotlight: MuscleGroupIdV5 | null = null
+
+    const tick = () => {
+      rafId = window.requestAnimationFrame(tick)
+      const liveSample = getLiveSampleRef.current ? getLiveSampleRef.current() : latestSampleRef.current
+      const curSample = liveSample ?? latestSampleRef.current
+      const activeSpot = highlightedRef.current ?? hoveredRef.current ?? null
+
+      if (curSample && curSample.mediaTime !== lastRenderedMediaTime) {
+        needsRenderRef.current = true
+        lastRenderedMediaTime = curSample.mediaTime
+      }
+      if (activeSpot !== lastSpotlight) {
+        needsRenderRef.current = true
+        lastSpotlight = activeSpot
+      }
+
+      if (!needsRenderRef.current && !isPlayingRef.current && activePointers.size === 0) {
+        return
+      }
+      needsRenderRef.current = false
+
+      if (curSample) {
+        applySampleToRig(curSample, activeSpot)
+      }
+
+      const cosEl = Math.cos(elevation)
+      camera.position.set(
+        camTarget.x + distance * cosEl * Math.sin(azimuth),
+        camTarget.y + distance * Math.sin(elevation),
+        camTarget.z + distance * cosEl * Math.cos(azimuth),
+      )
+      camera.lookAt(camTarget)
+      renderer.render(scene, camera)
+    }
+    rafId = window.requestAnimationFrame(tick)
+
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      resizeObs.disconnect()
+      themeObs.disconnect()
+      dom.removeEventListener('pointerdown', onPointerDown)
+      dom.removeEventListener('pointermove', onPointerMove)
+      dom.removeEventListener('pointerup', finishPointer)
+      dom.removeEventListener('pointercancel', finishPointer)
+      dom.removeEventListener('pointerleave', onPointerLeave)
+      dom.removeEventListener('wheel', onWheel)
+      dom.removeEventListener('dblclick', onDoubleClick)
+      for (const d of disposables) d.dispose()
+      renderer.dispose()
+      if (dom.parentNode === container) {
+        container.removeChild(dom)
+      }
+    }
+  }, [])
+
+  const activeSpotId = highlightedMuscle ?? hoveredMuscle
+  const spotMeta = activeSpotId ? MUSCLE_GROUPS_V5.find(m => m.id === activeSpotId) : undefined
+  const spotIdx = activeSpotId ? MUSCLE_GROUPS_V5.findIndex(m => m.id === activeSpotId) : -1
+  const spotL = spotIdx >= 0 && sample ? Math.round((sample.muscles20[spotIdx * 2] ?? 0) * 100) : 0
+  const spotR = spotIdx >= 0 && sample ? Math.round((sample.muscles20[spotIdx * 2 + 1] ?? 0) * 100) : 0
+  const spotUnc =
+    spotIdx >= 0 && sample
+      ? Math.round(0.5 * ((sample.unc20[spotIdx * 2] ?? 0) + (sample.unc20[spotIdx * 2 + 1] ?? 0)) * 100)
+      : 0
+
+  return (
+    <div
+      ref={containerRef}
+      className={`swim-v5-webgl${isDragging ? ' is-dragging' : ''}`}
+      role="img"
+      aria-label="Modèle anatomique 3D interactif WebGL2 (glisser pour orbiter, double-clic pour réinitialiser)"
+    >
+      {spotMeta && sample && (
+        <div className="swim-v5-webgl-hud">
+          <span>{spotMeta.label}</span>
+          <b>
+            G {spotL}% · D {spotR}%
+          </b>
+          {spotUnc > 0 && <em>±{spotUnc}%</em>}
+        </div>
+      )}
+      <div className="swim-v5-webgl-scale" aria-hidden="true">
+        <span>0%</span>
+        <i />
+        <span>100%</span>
+      </div>
+    </div>
+  )
+}
