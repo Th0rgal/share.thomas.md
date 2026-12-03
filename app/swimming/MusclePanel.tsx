@@ -105,20 +105,37 @@ export default function MusclePanel({
     <section className="swim-muscle-panel" aria-label="Activation musculaire bilatérale estimée">
       <div className="swim-muscle-head">
         <div>
-          <h3>Activation musculaire bilatérale (modèle crawl/culbute/coulée calqué)</h3>
+          <h3>Activation musculaire déduite par dynamique inverse 3D (SWUM + QP OpenSim)</h3>
           <p>
-            Survolez ou cliquez un groupe pour l’isoler en 3D (faisceaux <b>G</b>auche / <b>D</b>roite alternés).
-            Sortie de modèle biomécanique (non mesurée par EMG) ; les groupes marqués <em>indirect</em> portent une
-            incertitude plus large.
+            Activations <b>G</b>auche / <b>D</b>roite résolues par Newton-Euler récursif (traînée &amp; portance SWUM,
+            masse ajoutée, poussée murale) et optimisation statique Crowninshield-Brandt sur bras de levier OpenSim
+            (non mesurées par EMG). Survolez ou cliquez un groupe pour l’isoler en 3D.
           </p>
         </div>
         {current?.pW !== undefined && (
           <div className="swim-power-pill">
-            <span>Puissance articulaire</span>
+            <span>Puissance mécanique</span>
             <strong>{Math.round(current.pW)} W</strong>
           </div>
         )}
       </div>
+
+      {current?.torques && current.torques.length >= 7 && (
+        <div className="swim-torque-strip" aria-label="Couples articulaires Newton-Euler instantanés">
+          <span>
+            Épaule G/D <b>{Math.round(current.torques[0])} / {Math.round(current.torques[1])} N·m</b>
+          </span>
+          <span>
+            Coude G/D <b>{Math.round(current.torques[2])} / {Math.round(current.torques[3])} N·m</b>
+          </span>
+          <span>
+            Rachis L5 <b>{Math.round(current.torques[4])} N·m</b>
+          </span>
+          <span>
+            Genou G/D <b>{Math.round(current.torques[5])} / {Math.round(current.torques[6])} N·m</b>
+          </span>
+        </div>
+      )}
 
       {hasMuscles ? (
         <>
