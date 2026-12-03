@@ -69,7 +69,7 @@ export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
   tf_loader_sound["tfAndLoaderSound<br/>terraform show -json + TfLoader<br/>couvrent tous les accès prod"]`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = 'c0aa13d'
+export const COMMIT = 'c361430'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 

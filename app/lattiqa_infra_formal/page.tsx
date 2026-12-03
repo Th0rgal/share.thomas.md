@@ -102,9 +102,24 @@ export default function LattiqaInfraFormalPage() {
       </ol>
 
       <LeanCodeBlock
-        title="Lattiqa/Config.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Config.lean#L59-L63`}
-        code={`def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraSystem :=
+        title="Lattiqa/Config.lean (sources importées + politique cible + patch)"
+        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Config.lean#L16-L72`}
+        code={`-- 1. Fichiers JSON importés pour construire le modèle actuel (lattiqa-verify)
+structure LattiqaSources where
+  terraformShowJson : String := "fixtures/prod-plan-current.json"
+  githubGatesJson   : String := "fixtures/gh-gates-current.json"
+  deliveryAppJson   : String := "fixtures/delivery-app-flow.json"
+
+-- 2. Clusters de prod et politique cible : 2 signatures sur 3 opérateurs
+def prodClusters      : List String  := ["lattiqa-tools", "lattiqa-prod-eu", "lattiqa-prod-us"]
+def selectedOperators : List String  := ["alice", "bob", "carol"]
+def prodQuorumPolicy  : QuorumPolicy := { authorizedKeys := selectedOperators, threshold := 2 }
+
+-- 3. Transformation du graphe importé (base) vers le graphe cible :
+--    • removeEdge : retire l'accès direct 1/1 de b0l0k vers infra-apply-run.yml
+--    • requireSigQuorum : insère gh-tfplan-quorum-verifier (2/3 signatures sur plan.json)
+--      entre alice/bob/carol et infra-apply-run.yml
+def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraSystem :=
   base
     |>.removeEdge (.ghUser "b0l0k") infraApplyWf
     |>.requireSigQuorum policy tfPlanDigest ghQuorumVerifier infraApplyWf`}
