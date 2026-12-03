@@ -72,7 +72,7 @@ export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
   tf_loader_sound["Complétude terraform show -json (tfAndLoaderSound)\\nterraform show -json + TfLoader contiennent tous les rôles IAM et accès EKS de prod"]`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = '2b498ad'
+export const COMMIT = 'b6b081e'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 
@@ -88,7 +88,7 @@ Cette preuve porte sur le **déploiement Terraform**. La vérification des signa
 
 ## 1. Modèle et import Terraform
 
-- **Import automatique** : [TfLoader.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean) lit \`terraform show -json\`, bloque sur tout champ IAM non géré (\`NotResource\`, \`NotPrincipal\`, condition inconnue) et filtre chaque règle IAM par son \`Principal\` exact.
+- **Import automatique** : [TfLoader.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean) lit \`terraform show -json\`, bloque sur \`NotResource\`, \`NotPrincipal\`, toute condition IAM inconnue ou JSON invalide, et filtre les règles \`AWS\` / \`Federated\` par principal exact.
 - **Partie écrite à la main** : [LattiqaInfra.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean) définit les 3 opérateurs (\`alice\`, \`bob\`, \`carol\`) et le patch \`applyDeployQuorumPatch\` qui remplace l'accès 1/1 \`b0l0k\` par \`gh-tfplan-quorum-verifier\` (2/3 signatures dans \`infra-apply-run.yml\`).
 - **Snapshot** : \`lake exe lattiqa-verify --emit-snapshot\` génère [LoadedSnapshot.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LoadedSnapshot.lean) et [LOADED_MODEL_REVIEW.md](${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md). \`--check-snapshot\` vérifie l'identité bit à bit avec les JSON.
 

@@ -71,10 +71,11 @@ export default function LattiqaInfraFormalPage() {
       <p>
         <strong>Import automatique :</strong>{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean`}>TfLoader.lean</a> lit la
-        sortie JSON de <code>terraform show -json</code>. Si une policy IAM contient un champ non
-        géré (<code>NotResource</code>, <code>NotPrincipal</code>, condition inconnue ou JSON
-        invalide), le loader bloque au lieu d&apos;ignorer. Chaque règle IAM est filtrée sur son{' '}
-        <code>Principal</code> exact. Les gates GitHub sont lus par{' '}
+        sortie JSON de <code>terraform show -json</code>. Il bloque sur <code>NotResource</code>,{' '}
+        <code>NotPrincipal</code>, toute condition IAM inconnue ou JSON invalide, et filtre les
+        règles <code>AWS</code> / <code>Federated</code> par principal exact (sans interpréter les
+        principaux <code>Service</code> ni les policies managées AWS inconnues). Les gates GitHub
+        sont lus par{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/GhLoader.lean`}>GhLoader.lean</a> et
         rafraîchis via{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/scripts/pull-sources.sh`}>scripts/pull-sources.sh</a>.
