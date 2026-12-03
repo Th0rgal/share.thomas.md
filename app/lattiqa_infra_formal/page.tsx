@@ -25,7 +25,7 @@ export default function LattiqaInfraFormalPage() {
       <h1 className="title-display">{TITLE}</h1>
       <div className="report-subtitle">
         <a href={`${REPO_URL}/tree/${COMMIT}`}>Th0rgal/lattiqa-infra-formal@{COMMIT}</a>
-        {' · '}43 preuves vérifiées (turbo-lean) · 0 sorry ·{' '}
+        {' · '}41 preuves vérifiées (turbo-lean) · 0 sorry ·{' '}
         <a href="/lattiqa_infra_formal.md">.md</a>
       </div>
 
@@ -57,8 +57,8 @@ export default function LattiqaInfraFormalPage() {
         opérateur passe <code>sig_1</code> et <code>sig_2</code> en{' '}
         <strong>inputs <code>workflow_dispatch</code></strong> de <code>infra-apply.yml</code>, qui
         exécute le binaire compilé{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/QuorumVerifier/SignatureQuorum.lean`}>
-          SignatureQuorum.lean
+        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/QuorumVerifier.lean`}>
+          InfraSpec/QuorumVerifier.lean
         </a>{' '}
         (clés publiques stockées dans <code>config/quorum-pubkeys.json</code> sur <code>main</code>)
         avant d&apos;assumer le rôle AWS OIDC.
@@ -68,34 +68,42 @@ export default function LattiqaInfraFormalPage() {
 
       <h2 className="section-heading">1. Construction du modèle</h2>
       <p>
-        Le modèle (
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Model.lean`}>Model.lean</a>, 129 lignes)
-        est un graphe de permissions assemblé à partir de 3 sources :
+        Le dépôt sépare la librairie réutilisable{' '}
+        <a href={`${REPO_URL}/tree/${COMMIT}/InfraSpec`}>
+          <code>InfraSpec/</code>
+        </a>{' '}
+        (moteur générique{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Model.lean`}>Model.lean</a>, 129 lignes,
+        loaders et preuves de coupe) du threat model propre à Lattiqa{' '}
+        <a href={`${REPO_URL}/tree/${COMMIT}/Lattiqa`}>
+          <code>Lattiqa/</code>
+        </a>
+        . Le graphe est assemblé depuis 3 sources :
       </p>
       <ol>
         <li>
           <strong>Terraform</strong> (<code>terraform show -json</code>) :{' '}
-          <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean`}>TfLoader.lean</a>{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Loaders/TfLoader.lean`}>TfLoader.lean</a>{' '}
           importe les rôles IAM, trusts OIDC, accès EKS et RoleBindings Kubernetes (bloque sur
           tout champ IAM non géré comme <code>NotResource</code> ou condition inconnue).
         </li>
         <li>
           <strong>GitHub</strong> (<code>gh-gates-current.json</code>) :{' '}
-          <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/GhLoader.lean`}>GhLoader.lean</a>{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Loaders/GhLoader.lean`}>GhLoader.lean</a>{' '}
           importe qui peut lancer <code>infra-apply-run.yml</code> (rafraîchi via{' '}
           <a href={`${REPO_URL}/blob/${COMMIT}/scripts/pull-sources.sh`}>pull-sources.sh</a>).
         </li>
         <li>
           <strong>Patch cible 2/3</strong> (
-          <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean`}>LattiqaInfra.lean</a>
+          <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Config.lean`}>Lattiqa/Config.lean</a>
           ) : <code>applyDeployQuorumPatch</code> retire l&apos;accès 1/1 de <code>b0l0k</code> et
           insère la vérification des 2/3 signatures avant <code>infra-apply-run.yml</code>.
         </li>
       </ol>
 
       <LeanCodeBlock
-        title="LattiqaFormal/LattiqaInfra.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean#L68-L72`}
+        title="Lattiqa/Config.lean"
+        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Config.lean#L59-L63`}
         code={`def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraSystem :=
   base
     |>.removeEdge (.ghUser "b0l0k") infraApplyWf
@@ -106,8 +114,8 @@ export default function LattiqaInfraFormalPage() {
         <code>turbo-lean build</code> puis <code>.lake/build/bin/lattiqa-verify --emit-snapshot</code>{' '}
         compilent ces sources dans un unique snapshot vérifié en CI par{' '}
         <code>--check-snapshot</code> :{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LoadedSnapshot.lean`}>
-          LoadedSnapshot.lean
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/LoadedSnapshot.lean`}>
+          Lattiqa/LoadedSnapshot.lean
         </a>{' '}
         (vue tableau :{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md`}>LOADED_MODEL_REVIEW.md</a>).
@@ -126,13 +134,13 @@ export default function LattiqaInfraFormalPage() {
       <h2 className="section-heading">2. Spécification cible</h2>
       <p>
         Les deux règles dans{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Invariants.lean`}>Invariants.lean</a>{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Invariants.lean`}>InfraSpec/Invariants.lean</a>{' '}
         (21 lignes) :
       </p>
 
       <LeanCodeBlock
-        title="LattiqaFormal/Invariants.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Invariants.lean`}
+        title="InfraSpec/Invariants.lean"
+        href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Invariants.lean`}
         code={`def ReachesProdDeploy (sys : InfraSystem) (actors : List String) : Prop :=
   ∃ c ∈ sys.prodClusters, Reachable sys actors (.prodCluster c)
 
@@ -154,8 +162,14 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
       <p>
         Toutes les hypothèses (6 feuilles, dont <code>pubKeysAuthentic</code> sur le registre{' '}
         <code>quorum-pubkeys.json</code>) sont déclarées dans{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Assumptions.lean`}>Assumptions.lean</a>{' '}
-        et utilisées par le théorème final <code>loaded_deployFlow_target_realWorld_safe</code>.{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean`}>
+          InfraSpec/Assumptions.lean
+        </a>{' '}
+        (arbre instancié dans{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/AssumptionsTree.lean`}>
+          Lattiqa/AssumptionsTree.lean
+        </a>
+        ) et utilisées par le théorème final <code>loaded_deployFlow_target_realWorld_safe</code>.{' '}
         <code>noAwsOutOfBandBypass</code> est temporaire en attendant l&apos;import des policies
         Cedar depuis Terraform.
       </p>
@@ -169,7 +183,7 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <h2 className="section-heading">4. La preuve en Lean 4</h2>
       <p>
-        Dans <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Proofs.lean`}>Proofs.lean</a> :
+        Dans <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean`}>Lattiqa/Proofs.lean</a> :
       </p>
       <ul>
         <li>
@@ -187,8 +201,8 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
       </ul>
 
       <LeanCodeBlock
-        title="LattiqaFormal/Proofs.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Proofs.lean#L188-L250`}
+        title="Lattiqa/Proofs.lean"
+        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean`}
         code={`-- 1. Infra actuelle : b0l0k seul atteint lattiqa-prod-eu (1A cassée)
 theorem loaded_deployFlow_current_violates_1A :
     ¬ Inv1A_NoSingleUserProdDeploy loadedDeployFlowCurrent := by

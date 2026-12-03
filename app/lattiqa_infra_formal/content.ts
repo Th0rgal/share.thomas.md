@@ -69,11 +69,16 @@ export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
   tf_loader_sound["tfAndLoaderSound<br/>terraform show -json + TfLoader<br/>couvrent tous les accès prod"]`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = '5ba4f5f'
+export const COMMIT = 'c0aa13d'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 
-Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (43 preuves vérifiées via \`turbo-lean\`, 0 sorry, \`--check-snapshot\` OK).
+Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (41 preuves vérifiées via \`turbo-lean\`, 0 sorry, \`--check-snapshot\` OK).
+
+## Architecture en deux bibliothèques
+
+- **\`InfraSpec/\`** : librairie générique réutilisable (\`Model\`, \`Invariants\`, \`QuorumVerifier\`, \`Dsl\`, \`Reachability\`, \`Assumptions\`, \`Loaders/*\`).
+- **\`Lattiqa/\`** : threat model spécifique à Lattiqa (\`Config\`, \`LoadedSnapshot\`, \`AssumptionsTree\`, \`Proofs\`, \`Mutants\`).
 
 ## Périmètre et flow de signature (A, B, C)
 
@@ -84,8 +89,8 @@ Cette preuve porte sur le **déploiement Terraform** (\`lattiqa-infra\`, sans Ar
 
 ## 1. Construction du modèle
 
-- **Sources** : \`terraform show -json\` ([TfLoader.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/TfLoader.lean)), \`gh-gates-current.json\` ([GhLoader.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/GhLoader.lean)), et patch 2/3 ([LattiqaInfra.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean)).
-- **Snapshot** : \`turbo-lean build && .lake/build/bin/lattiqa-verify --emit-snapshot\` génère [LoadedSnapshot.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LoadedSnapshot.lean) et [LOADED_MODEL_REVIEW.md](${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md).
+- **Sources** : \`terraform show -json\` ([TfLoader.lean](${REPO_URL}/blob/${COMMIT}/InfraSpec/Loaders/TfLoader.lean)), \`gh-gates-current.json\` ([GhLoader.lean](${REPO_URL}/blob/${COMMIT}/InfraSpec/Loaders/GhLoader.lean)), et patch 2/3 ([Lattiqa/Config.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Config.lean)).
+- **Snapshot** : \`turbo-lean build && .lake/build/bin/lattiqa-verify --emit-snapshot\` génère [Lattiqa/LoadedSnapshot.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/LoadedSnapshot.lean) et [LOADED_MODEL_REVIEW.md](${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md).
 
 \`\`\`mermaid
 ${DEPLOY_FLOW_MERMAID}
@@ -106,5 +111,5 @@ ${ASSUMPTIONS_TREE_MERMAID}
 
 ## 4. La preuve en Lean 4
 
-Voir [Proofs.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Proofs.lean) et [Assumptions.lean](${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Assumptions.lean).
+Voir [Lattiqa/Proofs.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean) et [InfraSpec/Assumptions.lean](${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean).
 `
