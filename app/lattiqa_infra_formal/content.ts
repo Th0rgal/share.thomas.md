@@ -42,29 +42,29 @@ export const DEPLOY_FLOW_MERMAID = `flowchart LR
   class aws_role_eu_acct_lattiqa_infra_eu_apply,gh_user_alice,gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main,k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply,prod_lattiqa_prod_eu,verifier_github_actions_gh_tfplan_quorum_verifier quorum`
 
 export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
-  root_tcb["DeploymentFlowTrust [Global]\\nHypothèses — Déploiement Terraform\\nChaque feuille est utilisée par la preuve Lean 4"]
+  root_tcb["DeploymentFlowTrust<br/>5 hypothèses utilisées par la preuve Lean 4"]
   root_tcb --> crypto_trust
   root_tcb --> gh_actions_trust
   root_tcb --> aws_trust
   root_tcb --> app_isolation
   root_tcb --> extractor_trust
-  crypto_trust["1. Cryptographie (CryptoTrust)\\nClés privées isolées entre opérateurs"]
+  crypto_trust["1. CryptoTrust<br/>Clés privées isolées"]
   crypto_trust --> sig_unforgeable
-  sig_unforgeable["sigUnforgeable [Crypto]\\nUn opérateur seul ne peut pas\\nforger la signature d'un autre"]
-  gh_actions_trust["2. GitHub Actions (GithubActionsTrust)\\nExécution honnête de infra-apply-run.yml"]
+  sig_unforgeable["sigUnforgeable<br/>Impossible de forger<br/>la signature d'un autre"]
+  gh_actions_trust["2. GithubActionsTrust<br/>Workflow infra-apply-run.yml"]
   gh_actions_trust --> gh_runs_verifier
-  gh_runs_verifier["ghActionsRunsSigVerifier [GitHub Actions]\\ninfra-apply-run.yml exécute verifySignatureQuorum\\n(Lean 4) sur le tfplan avant apply + OIDC intègre"]
-  aws_trust["3. AWS & EKS (AwsControlPlaneTrust)\\nCe qu'AWS et Kubernetes appliquent"]
+  gh_runs_verifier["ghActionsRunsSigVerifier<br/>Exécute SignatureQuorum (Lean 4)<br/>avant apply + OIDC intègre"]
+  aws_trust["3. AwsControlPlaneTrust<br/>Exécution AWS & EKS"]
   aws_trust --> aws_iam_rbac
   aws_trust --> cedar_gap
-  aws_iam_rbac["awsEnforcesIamAndRbac [AWS / EKS]\\nAWS STS valide OIDC, IAM applique les policies\\net EKS applique les droits RBAC"]
-  cedar_gap["noAwsOutOfBandBypass [À prouver : Cedar]\\nTEMPORAIRE (en attente des policies Cedar) :\\naucun accès direct hors pipeline Terraform"]
-  app_isolation["4. Isolation clients (AppIsolationTrust)\\nSépare Terraform de lattiqa-delivery / ArgoCD"]
+  aws_iam_rbac["awsEnforcesIamAndRbac<br/>STS valide OIDC, IAM les<br/>policies et EKS le RBAC"]
+  cedar_gap["noAwsOutOfBandBypass<br/>TEMPORAIRE (avant Cedar) :<br/>pas d'accès Console/API direct"]
+  app_isolation["4. AppIsolationTrust<br/>Isolation lattiqa-delivery"]
   app_isolation --> app_no_sub
-  app_no_sub["appCannotSubstituteInfra [Isolation Client]\\nLes déploiements lattiqa-delivery / ArgoCD\\nrestent confinés à leurs namespaces"]
-  extractor_trust["5. Import Terraform (ExtractorTrust)\\nFidélité de l'import vers Lean 4"]
+  app_no_sub["appCannotSubstituteInfra<br/>Les déploiements clients ArgoCD<br/>ne touchent pas l'infra AWS/EKS"]
+  extractor_trust["5. ExtractorTrust<br/>Import Terraform -> Lean 4"]
   extractor_trust --> tf_loader_sound
-  tf_loader_sound["tfAndLoaderSound [Import TF]\\nterraform show -json + TfLoader contiennent\\ntous les rôles IAM et accès EKS de prod"]`
+  tf_loader_sound["tfAndLoaderSound<br/>terraform show -json + TfLoader<br/>couvrent tous les accès prod"]`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
 export const COMMIT = 'f696774'
@@ -79,7 +79,7 @@ Dans \`Lattiqa/lattiqa-infra\`, il y a deux flows distincts :
 1. **Déploiement Terraform (\`lattiqa-infra\`)** : \`infra-plan.yml\` produit un plan sauvegardé (run ID + SHA-256), puis \`infra-apply-run.yml\` (GitHub Actions) assume un rôle AWS OIDC et applique Terraform sur \`lattiqa-tools\`, \`lattiqa-prod-eu\`, \`lattiqa-prod-us\`. Il n'y a pas d'ArgoCD dans ce flow.
 2. **Déploiement client / applicatif (\`lattiqa-delivery\`)** : flow séparé (Helm + Kargo + ArgoCD) pour les namespaces clients.
 
-Cette preuve porte sur le **déploiement Terraform**. La vérification des signatures 2/3 sur le SHA-256 du \`tfplan\` s'exécute directement dans la GitHub Action \`infra-apply-run.yml\` (potentiellement avec le binaire Lean 4 \`QuorumVerifier\`).
+Cette preuve porte sur le **déploiement Terraform**. La GitHub Action \`infra-apply-run.yml\` exécute le binaire compilé de \`SignatureQuorum.lean\` pour vérifier les 2/3 signatures sur le SHA-256 du \`tfplan\` avant \`terraform apply\`.
 
 ## 1. Modèle et import Terraform
 

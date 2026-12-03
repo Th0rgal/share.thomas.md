@@ -876,3 +876,13 @@ pre code {
   width: min(92vw, 1300px);
   height: auto;
 }
+
+.mermaid-diagram foreignObject,
+.mermaid-modal-inner foreignObject {
+  overflow: visible;
+}
+
+.mermaid-diagram .nodeLabel,
+.mermaid-modal-inner .nodeLabel {
+  line-height: 1.35;
+}

@@ -25,6 +25,9 @@ export default function ZoomableMermaid({
   useEffect(() => {
     let cancelled = false
     async function render() {
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready
+      }
       const mermaid = (await import('mermaid')).default
       const dark = document.documentElement.classList.contains('dark')
       mermaid.initialize({
@@ -33,14 +36,15 @@ export default function ZoomableMermaid({
         securityLevel: 'strict',
         themeVariables: {
           fontSize: '14px',
-          fontFamily: 'Inter var, system-ui, -apple-system, sans-serif',
+          fontFamily: 'system-ui, -apple-system, sans-serif',
         },
         flowchart: {
-          htmlLabels: false,
+          htmlLabels: true,
+          useMaxWidth: true,
           nodeSpacing: 36,
-          rankSpacing: 52,
-          padding: 18,
-          wrappingWidth: 340,
+          rankSpacing: 56,
+          padding: 20,
+          wrappingWidth: 420,
         },
       })
       const { svg } = await mermaid.render(`zm-${id}-${dark ? 'd' : 'l'}`, chart)

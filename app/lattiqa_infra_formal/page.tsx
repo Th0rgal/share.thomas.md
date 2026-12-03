@@ -51,13 +51,12 @@ export default function LattiqaInfraFormalPage() {
         </li>
       </ul>
       <p>
-        Comme il n&apos;y a pas d&apos;ArgoCD dans ce flow, la vérification des 2/3 signatures sur
-        le SHA-256 du <code>tfplan</code> se fait dans la GitHub Action{' '}
-        <code>infra-apply-run.yml</code> (potentiellement avec le même script Lean 4{' '}
+        La GitHub Action <code>infra-apply-run.yml</code> exécute le binaire compilé de{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/QuorumVerifier/SignatureQuorum.lean`}>
           SignatureQuorum.lean
-        </a>
-        ). Le modèle (
+        </a>{' '}
+        pour vérifier les 2/3 signatures sur le SHA-256 du <code>tfplan</code> avant{' '}
+        <code>terraform apply</code>. Le modèle (
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Model.lean`}>Model.lean</a> +{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Invariants.lean`}>Invariants.lean</a>,
         150 lignes) est un graphe de nœuds (utilisateurs, workflows, rôles IAM, groupes K8s,
@@ -186,9 +185,9 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
         </li>
         <li>
           <strong>GitHub Actions</strong> (<code>ghActionsRunsSigVerifier</code>) : le workflow{' '}
-          <code>infra-apply-run.yml</code> exécute bien la vérification des 2/3 signatures (script
-          Lean 4) sur le <code>tfplan</code> avant <code>terraform apply</code>, et les jetons OIDC
-          GitHub sont intègres.
+          <code>infra-apply-run.yml</code> exécute le binaire compilé{' '}
+          <code>SignatureQuorum.lean</code> sans altération sur le <code>tfplan</code> avant{' '}
+          <code>terraform apply</code>, et les jetons OIDC GitHub sont intègres.
         </li>
         <li>
           <strong>AWS &amp; EKS</strong> : AWS applique bien les policies IAM/OIDC et EKS les
