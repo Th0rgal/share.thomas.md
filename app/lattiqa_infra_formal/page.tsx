@@ -5,6 +5,8 @@ import {
   ASSUMPTIONS_TREE_MERMAID,
   COMMIT,
   DEPLOY_FLOW_MERMAID,
+  GOVERNANCE_BYPASS_MERMAID,
+  GOVERNANCE_TARGET_MERMAID,
   REPO_URL,
   TITLE,
 } from './content'
@@ -25,7 +27,7 @@ export default function LattiqaInfraFormalPage() {
       <h1 className="title-display">{TITLE}</h1>
       <div className="report-subtitle">
         <a href={`${REPO_URL}/tree/${COMMIT}`}>Th0rgal/lattiqa-infra-formal@{COMMIT}</a>
-        {' · '}41 preuves vérifiées (turbo-lean) · 0 sorry ·{' '}
+        {' · '}71 théorèmes vérifiés (turbo-lean) · 0 sorry ·{' '}
         <a href="/lattiqa_infra_formal.md">.md</a>
       </div>
 
@@ -190,7 +192,7 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <h2 className="section-heading">3. Hypothèses</h2>
       <p>
-        Toutes les hypothèses (6 feuilles, dont <code>pubKeysAuthentic</code> sur le registre{' '}
+        Toutes les hypothèses (7 feuilles, dont <code>pubKeysAuthentic</code> sur le registre{' '}
         <code>quorum-pubkeys.json</code>) sont déclarées dans{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean`}>
           InfraSpec/Assumptions.lean
@@ -211,7 +213,86 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">4. La preuve en Lean 4 (justification de l&apos;agent)</h2>
+      <h2 className="section-heading">4. Méta-gouvernance : protéger les hypothèses (Inv2)</h2>
+      <p>
+        Une preuve statique suppose les hypothèses figées. Si un utilisateur seul (ex. admin repo
+        GitHub) peut modifier <code>config/quorum-pubkeys.json</code>,{' '}
+        <code>infra-apply-run.yml</code> ou le ruleset de <code>main</code>, la barrière 2/3 est
+        contournée.{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean`}>
+          InfraSpec/Governance.lean
+        </a>{' '}
+        formalise ce niveau de gouvernance en Lean 4 (modèle de conception déclaratif dans{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Governance.lean`}>Lattiqa/Governance.lean</a>{' '}
+        en attendant l&apos;export live des rulesets et admins GitHub dans{' '}
+        <code>fixtures/gh-gates-current.json</code>) :
+      </p>
+      <ul>
+        <li>
+          <strong>Partition explicite (sans régression infinie) :</strong> chaque feuille est
+          rattachée à des <strong>artefacts mutables</strong> (Git/API) et/ou des{' '}
+          <strong>racines irréductibles</strong> (crypto Ed25519, garde physique des clés, noyaux
+          GitHub/AWS — vérifiés sans arête entrante par <code>rootsIrreducible</code>).
+        </li>
+        <li>
+          <strong>Invariant <code>Inv2</code> et robustesse (<code>inv1A_robust</code>) :</strong>{' '}
+          aucun acteur seul ne peut modifier un artefact TCB, donc ne peut pas contourner{' '}
+          <code>Inv1A</code> par ce biais selon <code>Evolves</code> (les mutations approuvées à
+          2/3 sont hors périmètre de cette preuve). Des <strong>contrôles structurels</strong> (
+          <code>ungoverned = []</code>, <code>unanchored = []</code>,{' '}
+          <code>rootsIrreducible = true</code>) vérifient que chaque artefact mutable a une règle
+          entrante et un impact déclaré, et que les 7 feuilles sont référencées ;{' '}
+          <code>govTarget_quorum_can_rotate_keys</code> fournit un témoin d&apos;autorisation 2/3
+          pour modifier l&apos;artefact de clés.
+        </li>
+        <li>
+          <strong>Code couleur calculé par Lean :</strong>{' '}
+          <strong style={{ color: '#dc2626' }}>Rouge</strong> = maillon faible direct (à corriger
+          ici) · <strong style={{ color: '#d97706' }}>Ambre pointillé</strong> = compromis par effet
+          domino (ou non certifié) · <strong style={{ color: '#16a34a' }}>Vert</strong> = certifié
+          protégé par coupe 2/3 (<code>govTarget_all_mutable_protected</code>) ·{' '}
+          <strong style={{ color: '#4338ca' }}>Indigo pointillé</strong> = racine irréductible
+          (revue humaine).
+        </li>
+      </ul>
+
+      <LeanCodeBlock
+        title="InfraSpec/Governance.lean & Lattiqa/Governance.lean (méta-spec et détection)"
+        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Governance.lean`}
+        code={`-- Aucun utilisateur seul ne peut modifier un artefact TCB mutable
+def Inv2_NoSingleUserTcbMutation (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
+  ∀ a ∈ reg, ∀ u : String, ¬ Reachable sys [u] (.tcb a.id)
+
+-- Si Inv1A et Inv2 tiennent, AUCUNE séquence de mutations par [u] n'atteint la prod
+theorem inv1A_robust (sys : InfraSystem) (reg : TcbRegistry)
+    (h1A : Inv1A_NoSingleUserProdDeploy sys) (h2 : Inv2_NoSingleUserTcbMutation sys reg) :
+    ∀ u s, Evolves reg [u] sys s → ¬ ReachesProdDeploy s [u]
+
+-- Exemple illustratif : un bypass admin 1/1 sur main-ruleset passe Inv1A mais échoue Inv2
+theorem govBypass_base_satisfies_1A : Inv1A_NoSingleUserProdDeploy lattiqaGovWithAdminBypass
+theorem govBypass_violates_inv2     : ¬ Inv2_NoSingleUserTcbMutation lattiqaGovWithAdminBypass lattiqaTcbRegistry
+
+-- Cible durcie (main-ruleset sous Terraform 2/3) : robuste + rotation légitime 2/3 possible
+theorem govTarget_robust :
+    ∀ u s, Evolves lattiqaTcbRegistry [u] lattiqaGovTarget s → ¬ ReachesProdDeploy s [u]
+theorem govTarget_quorum_can_rotate_keys :
+    Reachable lattiqaGovTarget ["alice", "bob"] (.tcb "quorum-pubkeys.json")`}
+      />
+
+      <ZoomableMermaid
+        caption="Modèle déclaratif — détection d'un bypass admin 1/1 (rouge = cause racine, ambre = cascade)"
+        chart={GOVERNANCE_BYPASS_MERMAID}
+      />
+
+      <ZoomableMermaid
+        caption="Modèle déclaratif — cible durcie : ruleset main sous Terraform 2/3 (vert = certifié protégé, indigo = axiomes)"
+        legend="tous les artefacts TCB certifiés"
+        chart={GOVERNANCE_TARGET_MERMAID}
+      />
+
+      <hr className="qr-divider" />
+
+      <h2 className="section-heading">5. La preuve en Lean 4 (justification de l&apos;agent)</h2>
       <p>
         La règle 1A porte sur tout utilisateur (<code>∀ u : String</code>), tout chemin de longueur
         arbitraire dans le graphe et toute tentative de rejouer sa propre signature (
@@ -285,7 +366,7 @@ theorem verifySignatureQuorum_no_single_signer
   have hLe := eraseDups_length_le_one_of_all_eq _ k0 hall
   omega
 
--- Application directe au snapshot Lattiqa + lien aux 6 hypothèses de DeploymentFlowTrust
+-- Application directe au snapshot Lattiqa + lien aux 7 hypothèses de DeploymentFlowTrust
 theorem loaded_deployFlow_target_satisfies_1A :
     Inv1A_NoSingleUserProdDeploy loadedDeployFlowTarget :=
   inv1A_of_cutSet preQuorumZone loadedDeployFlowTarget
