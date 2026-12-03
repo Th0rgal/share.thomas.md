@@ -9,6 +9,7 @@ export type LoopPoseFrame = {
   absTime: number
   phase: LoopPhase
   cx: number
+  cy?: number
   conf?: number
   pW?: number
   torques?: number[]
@@ -18,11 +19,30 @@ export type LoopPoseFrame = {
   musclesLR?: number[]
 }
 
+export type PoolCamProj = {
+  yaw_deg: number
+  pitch_deg: number
+  roll_deg: number
+  s0: number
+  s1: number
+  aspect: number
+}
+
+export const POOL_CAM_PROJ: PoolCamProj = {
+  yaw_deg: -4.59,
+  pitch_deg: -19.45,
+  roll_deg: 23.81,
+  s0: 0.0701,
+  s1: 0.2846,
+  aspect: 960 / 682,
+}
+
 export type LoopPoseFile = {
   loop: number
   fps: number
   muscleOrder: string[]
   muscleOrderLR?: string[]
+  camProj?: PoolCamProj
   frames: LoopPoseFrame[]
 }
 
@@ -62,6 +82,10 @@ export type LoopSummary = {
   medianElbowDeg: number | null
   medianBodyPitchDeg: number | null
   meanPowerW?: number | null
+  fitScorePct?: number | null
+  armPhaseCorr?: number | null
+  kickLabel?: string | null
+  reprojPx?: number | null
   peakMuscles?: Record<string, number>
   hrEhrMean: number | null
   acmMean: number | null
@@ -323,6 +347,7 @@ export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPo
     absTime: a.absTime + (b.absTime - a.absTime) * u,
     phase: u < 0.5 ? a.phase : b.phase,
     cx: a.cx + (b.cx - a.cx) * u,
+    cy: a.cy !== undefined && b.cy !== undefined ? a.cy + (b.cy - a.cy) * u : (a.cy ?? b.cy),
     conf: a.conf !== undefined && b.conf !== undefined ? a.conf + (b.conf - a.conf) * u : (a.conf ?? b.conf),
     pW: a.pW !== undefined && b.pW !== undefined ? a.pW + (b.pW - a.pW) * u : (a.pW ?? b.pW),
     torques,
@@ -331,6 +356,39 @@ export function interpolatePoseFrame(frames: LoopPoseFrame[], t: number): LoopPo
     muscles,
     musclesLR,
   }
+}
+
+/** Project 3D fitted swimmer joints into normalized [0..1]x[0..1] crop-video coordinates using calibrated Pi(P). */
+export function project3DToVideo(
+  pts3d: Joint3D[],
+  cx: number,
+  cy: number,
+  cam: PoolCamProj = POOL_CAM_PROJ,
+): Joint2D[] {
+  if (pts3d.length < 17) return []
+  const mid3: Joint3D = [
+    0.25 * (pts3d[5][0] + pts3d[6][0] + pts3d[11][0] + pts3d[12][0]),
+    0.25 * (pts3d[5][1] + pts3d[6][1] + pts3d[11][1] + pts3d[12][1]),
+    0.25 * (pts3d[5][2] + pts3d[6][2] + pts3d[11][2] + pts3d[12][2]),
+  ]
+  const yaw = (cam.yaw_deg * Math.PI) / 180
+  const pitch = (cam.pitch_deg * Math.PI) / 180
+  const roll = (cam.roll_deg * Math.PI) / 180
+  const cY = Math.cos(yaw), sY = Math.sin(yaw)
+  const cP = Math.cos(pitch), sP = Math.sin(pitch)
+  const cR = Math.cos(roll), sR = Math.sin(roll)
+  const sc = cam.s0 + cam.s1 * cx
+  return pts3d.map(pt => {
+    const dx = pt[0] - mid3[0]
+    const dy = pt[1] - mid3[1]
+    const dz = pt[2] - mid3[2]
+    const x1 = dx * cY + dz * sY
+    const z1 = -dx * sY + dz * cY
+    const y2 = dy * cP - z1 * sP
+    const u = x1 * cR - y2 * sR
+    const v = x1 * sR + y2 * cR
+    return [cx + (u * sc) / cam.aspect, cy + v * sc]
+  })
 }
 
 /** Map a cropped-frame normalized point [x, y] to full 1080x1920 video normalized coordinates if needed. */

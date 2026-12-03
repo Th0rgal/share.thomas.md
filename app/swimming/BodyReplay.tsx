@@ -11,6 +11,7 @@ import {
   interpolatePoseFrame,
   mapPointToVideo,
   nearestByT,
+  project3DToVideo,
   type Joint3D,
   type LoopPoseFrame,
   type LoopSummary,
@@ -326,12 +327,14 @@ export default function BodyReplay({
   const [camPreset, setCamPreset] = useState<CamPreset>('iso')
   const [highlightedMuscle, setHighlightedMuscle] = useState<string | null>(null)
   const [isDragging3D, setIsDragging3D] = useState(false)
+  const [show3DOnVideo, setShow3DOnVideo] = useState(true)
 
   // Imperative refs for zero-React-cascade 60 fps rendering
   const framesRef = useRef<LoopPoseFrame[]>(frames)
   const playingRef = useRef(playing)
   const speedRef = useRef(speed)
   const viewModeRef = useRef(viewMode)
+  const show3DOnVideoRef = useRef(show3DOnVideo)
   const orbitRef = useRef<{ yaw: number; pitch: number }>({
     yaw: CAM_PRESETS.iso.yaw,
     pitch: CAM_PRESETS.iso.pitch,
@@ -347,6 +350,7 @@ export default function BodyReplay({
   playingRef.current = playing
   speedRef.current = speed
   viewModeRef.current = viewMode
+  show3DOnVideoRef.current = show3DOnVideo
   highlightedRef.current = highlightedMuscle
   videoDimsRef.current = videoDims
   onTimeSyncRef.current = onTimeSync
@@ -456,7 +460,7 @@ export default function BodyReplay({
         }
       }
 
-      if (!frame || (frame.conf !== undefined && frame.conf < 0.34)) return
+      if (!frame) return
       const vw = videoDimsRef.current.w || 960
       const vh = videoDimsRef.current.h || 682
       const mapPt = (pt: [number, number] | null): [number, number] | null => {
@@ -464,9 +468,44 @@ export default function BodyReplay({
         const [mx, my] = !isStandalone && isFullVideo ? mapPointToVideo(pt, vw, vh, poolCrop) : pt
         return [mx * W, my * H]
       }
+
+      // 1. Optional calibrated 3D->2D reprojected fitted swimmer overlay (emerald/gold verification layer!)
+      if (show3DOnVideoRef.current && frame.points3d && frame.points3d.length >= 17) {
+        const cyAnchor = frame.cy ?? (0.09 + 0.43 * frame.cx)
+        const proj = project3DToVideo(frame.points3d, frame.cx, cyAnchor).map(mapPt)
+        ctx.save()
+        ctx.lineCap = 'round'
+        ctx.globalAlpha = 0.86
+        const bones3d: [number, number][] = [
+          ...COCO_BONES,
+          [9, 17], [10, 18], [15, 19], [16, 20],
+        ]
+        for (const [a, b] of bones3d) {
+          const pa = proj[a]
+          const pb = proj[b]
+          if (!pa || !pb) continue
+          ctx.strokeStyle = '#34d399'
+          ctx.lineWidth = isStandalone ? 2.8 : 2.4
+          ctx.beginPath()
+          ctx.moveTo(pa[0], pa[1])
+          ctx.lineTo(pb[0], pb[1])
+          ctx.stroke()
+        }
+        if (proj[0]) {
+          ctx.beginPath()
+          ctx.arc(proj[0][0], proj[0][1], 4.5, 0, Math.PI * 2)
+          ctx.strokeStyle = '#34d399'
+          ctx.lineWidth = 1.6
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
+
+      // 2. Observed 2D SwimXYZ keypoints (cyan = left, orange = right)
+      if (frame.conf !== undefined && frame.conf < 0.34) return
       const mapped = frame.points.map(mapPt)
       const alpha = frame.conf !== undefined ? Math.max(0.45, Math.min(1, frame.conf * 1.35)) : 0.92
-      ctx.globalAlpha = alpha
+      ctx.globalAlpha = show3DOnVideoRef.current ? alpha * 0.65 : alpha
 
       ctx.lineCap = 'round'
       for (const [a, b] of COCO_BONES) {
@@ -478,7 +517,7 @@ export default function BodyReplay({
           : RIGHT_JOINTS.has(a) && RIGHT_JOINTS.has(b)
             ? '#fb923c'
             : '#f8fafc'
-        ctx.lineWidth = isStandalone ? 3.2 : 2.6
+        ctx.lineWidth = isStandalone ? 2.6 : 2.1
         ctx.beginPath()
         ctx.moveTo(pa[0], pa[1])
         ctx.lineTo(pb[0], pb[1])
@@ -489,7 +528,7 @@ export default function BodyReplay({
         if (!pt) continue
         ctx.fillStyle = LEFT_JOINTS.has(i) ? '#38bdf8' : RIGHT_JOINTS.has(i) ? '#fb923c' : '#fde047'
         ctx.beginPath()
-        ctx.arc(pt[0], pt[1], i === 0 ? 4.2 : 3.2, 0, Math.PI * 2)
+        ctx.arc(pt[0], pt[1], i === 0 ? 3.8 : 2.8, 0, Math.PI * 2)
         ctx.fill()
       }
       ctx.globalAlpha = 1
@@ -1405,6 +1444,14 @@ export default function BodyReplay({
               </button>
             </>
           )}
+          <button
+            type="button"
+            className={show3DOnVideo ? 'is-on' : ''}
+            onClick={() => setShow3DOnVideo(v => !v)}
+            title="Superposer la projection calibrée du modèle 3D (vert) sur la vidéo / le suivi 2D"
+          >
+            Calage 3D
+          </button>
           <div className="swim-cam-pills" aria-label="Angle 3D">
             {(['iso', 'side', 'back', 'top'] as const).map(p => (
               <button
@@ -1514,6 +1561,13 @@ export default function BodyReplay({
         <div>
           <span>Puissance moy.</span>
           <strong>{loop.meanPowerW ? `${Math.round(loop.meanPowerW)} W` : '—'}</strong>
+        </div>
+        <div>
+          <span>Calage 2D/3D</span>
+          <strong>
+            {loop.fitScorePct ? `${loop.fitScorePct} %` : '—'}
+            {loop.kickLabel ? ` · ${loop.kickLabel}` : ''}
+          </strong>
         </div>
         <div>
           <span>Virage au mur</span>
