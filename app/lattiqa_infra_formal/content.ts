@@ -70,101 +70,37 @@ export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
   extractor_trust --> tf_loader_sound
   tf_loader_sound["tfAndLoaderSound<br/>terraform show -json + TfLoader<br/>couvrent tous les accès prod"]`
 
-export const GOVERNANCE_BYPASS_MERMAID = `flowchart LR
-  subgraph gh_users["GitHub Operators"]
-    gh_user_alice["alice"]
-    gh_user_bob["bob"]
-    gh_user_carol["carol"]
-    gh_user_b0l0k["b0l0k (admin bypass illustratif)"]
-  end
-  subgraph gh_infra["Lattiqa/lattiqa-infra · Git & Workflow"]
-    git_main["Git: main (PR 2/3)"]
-    verifier{{"GATE 2/3: SignatureQuorum.lean"}}
-    wf_apply["infra-apply-run.yml @ main"]
-  end
-  subgraph tcb_mutable["Artefacts TCB Mutables (statut calculé par Lean)"]
-    tcb_ruleset{{"WEAK LINK (b0l0k): GitHub Ruleset (main)"}}
-    tcb_pubkeys{{"CASCADED: config/quorum-pubkeys.json"}}
-    tcb_wf{{"CASCADED: infra-apply-run.yml"}}
-    tcb_ci{{"CASCADED: lattiqa-verify CI & Fixtures"}}
-    tcb_iam{{"CASCADED: IAM OIDC Trust Policies"}}
-    tcb_scp{{"CASCADED: AWS Org SCP / Cedar"}}
-    tcb_argo{{"CASCADED: ArgoCD Quorum Hook"}}
-  end
-  subgraph tcb_roots["Racines Irréductibles (Axiomes externes, degré entrant = 0)"]
-    root_crypto(["ROOT AXIOM: Ed25519 + Custody clés A/B/C"])
-    root_gh(["ROOT AXIOM: GitHub SaaS Ruleset & OIDC Kernel"])
-    root_aws(["ROOT AXIOM: AWS STS / IAM / EKS Kernel"])
-  end
-  gh_user_b0l0k -.->|"[Gov] admin bypass (1/1)"| tcb_ruleset
-  gh_user_alice -->|"PR 2/3"| git_main
-  gh_user_bob -->|"PR 2/3"| git_main
-  gh_user_carol -->|"PR 2/3"| git_main
-  tcb_ruleset ==>|"[Breach] contourne PR 2/3"| git_main
-  git_main -.->|"[Gov] commit main"| tcb_pubkeys
-  git_main -.->|"[Gov] commit main"| tcb_wf
-  git_main -.->|"[Gov] commit main"| tcb_ci
-  tcb_pubkeys ==>|"[Breach] remplace clés"| wf_apply
-  tcb_wf ==>|"[Breach] retire vérif"| wf_apply
-  tcb_ci ==>|"[Breach] altère CI"| wf_apply
-  verifier ==>|"2/3 sigs valides"| wf_apply
-  wf_apply -.->|"[Gov] Terraform"| tcb_iam
-  wf_apply -.->|"[Gov] Terraform"| tcb_scp
-  wf_apply -.->|"[Gov] Terraform"| tcb_argo
-  classDef gate fill:#f0fdf4,stroke:#16a34a,stroke-width:3px,color:#14532d
-  classDef tcbWeakPrimary fill:#fef2f2,stroke:#dc2626,stroke-width:4px,color:#7f1d1d
-  classDef tcbWeakCascaded fill:#fffbeb,stroke:#d97706,stroke-width:3px,stroke-dasharray:5 5,color:#78350f
-  classDef tcbRoot fill:#eef2ff,stroke:#4338ca,stroke-width:2px,stroke-dasharray:3 3,color:#1e1b4b
-  class verifier gate
-  class tcb_ruleset tcbWeakPrimary
-  class tcb_pubkeys,tcb_wf,tcb_ci,tcb_iam,tcb_scp,tcb_argo tcbWeakCascaded
-  class root_crypto,root_gh,root_aws tcbRoot`
+export const GOVERNANCE_REPORT_MERMAID = `flowchart LR
+  admin["Admin GitHub seul<br/>(bypass 1/1)"]
 
-export const GOVERNANCE_TARGET_MERMAID = `flowchart LR
-  subgraph gh_users["GitHub Operators"]
-    gh_user_alice["alice"]
-    gh_user_bob["bob"]
-    gh_user_carol["carol"]
+  subgraph meta["Méta-données des hypothèses"]
+    ruleset{{"Ruleset GitHub (main)<br/>PROBLÈME : modifiable seul"}}
+    pubkeys{{"config/quorum-pubkeys.json<br/>compromis par cascade"}}
+    wf{{"infra-apply-run.yml<br/>compromis par cascade"}}
+    aws{{"IAM OIDC & SCP Cedar<br/>compromis par cascade"}}
   end
-  subgraph gh_infra["Lattiqa/lattiqa-infra · Git & Workflow"]
-    git_main["Git: main (PR 2/3)"]
-    verifier{{"GATE 2/3: SignatureQuorum.lean"}}
-    wf_apply["infra-apply-run.yml @ main"]
+
+  prod(["Déploiement PROD<br/>(Inv1A contourné)"])
+
+  subgraph roots["Racines externes (hors périmètre)"]
+    root_crypto(["Ed25519 + clés physiques A/B/C"])
+    root_saas(["Noyaux GitHub & AWS"])
   end
-  subgraph tcb_mutable["Artefacts TCB Mutables (cible durcie — Inv2 prouvé)"]
-    tcb_ruleset{{"PROTECTED: GitHub Ruleset (main)"}}
-    tcb_pubkeys{{"PROTECTED: config/quorum-pubkeys.json"}}
-    tcb_wf{{"PROTECTED: infra-apply-run.yml"}}
-    tcb_ci{{"PROTECTED: lattiqa-verify CI & Fixtures"}}
-    tcb_iam{{"PROTECTED: IAM OIDC Trust Policies"}}
-    tcb_scp{{"PROTECTED: AWS Org SCP / Cedar"}}
-    tcb_argo{{"PROTECTED: ArgoCD Quorum Hook"}}
-  end
-  subgraph tcb_roots["Racines Irréductibles (Axiomes externes, degré entrant = 0)"]
-    root_crypto(["ROOT AXIOM: Ed25519 + Custody clés A/B/C"])
-    root_gh(["ROOT AXIOM: GitHub SaaS Ruleset & OIDC Kernel"])
-    root_aws(["ROOT AXIOM: AWS STS / IAM / EKS Kernel"])
-  end
-  gh_user_alice -->|"PR 2/3"| git_main
-  gh_user_bob -->|"PR 2/3"| git_main
-  gh_user_carol -->|"PR 2/3"| git_main
-  gh_user_alice -->|"sig_1, sig_2"| verifier
-  gh_user_bob -->|"sig_1, sig_2"| verifier
-  gh_user_carol -->|"sig_1, sig_2"| verifier
-  verifier ==>|"2/3 sigs valides"| wf_apply
-  wf_apply -.->|"[Gov] TF auto-gouverné 2/3"| tcb_ruleset
-  wf_apply -.->|"[Gov] Terraform"| tcb_iam
-  wf_apply -.->|"[Gov] Terraform"| tcb_scp
-  wf_apply -.->|"[Gov] Terraform"| tcb_argo
-  git_main -.->|"[Gov] commit main"| tcb_pubkeys
-  git_main -.->|"[Gov] commit main"| tcb_wf
-  git_main -.->|"[Gov] commit main"| tcb_ci
-  classDef gate fill:#f0fdf4,stroke:#16a34a,stroke-width:3px,color:#14532d
-  classDef tcbProtected fill:#f0fdf4,stroke:#16a34a,stroke-width:2.5px,color:#14532d
-  classDef tcbRoot fill:#eef2ff,stroke:#4338ca,stroke-width:2px,stroke-dasharray:3 3,color:#1e1b4b
-  class verifier gate
-  class tcb_ruleset,tcb_pubkeys,tcb_wf,tcb_ci,tcb_iam,tcb_scp,tcb_argo tcbProtected
-  class root_crypto,root_gh,root_aws tcbRoot`
+
+  admin -->|"1. modifie ruleset"| ruleset
+  ruleset -->|"2. pousse sur main"| pubkeys
+  ruleset -->|"2. pousse sur main"| wf
+  pubkeys -->|"3. fausses clés 2/3"| prod
+  wf -->|"3. retire la vérif"| prod
+  wf -.->|"via Terraform"| aws
+  aws -.-> prod
+
+  classDef weak fill:#fef2f2,stroke:#dc2626,stroke-width:3px,color:#7f1d1d
+  classDef cascade fill:#fffbeb,stroke:#d97706,stroke-width:2px,stroke-dasharray:5 5,color:#78350f
+  classDef root fill:#f8fafc,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:3 3,color:#334155
+  class ruleset,prod weak
+  class pubkeys,wf,aws cascade
+  class root_crypto,root_saas root`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
 export const COMMIT = '636c163'
@@ -207,12 +143,12 @@ ${DEPLOY_FLOW_MERMAID}
 ${ASSUMPTIONS_TREE_MERMAID}
 \`\`\`
 
-## 4. Méta-gouvernance : protéger les hypothèses elles-mêmes (\`Inv2\`)
+## 4. Méta-gouvernance : rapport de l'agent (non prouvé)
 
-Modèle de conception déclaratif (en attendant l'export live des rulesets et admins GitHub dans \`fixtures/gh-gates-current.json\`) :
-
-- **\`InfraSpec/Governance.lean\`** : modélise les artefacts TCB (\`mutable\` vs \`root\` irréductible sans arête entrante), la fermeture par compromission (\`sys.close\`), l'évolution \`Evolves\`, l'invariant \`Inv2_NoSingleUserTcbMutation\` + \`inv1A_robust\` (aucun acteur seul ne peut modifier un artefact TCB ni contourner \`Inv1A\` par ce biais ; les mutations approuvées à 2/3 sont hors périmètre) et le classifieur certifié \`classifyTcb\`.
-- **\`Lattiqa/Governance.lean\`** : contrôles structurels sur les 7 feuilles (\`ungoverned = []\`, \`unanchored = []\`, \`rootsIrreducible = true\`), contre-exemple de bypass admin 1/1 sur \`main-ruleset\` (invisible pour \`Inv1A\`, réfuté par \`Inv2\`), cible durcie certifiée (\`govTarget_all_mutable_protected\`) et témoin d'autorisation 2/3 pour modifier l'artefact de clés (\`govTarget_quorum_can_rotate_keys\`).
+L'agent n'a pas réussi à prouver le méta-invariant \`Inv2\` (« modifier ce qui soutient une hypothèse est au moins aussi difficile que de déployer en prod ») sur l'état actuel :
+- **Point faible modélisé (rouge)** : si un admin GitHub seul peut modifier le \`ruleset\` de \`main\`, \`Inv1A\` reste vert mais \`Inv2\` échoue (\`govBypass_violates_inv2\`). Scénario : admin seul → modifie le ruleset \`main\` → remplace \`config/quorum-pubkeys.json\` ou retire la vérif de \`infra-apply-run.yml\` → obtient un token OIDC valide → déploie en prod.
+- **Donnée manquante** : les vrais \`rulesets\`, \`bypass_actors\` et admins de \`Lattiqa/lattiqa-infra\` ne sont pas encore exportés dans \`fixtures/gh-gates-current.json\`.
+- **Cible vérifiée** : si le ruleset de \`main\` passe sous Terraform 2/3 sans bypass admin, \`Inv2\` passe (\`Lattiqa/Governance.lean\`).
 
 ## 5. La preuve en Lean 4 (justification de l'agent)
 
