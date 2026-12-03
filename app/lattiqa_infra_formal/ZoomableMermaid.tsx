@@ -31,8 +31,17 @@ export default function ZoomableMermaid({
         startOnLoad: false,
         theme: dark ? 'dark' : 'neutral',
         securityLevel: 'strict',
-        themeVariables: { fontSize: '15px' },
-        flowchart: { nodeSpacing: 44, rankSpacing: 52, padding: 14 },
+        themeVariables: {
+          fontSize: '14px',
+          fontFamily: 'Inter var, system-ui, -apple-system, sans-serif',
+        },
+        flowchart: {
+          htmlLabels: false,
+          nodeSpacing: 36,
+          rankSpacing: 52,
+          padding: 18,
+          wrappingWidth: 340,
+        },
       })
       const { svg } = await mermaid.render(`zm-${id}-${dark ? 'd' : 'l'}`, chart)
       if (!cancelled) setSvgMarkup(svg)
