@@ -112,7 +112,7 @@ export default function LeanCodeBlock({
           )}
         </span>
         <button type="button" className="code-copy-btn" onClick={onCopy}>
-          {copied ? 'Copie' : 'Lean 4 · Copier'}
+          {copied ? 'Copié' : 'Lean 4 · Copier'}
         </button>
       </div>
       <pre className="code-snippet">

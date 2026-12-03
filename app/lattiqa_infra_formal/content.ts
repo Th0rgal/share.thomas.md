@@ -1,4 +1,4 @@
-export const TITLE = 'Lattiqa Infra: Verification Formelle en Lean 4'
+export const TITLE = 'Lattiqa Infra : Vérification Formelle en Lean 4'
 
 export const DEPLOY_FLOW_MERMAID = `flowchart LR
   subgraph gh_users["GitHub Operators"]
@@ -89,34 +89,34 @@ export const APP_FLOW_MERMAID = `flowchart LR
   class aws_role_474398633918_lattiqa_argocd,aws_role_eu_acct_lattiqa_argocd_target,docker_ghcr_io_lattiqa_platform_sha256_platform_release_v1,gh_user_alice,gh_wf_Lattiqa_lattiqa_platform_build_image_yml_refs_heads_main,git_Lattiqa_lattiqa_delivery_deploy_prod,git_Lattiqa_lattiqa_platform_main,k8s_grp_lattiqa_prod_eu_lattiqa_argocd,k8s_sa_lattiqa_tools_argocd_argocd_application_controller,prod_lattiqa_prod_eu,verifier_lattiqa_tools_argocd_quorum_hook quorum`
 
 export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
-  root_tcb["DeploymentFlowTrust (Hypotheses de confiance) [Global]\\nChaque feuille est consommee par la preuve Lean4 (zero confiance GitHub)"]
+  root_tcb["DeploymentFlowTrust (Hypothèses de confiance) [Global]\\nChaque feuille est utilisée par la preuve Lean 4 (zéro confiance GitHub)"]
   root_tcb --> crypto_trust
   root_tcb --> hook_trust
   root_tcb --> aws_trust
   root_tcb --> app_isolation
   root_tcb --> extractor_trust
 
-  crypto_trust["1. Cryptographie (CryptoTrust) [Crypto]\\nBase de confiance minimale (satisfiabilite prouvee)"]
+  crypto_trust["1. Cryptographie (CryptoTrust) [Crypto]\\nClés privées isolées"]
   crypto_trust --> sig_unforgeable
-  sig_unforgeable["Signatures infalsifiables (sigUnforgeable)\\nUn operateur seul ne peut pas forger la signature d'un autre (cles privees isolees)"]
+  sig_unforgeable["Signatures infalsifiables (sigUnforgeable)\\nUn opérateur seul ne peut pas forger la signature d'un autre"]
 
-  hook_trust["2. Hook de verification Argo / Cluster (VerifierHookTrust) [Zero GH]\\nRemplace l'ancien GithubInfraTrust : GitHub Actions n'est PAS dans la TCB"]
+  hook_trust["2. Hook de vérification Argo / Cluster (VerifierHookTrust) [Zéro GH]\\nGitHub Actions n'est pas dans les hypothèses"]
   hook_trust --> hook_enforces_quorum
-  hook_enforces_quorum["Execution du hook 2/3 (hookEnforcesSigQuorum)\\nLa verification des signatures 2/3 s'execute dans le hook Argo/cluster (jamais dans GitHub)"]
+  hook_enforces_quorum["Exécution du hook 2/3 (hookEnforcesSigQuorum)\\nLa vérification des signatures 2/3 tourne dans le cluster (pas dans GitHub)"]
 
-  aws_trust["3. Plan de controle AWS & EKS (AwsControlPlaneTrust) [AWS / EKS]\\nCe qu'AWS et Kubernetes garantissent reellement a l'execution"]
+  aws_trust["3. Plan de contrôle AWS & EKS (AwsControlPlaneTrust) [AWS / EKS]\\nCe qu'AWS et Kubernetes appliquent à l'exécution"]
   aws_trust --> aws_iam_rbac
   aws_trust --> cedar_gap
-  aws_iam_rbac["Application reelle IAM & RBAC (awsEnforcesIamAndRbac)\\nAWS STS valide les jetons OIDC, IAM applique les policies et EKS applique les Access Entries/RBAC"]
-  cedar_gap["Pas de contournement Console/API AWS (noAwsOutOfBandBypass) [A prouver (Cedar)]\\nTEMPORAIRE (en attente des policies Cedar) : aucun acces direct Console/API/admin hors pipeline"]
+  aws_iam_rbac["Application IAM & RBAC (awsEnforcesIamAndRbac)\\nAWS STS valide les jetons OIDC, IAM applique les policies et EKS les droits RBAC"]
+  cedar_gap["Pas de contournement Console/API AWS (noAwsOutOfBandBypass) [À prouver (Cedar)]\\nTEMPORAIRE (en attente des policies Cedar) : aucun accès direct hors pipeline"]
 
-  app_isolation["4. Isolation applicative (AppIsolationTrust) [App Isolation]\\nSepare la preuve infra du flow applicatif lattiqa-delivery"]
+  app_isolation["4. Isolation applicative (AppIsolationTrust) [Isolation App]\\nSépare la preuve infra du flow applicatif lattiqa-delivery"]
   app_isolation --> app_no_sub
-  app_no_sub["L'app ne peut pas substituer l'infra (appCannotSubstituteInfra)\\nL'application deployee reste confinee a ses namespaces et ne peut pas modifier AWS/EKS"]
+  app_no_sub["L'app ne peut pas substituer l'infra (appCannotSubstituteInfra)\\nL'application déployée reste confinée à ses namespaces et ne touche pas AWS/EKS"]
 
-  extractor_trust["5. Import Terraform (ExtractorTrust) [Import TF]\\nFidelite de l'extraction de l'infra reelle vers Lean4"]
+  extractor_trust["5. Import Terraform (ExtractorTrust) [Import TF]\\nFidélité de l'import vers Lean 4"]
   extractor_trust --> tf_loader_sound
-  tf_loader_sound["Completude terraform show -json (tfAndLoaderSound)\\nterraform show -json + TfLoader capturent tous les roles IAM, OIDC et acces EKS de prod"]`
+  tf_loader_sound["Complétude terraform show -json (tfAndLoaderSound)\\nterraform show -json + TfLoader contiennent tous les rôles IAM et accès EKS de prod"]`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
 export const COMMIT = 'c05c7ef'
