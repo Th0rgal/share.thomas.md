@@ -125,7 +125,8 @@ export default function LattiqaInfraFormalPage() {
       </p>
 
       <ZoomableMermaid
-        caption="Modèle chargé — Déploiement Terraform (Vert = barrière 2/3 obligatoire)"
+        caption="Modèle chargé — Déploiement Terraform"
+        legend="barrière 2/3 obligatoire"
         chart={DEPLOY_FLOW_MERMAID}
       />
 
