@@ -184,54 +184,97 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <h2 className="section-heading">4. La preuve en Lean 4</h2>
       <p>
-        Dans <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean`}>Lattiqa/Proofs.lean</a> :
+        <strong>Pourquoi ce n&apos;est pas évident :</strong> la règle 1A porte sur{' '}
+        <strong>tous les utilisateurs possibles</strong> (<code>∀ u : String</code>, y compris un
+        attaquant inconnu) et sur <strong>tous les chemins de longueur arbitraire</strong> dans le
+        graphe (même avec cycles ou rebonds IAM/EKS). De plus, un utilisateur seul peut tenter de
+        soumettre sa propre signature en double (<code>sig_1 = sig_2</code>) pour passer le seuil
+        de 2. Un simple test sur quelques cas ne suffit donc pas.
       </p>
-      <ul>
+      <p>
+        <strong>Comment la preuve fonctionne (2 idées) :</strong>
+      </p>
+      <ol>
         <li>
-          <strong>Avant patch :</strong> <code>b0l0k</code> seul atteint{' '}
-          <code>lattiqa-prod-eu</code> (1A cassée sur l&apos;infra actuelle).
+          <strong>Barrière infranchissable par induction</strong> (
+          <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Reachability.lean#L51-L76`}>
+            inv1A_of_cutSet
+          </a>
+          ) : on coupe le graphe en deux zones — <code>preQuorumZone</code> (tous les utilisateurs
+          et le vérificateur) et la zone protégée (<code>infra-apply-run.yml</code>, rôles IAM,
+          clusters EKS). Lean vérifie mécaniquement que <em>chaque</em> transition qui traverse
+          cette frontière exige un garde <code>sigQuorum</code> de seuil &ge; 2, et qu&apos;aucun
+          cluster de prod n&apos;est dans <code>preQuorumZone</code>. Par induction sur le nombre
+          d&apos;étapes, un utilisateur seul <code>[u]</code> reste piégé dans{' '}
+          <code>preQuorumZone</code> et ne peut jamais atteindre la prod.
         </li>
         <li>
-          <strong>Après patch (1A) :</strong> toute flèche sortant de <code>preQuorumZone</code>{' '}
-          exige au moins 2 signatures, donc un utilisateur seul reste bloqué.
+          <strong>Un seul signataire ne dépasse jamais 1 après déduplication</strong> (
+          <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/QuorumVerifier.lean#L75-L98`}>
+            verifySignatureQuorum_no_single_signer
+          </a>
+          ) : sous <code>sigUnforgeable</code> et <code>pubKeysAuthentic</code>, toutes les
+          signatures valides produites par <code>[u]</code> portent sa seule clé{' '}
+          <code>keyOf u</code>. Après <code>eraseDups</code>, le nombre de signataires valides est
+          au plus 1, donc strictement inférieur au seuil &ge; 2.
         </li>
-        <li>
-          <strong>Après patch (1B) :</strong> 2 opérateurs distincts passent la vérification et
-          atteignent chacun des 3 clusters via les policies IAM + EKS chargées du JSON.
-        </li>
-      </ul>
+      </ol>
+      <p>
+        Pour la <strong>règle 1B</strong> (
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean#L54-L68`}>
+          loaded_deployFlow_target_satisfies_1B
+        </a>
+        ), on prouve que tout duo distinct autorisé passe <code>verifySignatureQuorum</code>, puis
+        que les policies IAM/OIDC et accès EKS importés du JSON permettent bien d&apos;atteindre
+        chacun des 3 clusters. Enfin, 6 mutants (
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Mutants.lean`}>Lattiqa/Mutants.lean</a> : OIDC
+        affaibli, seuil 1/3, seuil 3/3, accès <code>b0l0k</code>) vérifient que la spec rejette bien
+        toute régression.
+      </p>
 
       <LeanCodeBlock
-        title="Lattiqa/Proofs.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean`}
-        code={`-- 1. Infra actuelle : b0l0k seul atteint lattiqa-prod-eu (1A cassée)
-theorem loaded_deployFlow_current_violates_1A :
-    ¬ Inv1A_NoSingleUserProdDeploy loadedDeployFlowCurrent := by
-  intro h1A
-  have hReach : Reachable loadedDeployFlowCurrent ["b0l0k"] (.prodCluster "lattiqa-prod-eu") :=
-    canReachWithActors_sound _ _ _ 5 (.ghUser "b0l0k") (Reachable.actor (by simp)) (by decide)
-  exact h1A "b0l0k" ⟨"lattiqa-prod-eu", by decide, hReach⟩
+        title="InfraSpec/Reachability.lean & QuorumVerifier.lean (cœur de la preuve)"
+        href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Reachability.lean#L51-L76`}
+        code={`-- Étape 1 : induction sur tout chemin Reachable [u] p
+-- Si toute flèche sortant de inPreQuorum exige un quorum ≥ 2, [u] ne sort jamais.
+theorem inv1A_of_cutSet (inPreQuorum : Principal → Bool) (sys : InfraSystem)
+    (hUser : ∀ u, inPreQuorum (.ghUser u) = true)
+    (hProd : ∀ c ∈ sys.prodClusters, inPreQuorum (.prodCluster c) = false)
+    (hCut  : cutSetOk inPreQuorum sys = true) :
+    Inv1A_NoSingleUserProdDeploy sys := by
+  intro u ⟨c, hc, hReach⟩
+  have hStay : ∀ p, Reachable sys [u] p → inPreQuorum p = true := by
+    intro p hp
+    induction hp with
+    | actor _ => exact hUser _
+    | @step r hr _ hGuard ih =>
+        cases hDst : inPreQuorum r.dst with
+        | true  => rfl
+        | false =>
+            -- r franchit la frontière : hCut garantit un garde de seuil ≥ 2,
+            -- qui renvoie toujours false pour un acteur unique [u] → contradiction.
+            ...
+  have hIn  := hStay (.prodCluster c) hReach
+  have hOut := hProd c hc
+  rw [hIn] at hOut; cases hOut
 
--- 2. Infra patchée : aucun utilisateur seul ne passe la vérif 2/3 (1A prouvée)
+-- Étape 2 : même si [u] soumet N signatures, elles ont toutes la même clé k0 → eraseDups ≤ 1 < 2
+theorem verifySignatureQuorum_no_single_signer
+    (verifySig : PubKey → ArtifactDigest → String → Bool)
+    (policy : QuorumPolicy) (digest : ArtifactDigest) (atts : List SignedAttestation)
+    (k0 : PubKey) (hThresh : policy.threshold ≥ 2)
+    (hOnlyK0 : ∀ a ∈ atts, verifySig a.signer a.digest a.signature = true → a.signer = k0) :
+    verifySignatureQuorum verifySig policy digest atts = false := by
+  ...
+  have hLe := eraseDups_length_le_one_of_all_eq _ k0 hall
+  omega
+
+-- Application directe au snapshot Lattiqa + lien aux 6 hypothèses de DeploymentFlowTrust
 theorem loaded_deployFlow_target_satisfies_1A :
     Inv1A_NoSingleUserProdDeploy loadedDeployFlowTarget :=
   inv1A_of_cutSet preQuorumZone loadedDeployFlowTarget
     (fun _ => rfl) (fun _ _ => rfl) (by decide)
 
--- 3. Infra patchée : tout duo autorisé atteint les 3 clusters (1B prouvée)
-theorem loaded_deployFlow_target_satisfies_1B :
-    Inv1B_QuorumCanProdDeploy loadedDeployFlowTarget selectedOperators 2 := by
-  refine ⟨by decide, by decide, by decide, ?_⟩
-  intro cluster hCluster actors hAllowed hDistinct hQuorum
-  cases actors with
-  | nil => simp at hQuorum
-  | cons user rest =>
-      have hWf := quorum_reaches_infraApplyWf user rest hAllowed hDistinct hQuorum
-      have hCases : cluster = "lattiqa-tools" ∨ cluster = "lattiqa-prod-eu" ∨ cluster = "lattiqa-prod-us" := ...
-      rcases hCases with rfl | rfl | rfl <;>
-        exact canReachActorFree_sound _ _ _ 4 infraApplyWf hWf (by decide)
-
--- 4. Corollaire final : relie 1A aux 6 feuilles de DeploymentFlowTrust
 theorem loaded_deployFlow_target_realWorld_safe
     (hTrust : DeploymentFlowTrust loadedDeployFlowTarget verifySig producedBy controls keyOf
                 prodQuorumPolicy tfPlanDigest ghActionGatedApply pipelineDeploy
