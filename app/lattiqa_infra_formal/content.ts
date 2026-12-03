@@ -67,11 +67,11 @@ export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
   tf_loader_sound["tfAndLoaderSound<br/>terraform show -json + TfLoader<br/>couvrent tous les accès prod"]`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = 'f696774'
+export const COMMIT = '7597c75'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 
-Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (42 preuves vérifiées, 0 sorry, \`--check-snapshot\` OK).
+Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (43 preuves vérifiées, 0 sorry, \`--check-snapshot\` OK).
 
 ## Périmètre : déploiement Terraform uniquement
 

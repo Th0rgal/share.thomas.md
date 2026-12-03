@@ -25,7 +25,7 @@ export default function LattiqaInfraFormalPage() {
       <h1 className="title-display">{TITLE}</h1>
       <div className="report-subtitle">
         <a href={`${REPO_URL}/tree/${COMMIT}`}>Th0rgal/lattiqa-infra-formal@{COMMIT}</a>
-        {' · '}42 preuves vérifiées · 0 sorry ·{' '}
+        {' · '}43 preuves vérifiées · 0 sorry ·{' '}
         <a href="/lattiqa_infra_formal.md">.md</a>
       </div>
 
@@ -86,16 +86,19 @@ export default function LattiqaInfraFormalPage() {
 
       <LeanCodeBlock
         title="LattiqaFormal/LattiqaInfra.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean#L120-L130`}
-        code={`def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraSystem :=
-  let cleanedRules := base.rules.filter fun r =>
-    !(r.src == .ghUser "b0l0k" && r.dst == infraApplyWf)
-  let quorumRules :=
-    policy.authorizedKeys.map (fun u =>
-      unconditionalEdge .gh "submit signed tfplan SHA-256" (.ghUser u) ghQuorumVerifier) ++
-    [ sigQuorumEdge s!"verify {policy.threshold}/{policy.authorizedKeys.length} tfplan sigs (GH Action / Lean4)"
-        ghQuorumVerifier infraApplyWf policy tfPlanDigest ]
-  { prodClusters := base.prodClusters, rules := cleanedRules ++ quorumRules }`}
+        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/LattiqaInfra.lean#L120-L135`}
+        code={`def submitTfPlanRule (user : String) : Rule :=
+  unconditionalEdge .gh "submit signed tfplan SHA-256" (.ghUser user) ghQuorumVerifier
+
+def verifyTfPlanRule (policy : QuorumPolicy) : Rule :=
+  let label := s!"verify {policy.threshold}/{policy.authorizedKeys.length} tfplan sigs (GH Action / Lean4)"
+  sigQuorumEdge label ghQuorumVerifier infraApplyWf policy tfPlanDigest
+
+def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraSystem :=
+  base
+    |>.removeEdge (.ghUser "b0l0k") infraApplyWf
+    |>.addRules (policy.authorizedKeys.map submitTfPlanRule)
+    |>.addRules [verifyTfPlanRule policy]`}
       />
 
       <p>
@@ -181,16 +184,15 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
       </ul>
 
       <LeanCodeBlock
-        title="LattiqaFormal/Proofs.lean & Assumptions.lean"
-        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Proofs.lean#L188-L246`}
-        code={`-- 1. Infra actuelle : b0l0k seul peut déployer en prod (1A cassée)
+        title="LattiqaFormal/Proofs.lean"
+        href={`${REPO_URL}/blob/${COMMIT}/LattiqaFormal/Proofs.lean#L188-L250`}
+        code={`-- 1. Infra actuelle : b0l0k seul atteint lattiqa-prod-eu (1A cassée)
 theorem loaded_deployFlow_current_violates_1A :
     ¬ Inv1A_NoSingleUserProdDeploy loadedDeployFlowCurrent := by
   intro h1A
-  have hreach : Reachable loadedDeployFlowCurrent ["b0l0k"] (.prodCluster "lattiqa-prod-eu") :=
-    canReachWithActors_sound loadedDeployFlowCurrent ["b0l0k"] (.prodCluster "lattiqa-prod-eu") 5 (.ghUser "b0l0k")
-      (Reachable.actor (by simp)) (by decide)
-  exact h1A "b0l0k" ⟨"lattiqa-prod-eu", by decide, hreach⟩
+  have hReach : Reachable loadedDeployFlowCurrent ["b0l0k"] (.prodCluster "lattiqa-prod-eu") :=
+    canReachWithActors_sound _ _ _ 5 (.ghUser "b0l0k") (Reachable.actor (by simp)) (by decide)
+  exact h1A "b0l0k" ⟨"lattiqa-prod-eu", by decide, hReach⟩
 
 -- 2. Infra patchée : aucun utilisateur seul ne passe la vérif 2/3 (1A prouvée)
 theorem loaded_deployFlow_target_satisfies_1A :
@@ -198,28 +200,27 @@ theorem loaded_deployFlow_target_satisfies_1A :
   inv1A_of_cutSet preQuorumZone loadedDeployFlowTarget
     (fun _ => rfl) (fun _ _ => rfl) (by decide)
 
--- 3. Infra patchée : 2/3 opérateurs atteignent les 3 clusters (1B prouvée)
+-- 3. Infra patchée : tout duo autorisé atteint les 3 clusters (1B prouvée)
 theorem loaded_deployFlow_target_satisfies_1B :
     Inv1B_QuorumCanProdDeploy loadedDeployFlowTarget selectedOperators 2 := by
-  ...
-  rcases hc' with rfl | rfl | rfl
-  · exact canReachActorFree_sound loadedDeployFlowTarget (u :: rest) (.prodCluster "lattiqa-tools") 4 infraApplyWf hwf (by decide)
-  · exact canReachActorFree_sound loadedDeployFlowTarget (u :: rest) (.prodCluster "lattiqa-prod-eu") 4 infraApplyWf hwf (by decide)
-  · exact canReachActorFree_sound loadedDeployFlowTarget (u :: rest) (.prodCluster "lattiqa-prod-us") 4 infraApplyWf hwf (by decide)
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  intro cluster hCluster actors hAllowed hDistinct hQuorum
+  cases actors with
+  | nil => simp at hQuorum
+  | cons user rest =>
+      have hWf := quorum_reaches_infraApplyWf user rest hAllowed hDistinct hQuorum
+      have hCases : cluster = "lattiqa-tools" ∨ cluster = "lattiqa-prod-eu" ∨ cluster = "lattiqa-prod-us" := ...
+      rcases hCases with rfl | rfl | rfl <;>
+        exact canReachActorFree_sound _ _ _ 4 infraApplyWf hWf (by decide)
 
--- 4. Lien avec le monde réel : utilise les 5 hypothèses de DeploymentFlowTrust
-theorem realWorld_deployment_safe
-    (hTrust : DeploymentFlowTrust sys verifySig producedBy keyOf policy tfPlanDigest
-                ghActionGatedApply pipelineDeploy awsModelDeploy awsConsoleOrApiBypass appInfraSubstitution)
-    (hThresh : policy.threshold ≥ 2) (hInv1A : Inv1A_NoSingleUserProdDeploy sys) :
+-- 4. Corollaire final : relie 1A aux 5 hypothèses de DeploymentFlowTrust
+theorem loaded_deployFlow_target_realWorld_safe
+    (hTrust : DeploymentFlowTrust loadedDeployFlowTarget verifySig producedBy keyOf
+                prodQuorumPolicy tfPlanDigest ghActionGatedApply pipelineDeploy
+                awsModelDeploy awsConsoleOrApiBypass appInfraSubstitution) :
     ∀ u : String,
-      ¬ (ghActionGatedApply [u] ∨ pipelineDeploy [u] ∨ awsConsoleOrApiBypass [u] ∨ appInfraSubstitution [u]) := by
-  intro u hreal
-  rcases hreal with hgh | hpipe | hcedar | happ
-  · exact realWorld_ghAction_safe hTrust hThresh u hgh
-  · exact hInv1A u (hTrust.awsControl.awsEnforcesIamAndRbac [u] (hTrust.extractor.tfAndLoaderSound [u] hpipe))
-  · exact hTrust.awsControl.noAwsOutOfBandBypass u hcedar
-  · exact hTrust.appIsolation.appCannotSubstituteInfra u happ`}
+      ¬ (ghActionGatedApply [u] ∨ pipelineDeploy [u] ∨ awsConsoleOrApiBypass [u] ∨ appInfraSubstitution [u]) :=
+  realWorld_deployment_safe hTrust (by decide) loaded_deployFlow_target_satisfies_1A`}
       />
     </article>
   )
