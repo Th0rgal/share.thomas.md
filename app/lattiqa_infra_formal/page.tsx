@@ -48,21 +48,30 @@ export default function LattiqaInfraFormalPage() {
       </ul>
 
       <p>
-        <strong>Flow concret des signatures (A, B, C) :</strong> (1) <code>Infra · Plan</code>{' '}
-        produit le plan Terraform sauvegardé et son reçu <code>plan.json</code> (<code>stack</code>,{' '}
-        <code>revision</code>, <code>runId</code>, <code>planSha256</code>) — signer ce reçu évite
-        le rejeu entre stacks ou runs et lie l&apos;approbation au diff AWS exact, pas seulement au
-        commit Git ; (2) 2 opérateurs parmi <code>alice</code>, <code>bob</code>, <code>carol</code>{' '}
-        signent localement ce reçu via <code>ssh-keygen -Y sign -n lattiqa-tfplan</code> ; (3) un
-        opérateur passe <code>sig_1</code> et <code>sig_2</code> en{' '}
-        <strong>inputs <code>workflow_dispatch</code></strong> de <code>infra-apply.yml</code>, qui
-        exécute le binaire compilé{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/QuorumVerifier.lean`}>
-          InfraSpec/QuorumVerifier.lean
-        </a>{' '}
-        (clés publiques stockées dans <code>config/quorum-pubkeys.json</code> sur <code>main</code>)
-        avant d&apos;assumer le rôle AWS OIDC.
+        <strong>Flow concret des signatures (A, B, C) :</strong>
       </p>
+      <ul>
+        <li>
+          <strong>Plan :</strong> <code>Infra · Plan</code> génère le plan Terraform et son reçu{' '}
+          <code>plan.json</code> (<code>stack</code>, <code>revision</code>, <code>runId</code>,{' '}
+          <code>planSha256</code>) — signer ce reçu lie l&apos;approbation au diff AWS exact et
+          empêche le rejeu.
+        </li>
+        <li>
+          <strong>Signature (2/3) :</strong> 2 opérateurs parmi <code>alice</code>, <code>bob</code>,{' '}
+          <code>carol</code> signent localement ce reçu via{' '}
+          <code>ssh-keygen -Y sign -n lattiqa-tfplan</code>.
+        </li>
+        <li>
+          <strong>Apply :</strong> un opérateur passe <code>sig_1</code> et <code>sig_2</code> en
+          inputs <code>workflow_dispatch</code> de <code>infra-apply.yml</code>, qui exécute{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/QuorumVerifier.lean`}>
+            InfraSpec/QuorumVerifier.lean
+          </a>{' '}
+          (clés publiques dans <code>config/quorum-pubkeys.json</code> sur <code>main</code>) avant
+          OIDC.
+        </li>
+      </ul>
 
       <hr className="qr-divider" />
 
@@ -126,17 +135,21 @@ def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraS
       />
 
       <p>
-        <code>turbo-lean build</code> puis <code>.lake/build/bin/lattiqa-verify --emit-snapshot</code>{' '}
-        compilent ces sources dans un unique snapshot vérifié en CI par{' '}
-        <code>--check-snapshot</code> :{' '}
+        <strong>Comment tout est combiné :</strong>{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/Main.lean`}>Main.lean</a> lit{' '}
+        <code>lattiqaSources</code> et <code>prodClusters</code> depuis{' '}
+        <code>Lattiqa/Config.lean</code>, exécute <code>TfLoader</code> et <code>GhLoader</code>{' '}
+        pour produire <code>loadedDeployFlowCurrent</code>, puis génère{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/LoadedSnapshot.lean`}>
           Lattiqa/LoadedSnapshot.lean
         </a>{' '}
+        où <code>loadedDeployFlowTarget := applyDeployQuorumPatch prodQuorumPolicy loadedDeployFlowCurrent</code>{' '}
         (vue tableau :{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md`}>LOADED_MODEL_REVIEW.md</a>).
-        Voici le graphe généré directement depuis ce snapshot (cliquer pour zoomer ;{' '}
-        <strong>en vert : la barrière 2/3 obligatoire</strong>, vérifiée dans{' '}
-        <code>infra-apply.yml</code> avant OIDC) :
+        <a href={`${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md`}>LOADED_MODEL_REVIEW.md</a>).{' '}
+        <code>turbo-lean build</code> compile le binaire <code>lattiqa-verify</code> (placé dans{' '}
+        <code>.lake/build/bin/</code> par compatibilité de layout, <code>turbo-lean</code>{' '}
+        n&apos;ayant pas de sous-commande <code>exe</code>) et <code>--check-snapshot</code>{' '}
+        vérifie en CI qu&apos;il n&apos;y a aucune dérive.
       </p>
 
       <ZoomableMermaid

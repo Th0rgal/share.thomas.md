@@ -2,44 +2,46 @@ export const TITLE = 'Lattiqa Infra : Vérification Formelle en Lean 4'
 
 export const DEPLOY_FLOW_MERMAID = `flowchart LR
   subgraph gh_users["GitHub Operators"]
-    gh_user_alice["GitHub User: alice"]
-    gh_user_bob["GitHub User: bob"]
-    gh_user_carol["GitHub User: carol"]
+    gh_user_alice["alice"]
+    gh_user_bob["bob"]
+    gh_user_carol["carol"]
   end
-  subgraph gh_infra["Infra Flow (Lattiqa/lattiqa-infra · Terraform)"]
-    gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main["GH Workflow: infra-apply-run.yml @ refs/heads/main"]
-    verifier_github_actions_gh_tfplan_quorum_verifier["Quorum Verifier: gh-tfplan-quorum-verifier"]
+  subgraph gh_infra["Lattiqa/lattiqa-infra · GitHub Actions"]
+    verifier_github_actions_gh_tfplan_quorum_verifier{{"GATE 2/3: SignatureQuorum.lean<br/>(vérifie 2/3 sigs sur plan.json)"}}
+    gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main["infra-apply-run.yml @ main"]
   end
-  subgraph aws_tools["AWS Tools Account (lattiqa-tools)"]
-    aws_role_474398633918_lattiqa_infra_tools_apply["IAM Role: lattiqa-infra-tools-apply (474398633918)"]
-    k8s_grp_lattiqa_tools_lattiqa_infra_component_apply["K8s Group: lattiqa-infra-component-apply"]
-    prod_lattiqa_tools["PROD EKS: lattiqa-tools"]
+  subgraph aws_tools["AWS Tools (lattiqa-tools)"]
+    aws_role_474398633918_lattiqa_infra_tools_apply["IAM: lattiqa-infra-tools-apply"]
+    k8s_grp_lattiqa_tools_lattiqa_infra_component_apply["K8s: component-apply"]
+    prod_lattiqa_tools(["PROD EKS: lattiqa-tools"])
   end
-  subgraph aws_eu["AWS Production EU (lattiqa-prod-eu)"]
-    aws_role_eu_acct_lattiqa_infra_eu_apply["IAM Role: lattiqa-infra-eu-apply (eu-acct)"]
-    k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply["K8s Group: lattiqa-infra-component-apply"]
-    prod_lattiqa_prod_eu["PROD EKS: lattiqa-prod-eu"]
+  subgraph aws_eu["AWS Prod EU (lattiqa-prod-eu)"]
+    aws_role_eu_acct_lattiqa_infra_eu_apply["IAM: lattiqa-infra-eu-apply"]
+    k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply["K8s: component-apply"]
+    prod_lattiqa_prod_eu(["PROD EKS: lattiqa-prod-eu"])
   end
-  subgraph aws_us["AWS Production US (lattiqa-prod-us)"]
-    aws_role_us_acct_lattiqa_infra_us_apply["IAM Role: lattiqa-infra-us-apply (us-acct)"]
-    k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply["K8s Group: lattiqa-infra-component-apply"]
-    prod_lattiqa_prod_us["PROD EKS: lattiqa-prod-us"]
+  subgraph aws_us["AWS Prod US (lattiqa-prod-us)"]
+    aws_role_us_acct_lattiqa_infra_us_apply["IAM: lattiqa-infra-us-apply"]
+    k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply["K8s: component-apply"]
+    prod_lattiqa_prod_us(["PROD EKS: lattiqa-prod-us"])
   end
-  gh_user_alice -->|"[GH] sig_1, sig_2 (workflow_dispatch -> infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
-  gh_user_bob -->|"[GH] sig_1, sig_2 (workflow_dispatch -> infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
-  gh_user_carol -->|"[GH] sig_1, sig_2 (workflow_dispatch -> infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
-  verifier_github_actions_gh_tfplan_quorum_verifier ==>|"[Crypto] verify 2/3 plan.json sigs (Lean 4 SignatureQuorum)"| gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main
-  gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"[TF] OIDC AssumeRole (lattiqa-infra-tools-apply)"| aws_role_474398633918_lattiqa_infra_tools_apply
-  gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"[TF] OIDC AssumeRole (lattiqa-infra-eu-apply)"| aws_role_eu_acct_lattiqa_infra_eu_apply
-  gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"[TF] OIDC AssumeRole (lattiqa-infra-us-apply)"| aws_role_us_acct_lattiqa_infra_us_apply
-  aws_role_474398633918_lattiqa_infra_tools_apply -->|"[TF] eks_access_entry (lattiqa-infra-component-apply)"| k8s_grp_lattiqa_tools_lattiqa_infra_component_apply
-  aws_role_eu_acct_lattiqa_infra_eu_apply -->|"[TF] eks_access_entry (lattiqa-infra-component-apply)"| k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply
-  aws_role_us_acct_lattiqa_infra_us_apply -->|"[TF] eks_access_entry (lattiqa-infra-component-apply)"| k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply
-  k8s_grp_lattiqa_tools_lattiqa_infra_component_apply -->|"[K8s] K8s ClusterRoleBinding (lattiqa-infra-component-apply)"| prod_lattiqa_tools
-  k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply -->|"[K8s] K8s ClusterRoleBinding (lattiqa-infra-component-apply)"| prod_lattiqa_prod_eu
-  k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply -->|"[K8s] K8s ClusterRoleBinding (lattiqa-infra-component-apply)"| prod_lattiqa_prod_us
-  classDef quorum stroke:#16a34a,stroke-width:3px
-  class verifier_github_actions_gh_tfplan_quorum_verifier quorum`
+  gh_user_alice -->|"sig_1, sig_2 (infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
+  gh_user_bob -->|"sig_1, sig_2 (infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
+  gh_user_carol -->|"sig_1, sig_2 (infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
+  verifier_github_actions_gh_tfplan_quorum_verifier ==>|"2/3 sigs valides"| gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main
+  gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"OIDC AssumeRole"| aws_role_474398633918_lattiqa_infra_tools_apply
+  gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"OIDC AssumeRole"| aws_role_eu_acct_lattiqa_infra_eu_apply
+  gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"OIDC AssumeRole"| aws_role_us_acct_lattiqa_infra_us_apply
+  aws_role_474398633918_lattiqa_infra_tools_apply -->|"eks_access_entry"| k8s_grp_lattiqa_tools_lattiqa_infra_component_apply
+  aws_role_eu_acct_lattiqa_infra_eu_apply -->|"eks_access_entry"| k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply
+  aws_role_us_acct_lattiqa_infra_us_apply -->|"eks_access_entry"| k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply
+  k8s_grp_lattiqa_tools_lattiqa_infra_component_apply -->|"ClusterRoleBinding"| prod_lattiqa_tools
+  k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply -->|"ClusterRoleBinding"| prod_lattiqa_prod_eu
+  k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply -->|"ClusterRoleBinding"| prod_lattiqa_prod_us
+  classDef gate fill:#16a34a22,stroke:#16a34a,stroke-width:3px
+  classDef prod fill:#ca8a041a,stroke:#ca8a04,stroke-width:2px
+  class verifier_github_actions_gh_tfplan_quorum_verifier gate
+  class prod_lattiqa_tools,prod_lattiqa_prod_eu,prod_lattiqa_prod_us prod`
 
 export const ASSUMPTIONS_TREE_MERMAID = `flowchart TD
   root_tcb["DeploymentFlowTrust<br/>6 feuilles utilisées par la preuve Lean 4"]
