@@ -52,10 +52,10 @@ export default function LattiqaInfraFormalPage() {
       </p>
       <ul>
         <li>
-          <strong>Plan :</strong> <code>Infra · Plan</code> génère le plan Terraform et son reçu{' '}
-          <code>plan.json</code> (<code>stack</code>, <code>revision</code>, <code>runId</code>,{' '}
-          <code>planSha256</code>) — signer ce reçu lie l&apos;approbation au diff AWS exact et
-          empêche le rejeu.
+          <strong>Plan :</strong> la GitHub Action <code>infra-plan.yml</code> (workflow « Infra ·
+          Plan ») génère le plan Terraform et son reçu <code>plan.json</code> (<code>stack</code>,{' '}
+          <code>revision</code>, <code>runId</code>, <code>planSha256</code>) : signer ce reçu lie
+          l&apos;approbation au diff AWS exact et empêche le rejeu.
         </li>
         <li>
           <strong>Signature (2/3) :</strong> 2 opérateurs parmi <code>alice</code>, <code>bob</code>,{' '}
@@ -63,13 +63,14 @@ export default function LattiqaInfraFormalPage() {
           <code>ssh-keygen -Y sign -n lattiqa-tfplan</code>.
         </li>
         <li>
-          <strong>Apply :</strong> un opérateur passe <code>sig_1</code> et <code>sig_2</code> en
-          inputs <code>workflow_dispatch</code> de <code>infra-apply.yml</code>, qui exécute{' '}
+          <strong>Apply :</strong> un opérateur lance la GitHub Action <code>infra-apply.yml</code>{' '}
+          (via <code>workflow_dispatch</code>) avec <code>sig_1</code> et <code>sig_2</code> ; le
+          workflow exécute{' '}
           <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/QuorumVerifier.lean`}>
             InfraSpec/QuorumVerifier.lean
           </a>{' '}
           (clés publiques dans <code>config/quorum-pubkeys.json</code> sur <code>main</code>) avant
-          OIDC.
+          d&apos;assumer le rôle AWS via OIDC.
         </li>
       </ul>
 
@@ -210,55 +211,42 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">4. La preuve en Lean 4</h2>
+      <h2 className="section-heading">4. La preuve en Lean 4 (justification de l&apos;agent)</h2>
       <p>
-        <strong>Pourquoi ce n&apos;est pas évident :</strong> la règle 1A porte sur{' '}
-        <strong>tous les utilisateurs possibles</strong> (<code>∀ u : String</code>, y compris un
-        attaquant inconnu) et sur <strong>tous les chemins de longueur arbitraire</strong> dans le
-        graphe (même avec cycles ou rebonds IAM/EKS). De plus, un utilisateur seul peut tenter de
-        soumettre sa propre signature en double (<code>sig_1 = sig_2</code>) pour passer le seuil
-        de 2. Un simple test sur quelques cas ne suffit donc pas.
+        La règle 1A porte sur tout utilisateur (<code>∀ u : String</code>), tout chemin de longueur
+        arbitraire dans le graphe et toute tentative de rejouer sa propre signature (
+        <code>sig_1 = sig_2</code>). La preuve repose sur trois points :
       </p>
-      <p>
-        <strong>Comment la preuve fonctionne (2 idées) :</strong>
-      </p>
-      <ol>
+      <ul>
         <li>
-          <strong>Barrière infranchissable par induction</strong> (
+          <strong>Coupe par induction</strong> (
           <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Reachability.lean#L51-L76`}>
             inv1A_of_cutSet
           </a>
-          ) : on coupe le graphe en deux zones — <code>preQuorumZone</code> (tous les utilisateurs
-          et le vérificateur) et la zone protégée (<code>infra-apply-run.yml</code>, rôles IAM,
-          clusters EKS). Lean vérifie mécaniquement que <em>chaque</em> transition qui traverse
-          cette frontière exige un garde <code>sigQuorum</code> de seuil &ge; 2, et qu&apos;aucun
-          cluster de prod n&apos;est dans <code>preQuorumZone</code>. Par induction sur le nombre
-          d&apos;étapes, un utilisateur seul <code>[u]</code> reste piégé dans{' '}
-          <code>preQuorumZone</code> et ne peut jamais atteindre la prod.
+          ) : toute arête sortant de <code>preQuorumZone</code> vers la prod exige un garde{' '}
+          <code>sigQuorum</code> de seuil &ge; 2, donc un acteur seul <code>[u]</code> ne peut
+          jamais franchir la frontière.
         </li>
         <li>
-          <strong>Un seul signataire ne dépasse jamais 1 après déduplication</strong> (
+          <strong>Déduplication</strong> (
           <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/QuorumVerifier.lean#L75-L98`}>
             verifySignatureQuorum_no_single_signer
           </a>
           ) : sous <code>sigUnforgeable</code> et <code>pubKeysAuthentic</code>, toutes les
-          signatures valides produites par <code>[u]</code> portent sa seule clé{' '}
-          <code>keyOf u</code>. Après <code>eraseDups</code>, le nombre de signataires valides est
-          au plus 1, donc strictement inférieur au seuil &ge; 2.
+          signatures d&apos;un même acteur portent la même clé ; après <code>eraseDups</code>, il y
+          en a au plus 1 &lt; 2.
         </li>
-      </ol>
-      <p>
-        Pour la <strong>règle 1B</strong> (
-        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean#L54-L68`}>
-          loaded_deployFlow_target_satisfies_1B
-        </a>
-        ), on prouve que tout duo distinct autorisé passe <code>verifySignatureQuorum</code>, puis
-        que les policies IAM/OIDC et accès EKS importés du JSON permettent bien d&apos;atteindre
-        chacun des 3 clusters. Enfin, 6 mutants (
-        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Mutants.lean`}>Lattiqa/Mutants.lean</a> : OIDC
-        affaibli, seuil 1/3, seuil 3/3, accès <code>b0l0k</code>) vérifient que la spec rejette bien
-        toute régression.
-      </p>
+        <li>
+          <strong>Vivacité (1B) et mutants</strong> :{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean#L54-L68`}>
+            loaded_deployFlow_target_satisfies_1B
+          </a>{' '}
+          prouve qu&apos;un duo distinct atteint les 3 clusters, et 6 mutants (
+          <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Mutants.lean`}>Lattiqa/Mutants.lean</a>)
+          vérifient que toute régression (OIDC affaibli, seuil 1/3 ou 3/3, accès{' '}
+          <code>b0l0k</code>) casse la preuve.
+        </li>
+      </ul>
 
       <LeanCodeBlock
         title="InfraSpec/Reachability.lean & QuorumVerifier.lean (cœur de la preuve)"

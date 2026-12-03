@@ -85,9 +85,9 @@ Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (41 preuves véri
 ## Périmètre et flow de signature (A, B, C)
 
 Cette preuve porte sur le **déploiement Terraform** (\`lattiqa-infra\`, sans ArgoCD) pour \`lattiqa-tools\`, \`lattiqa-prod-eu\` et \`lattiqa-prod-us\` :
-1. **Plan** : \`Infra · Plan\` sauvegarde le plan et son reçu \`plan.json\` (\`stack\`, \`revision\`, \`runId\`, \`runAttempt\`, \`planSha256\`).
+1. **Plan** : la GitHub Action \`infra-plan.yml\` (workflow « Infra · Plan ») sauvegarde le plan Terraform et son reçu \`plan.json\` (\`stack\`, \`revision\`, \`runId\`, \`runAttempt\`, \`planSha256\`).
 2. **Signatures** : 2 opérateurs parmi \`alice\`, \`bob\`, \`carol\` signent localement ce reçu avec \`ssh-keygen -Y sign -n lattiqa-tfplan\`.
-3. **Apply** : un opérateur passe \`sig_1\` et \`sig_2\` en inputs \`workflow_dispatch\` de \`infra-apply.yml\`, qui vérifie les 2 signatures distinctes via \`SignatureQuorum.lean\` (clés publiques dans \`config/quorum-pubkeys.json\` sur \`main\`) avant \`configure-aws-credentials\` (OIDC).
+3. **Apply** : un opérateur lance la GitHub Action \`infra-apply.yml\` (\`workflow_dispatch\`) avec \`sig_1\` et \`sig_2\` ; le workflow vérifie les 2 signatures distinctes via \`InfraSpec/QuorumVerifier.lean\` (clés publiques dans \`config/quorum-pubkeys.json\` sur \`main\`) avant d'assumer le rôle AWS via OIDC.
 
 ## 1. Construction du modèle
 
@@ -111,7 +111,7 @@ ${DEPLOY_FLOW_MERMAID}
 ${ASSUMPTIONS_TREE_MERMAID}
 \`\`\`
 
-## 4. La preuve en Lean 4
+## 4. La preuve en Lean 4 (justification de l'agent)
 
 Voir [Lattiqa/Proofs.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean) et [InfraSpec/Assumptions.lean](${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean).
 `
