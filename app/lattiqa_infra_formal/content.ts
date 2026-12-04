@@ -144,7 +144,7 @@ export const ARCHITECTURE_OVERVIEW_MERMAID = `flowchart LR
   class metaspecs metaSpec
   class meta metaFail`
 
-export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
+export const REPO_URL = 'https://github.com/Lattiqa/lattiqa-infra-formal'
 export const COMMIT = 'a298396'
 
 export const RAW_MARKDOWN = `# ${TITLE}

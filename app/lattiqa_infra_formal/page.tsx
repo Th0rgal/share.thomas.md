@@ -26,7 +26,7 @@ export default function LattiqaInfraFormalPage() {
     <article className="is-posts">
       <h1 className="title-display">{TITLE}</h1>
       <div className="report-subtitle">
-        <a href={`${REPO_URL}/tree/${COMMIT}`}>Th0rgal/lattiqa-infra-formal@{COMMIT}</a>
+        <a href={`${REPO_URL}/tree/${COMMIT}`}>Lattiqa/lattiqa-infra-formal@{COMMIT}</a>
         {' · '}74 théorèmes vérifiés (turbo-lean) · 0 sorry ·{' '}
         <a href="/lattiqa_infra_formal.md">.md</a>
       </div>
