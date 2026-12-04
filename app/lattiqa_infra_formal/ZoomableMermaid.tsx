@@ -39,19 +39,48 @@ export default function ZoomableMermaid({
       const dark = document.documentElement.classList.contains('dark')
       mermaid.initialize({
         startOnLoad: false,
-        theme: dark ? 'dark' : 'neutral',
+        theme: 'base',
         securityLevel: 'strict',
-        themeVariables: {
-          fontSize: '14px',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-        },
+        themeVariables: dark
+          ? {
+              darkMode: true,
+              background: '#111215',
+              primaryColor: '#1b1d22',
+              primaryTextColor: '#f3f4f6',
+              primaryBorderColor: '#4b5563',
+              secondaryColor: '#181a1f',
+              tertiaryColor: '#14161a',
+              clusterBkg: '#16181d',
+              clusterBorder: '#374151',
+              lineColor: '#9ca3af',
+              edgeLabelBackground: '#16181d',
+              textColor: '#e5e7eb',
+              fontSize: '13px',
+              fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
+            }
+          : {
+              darkMode: false,
+              background: '#ffffff',
+              primaryColor: '#ffffff',
+              primaryTextColor: '#1e293b',
+              primaryBorderColor: '#94a3b8',
+              secondaryColor: '#f8fafc',
+              tertiaryColor: '#f1f5f9',
+              clusterBkg: '#f8fafc',
+              clusterBorder: '#cbd5e1',
+              lineColor: '#64748b',
+              edgeLabelBackground: '#ffffff',
+              textColor: '#1e293b',
+              fontSize: '13px',
+              fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
+            },
         flowchart: {
-          htmlLabels: true,
+          htmlLabels: false,
           useMaxWidth: true,
-          nodeSpacing: 36,
-          rankSpacing: 56,
-          padding: 20,
-          wrappingWidth: 420,
+          nodeSpacing: 44,
+          rankSpacing: 92,
+          padding: 22,
+          curve: 'basis',
         },
       })
       const { svg } = await mermaid.render(`zm-${id}-${dark ? 'd' : 'l'}`, chart)

@@ -7,27 +7,27 @@ export const DEPLOY_FLOW_MERMAID = `flowchart LR
     gh_user_carol["carol"]
   end
   subgraph gh_infra["Lattiqa/lattiqa-infra · GitHub Actions"]
-    verifier_github_actions_gh_tfplan_quorum_verifier{{"GATE 2/3: SignatureQuorum.lean<br/>(vérifie 2/3 sigs sur plan.json)"}}
-    gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main["infra-apply-run.yml @ main"]
+    verifier_github_actions_gh_tfplan_quorum_verifier("GATE 2/3<br/>SignatureQuorum.lean<br/>2/3 sigs sur plan.json")
+    gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main["infra-apply-run.yml<br/>@ refs/heads/main"]
   end
-  subgraph aws_tools["AWS Tools (lattiqa-tools)"]
-    aws_role_474398633918_lattiqa_infra_tools_apply["IAM: lattiqa-infra-tools-apply"]
-    k8s_grp_lattiqa_tools_lattiqa_infra_component_apply["K8s: component-apply"]
-    prod_lattiqa_tools(["PROD EKS: lattiqa-tools"])
+  subgraph aws_tools["AWS Tools · lattiqa-tools"]
+    aws_role_474398633918_lattiqa_infra_tools_apply["IAM Role<br/>lattiqa-infra-tools-apply"]
+    k8s_grp_lattiqa_tools_lattiqa_infra_component_apply["K8s Group<br/>component-apply"]
+    prod_lattiqa_tools(["PROD EKS<br/>lattiqa-tools"])
   end
-  subgraph aws_eu["AWS Prod EU (lattiqa-prod-eu)"]
-    aws_role_eu_acct_lattiqa_infra_eu_apply["IAM: lattiqa-infra-eu-apply"]
-    k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply["K8s: component-apply"]
-    prod_lattiqa_prod_eu(["PROD EKS: lattiqa-prod-eu"])
+  subgraph aws_eu["AWS Prod EU · lattiqa-prod-eu"]
+    aws_role_eu_acct_lattiqa_infra_eu_apply["IAM Role<br/>lattiqa-infra-eu-apply"]
+    k8s_grp_lattiqa_prod_eu_lattiqa_infra_component_apply["K8s Group<br/>component-apply"]
+    prod_lattiqa_prod_eu(["PROD EKS<br/>lattiqa-prod-eu"])
   end
-  subgraph aws_us["AWS Prod US (lattiqa-prod-us)"]
-    aws_role_us_acct_lattiqa_infra_us_apply["IAM: lattiqa-infra-us-apply"]
-    k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply["K8s: component-apply"]
-    prod_lattiqa_prod_us(["PROD EKS: lattiqa-prod-us"])
+  subgraph aws_us["AWS Prod US · lattiqa-prod-us"]
+    aws_role_us_acct_lattiqa_infra_us_apply["IAM Role<br/>lattiqa-infra-us-apply"]
+    k8s_grp_lattiqa_prod_us_lattiqa_infra_component_apply["K8s Group<br/>component-apply"]
+    prod_lattiqa_prod_us(["PROD EKS<br/>lattiqa-prod-us"])
   end
-  gh_user_alice -->|"sig_1, sig_2 (infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
-  gh_user_bob -->|"sig_1, sig_2 (infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
-  gh_user_carol -->|"sig_1, sig_2 (infra-apply.yml)"| verifier_github_actions_gh_tfplan_quorum_verifier
+  gh_user_alice -->|"sig_1, sig_2"| verifier_github_actions_gh_tfplan_quorum_verifier
+  gh_user_bob -->|"sig_1, sig_2"| verifier_github_actions_gh_tfplan_quorum_verifier
+  gh_user_carol -->|"sig_1, sig_2"| verifier_github_actions_gh_tfplan_quorum_verifier
   verifier_github_actions_gh_tfplan_quorum_verifier ==>|"2/3 sigs valides"| gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main
   gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"OIDC AssumeRole"| aws_role_474398633918_lattiqa_infra_tools_apply
   gh_wf_Lattiqa_lattiqa_infra_infra_apply_run_yml_refs_heads_main -->|"OIDC AssumeRole"| aws_role_eu_acct_lattiqa_infra_eu_apply
@@ -74,10 +74,10 @@ export const GOVERNANCE_REPORT_MERMAID = `flowchart LR
   admin["Admin GitHub seul<br/>(bypass 1/1)"]
 
   subgraph meta["Méta-données des hypothèses"]
-    ruleset{{"Ruleset GitHub (main)<br/>PROBLÈME : modifiable seul"}}
-    pubkeys{{"config/quorum-pubkeys.json<br/>compromis par cascade"}}
-    wf{{"infra-apply-run.yml<br/>compromis par cascade"}}
-    aws{{"IAM OIDC & SCP Cedar<br/>compromis par cascade"}}
+    ruleset("Ruleset GitHub (main)<br/>PROBLÈME : modifiable seul")
+    pubkeys("config/quorum-pubkeys.json<br/>compromis par cascade")
+    wf("infra-apply-run.yml<br/>compromis par cascade")
+    aws("IAM OIDC & SCP Cedar<br/>compromis par cascade")
   end
 
   prod(["Déploiement PROD<br/>(Inv1A contourné)"])
