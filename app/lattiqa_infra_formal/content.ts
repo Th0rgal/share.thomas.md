@@ -196,10 +196,9 @@ Les méta-spécifications ([InfraSpec/Governance.lean](${REPO_URL}/blob/${COMMIT
 - **Donnée manquante** : les vrais \`rulesets\`, \`bypass_actors\` et admins de \`Lattiqa/lattiqa-infra\` ne sont pas encore exportés dans \`fixtures/gh-gates-current.json\`.
 - **Cible vérifiée** : si le ruleset de \`main\` passe sous Terraform 2/3 sans bypass admin, \`Inv2\` passe (\`Lattiqa/Assumptions.lean\`).
 
-## 6. Architecture du projet et réutilisation
+## 6. Architecture du projet
 
 - **Socle commun (\`InfraSpec/\`) + CLI (\`Main.lean\`)** : cœur de preuve agnostique (\`Model\`, \`Invariants\`, \`Reachability\`, \`QuorumVerifier\`, \`Assumptions\`, \`Governance\`, \`TfLoader\`, \`GhLoader\`) ; les wrappers d'export/rendu (\`SnapshotExport\`, \`Visualize\`, \`DeliveryLoader\`, \`DiffTests\`) et \`Main.lean\` gardent des adaptations Lattiqa à paramétrer pour un autre projet.
 - **Sources** : génération déterministe depuis les fixtures locales (\`--check-snapshot\`, validation stricte sur la syntaxe IAM gérée) + éléments déclaratifs (\`Config.lean\`, \`Main.lean\`, droits de gouvernance dans \`Assumptions.lean\`).
 - **Preuves & méta-audit** : \`Inv1A\` réfuté sur l'actuel, \`Inv1A\`/\`Inv1B\` + 6 mutants prouvés sur la cible 2/3, corollaire réel sous 7 hypothèses (\`TrustLeaf\`), et méta-audit déclaratif (\`Inv2\` + \`sys.close\`, \`Dominated\` défini en générique mais non instancié).
-- **Réutilisation (4 étapes)** : exporter les JSON, formaliser le threat model (1 page), instancier le dossier projet (en étendant \`Principal\`/\`Guard\`/loaders hors stack Terraform+GitHub+AWS/EKS), puis exécuter \`lake build\` / \`turbo-lean ci-verify\` + \`--check-snapshot\`.
 `

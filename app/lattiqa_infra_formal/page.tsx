@@ -444,7 +444,7 @@ def Dominated (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">6. Architecture du projet et réutilisation</h2>
+      <h2 className="section-heading">6. Architecture du projet</h2>
       <p>
         <strong>Le projet en 6 briques :</strong>
       </p>
@@ -538,39 +538,6 @@ def Dominated (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
         caption="Vue d'ensemble — gris : entrées · bleu : chargement · vert : specs & preuves · indigo : hypothèses · ambre : méta-specs · rouge : méta-audit en échec"
         chart={ARCHITECTURE_OVERVIEW_MERMAID}
       />
-
-      <p>
-        <strong>Reconstruire ça sur un autre système (4 étapes) :</strong> ce socle s&apos;applique
-        directement à une stack <strong>Terraform + GitHub Actions + AWS/EKS</strong> ; pour
-        d&apos;autres stacks, cibles ou attaquants (GitLab, BDD, secrets, repo compromis), il faut
-        étendre <code>Principal</code>, <code>Guard</code>, les loaders et le bundle
-        d&apos;hypothèses, et paramétrer <code>SnapshotExport</code>, <code>Visualize</code> et{' '}
-        <code>Main.lean</code>.
-      </p>
-      <ol>
-        <li>
-          <strong>Exporter les données (JSON) :</strong> état d&apos;infra (
-          <code>terraform show -json</code>), portes CI/déploiement, et — dès qu&apos;exportables —
-          rulesets/admins Git et policies cloud (SCP/Cedar).
-        </li>
-        <li>
-          <strong>Formaliser le threat model (1 page) :</strong> cibles critiques, modèle
-          d&apos;attaquant (ex. 1 utilisateur seul) et coalition légitime (ex. 2/3).
-        </li>
-        <li>
-          <strong>Instancier le dossier projet :</strong> brancher les loaders vers{' '}
-          <code>InfraSystem</code> + <code>--check-snapshot</code>, écrire les preuves de coupe (
-          <code>Inv1A</code>/<code>Inv1B</code>) et les mutants, puis définir les hypothèses (
-          <code>TrustLeaf</code>) et leur registre (<code>TrustLeaf → Assumption</code>).
-        </li>
-        <li>
-          <strong>Exécuter la vérification en CI :</strong> <code>lake build</code> (ou{' '}
-          <code>turbo-lean ci-verify</code>) + <code>&lt;binaire&gt; --check-snapshot</code> pour
-          les preuves (dont <code>Inv2</code> via une zone de coupe fournie), et{' '}
-          <code>--emit-snapshot</code> pour régénérer les graphes et repérer les maillons faibles
-          par recherche bornée (<code>classifyTcb</code>).
-        </li>
-      </ol>
     </article>
   )
 }
