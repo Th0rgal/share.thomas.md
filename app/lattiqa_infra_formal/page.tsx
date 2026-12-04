@@ -189,139 +189,27 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">3. Hypothèses et qui peut les modifier</h2>
+      <h2 className="section-heading">3. Hypothèses (supposées vraies à un instant t)</h2>
       <p>
-        La preuve 1A repose sur <strong>7 hypothèses</strong> unifiées en une seule liste typée (
-        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean`}>
-          InfraSpec/Governance.lean
-        </a>
-        ,{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean`}>Lattiqa/Assumptions.lean</a>
-        ) : chaque fiche associe une <code>TrustCategory</code> (<code>externalRoot</code>,{' '}
-        <code>managedArtifact</code> ou <code>temporaryGap</code>), son support réel, qui peut la
-        modifier, et ce qu&apos;elle ouvre si compromise :
+        La preuve de <code>Inv1A</code> ci-dessous est un <strong>cliché à un instant t</strong> :
+        elle suppose que les <strong>7 hypothèses</strong> de{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean`}>
+          DeploymentFlowTrust
+        </a>{' '}
+        sont vraies au moment du déploiement (clés authentiques dans{' '}
+        <code>config/quorum-pubkeys.json</code>, workflow <code>infra-apply-run.yml</code> intact,
+        AWS applique IAM/EKS, aucun accès Console/API direct, etc.), sans encore vérifier si
+        quelqu&apos;un peut les modifier au fil du temps.
       </p>
 
-      <div className="not-prose" style={{ overflowX: 'auto', margin: '1rem 0 1.5rem' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
-          <thead>
-            <tr style={{ borderBottom: '1px solid currentColor', textAlign: 'left' }}>
-              <th style={{ padding: '0.5rem 0.6rem' }}>Hypothèse</th>
-              <th style={{ padding: '0.5rem 0.6rem' }}>Support réel</th>
-              <th style={{ padding: '0.5rem 0.6rem' }}>Qui peut la modifier</th>
-              <th style={{ padding: '0.5rem 0.6rem' }}>Verdict Lean (Inv2)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
-              <td style={{ padding: '0.5rem 0.6rem' }}><code>sigUnforgeable</code></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Crypto Ed25519</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Personne (hors-bande)</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Racine externe</td>
-            </tr>
-            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
-              <td style={{ padding: '0.5rem 0.6rem' }}><code>ghActionsRunsSigVerifier</code></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}><code>infra-apply-run.yml</code> + ruleset <code>main</code></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Admin seul 1/1 sur le ruleset <em>(modèle déclaratif)</em></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}><strong>Échec (cause racine)</strong></td>
-            </tr>
-            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
-              <td style={{ padding: '0.5rem 0.6rem' }}><code>pubKeysAuthentic</code></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}><code>config/quorum-pubkeys.json</code> + clés A/B/C</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Commit <code>main</code> (2/3 PR)</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
-            </tr>
-            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
-              <td style={{ padding: '0.5rem 0.6rem' }}><code>awsEnforcesIamAndRbac</code></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Trust policies IAM + noyau AWS</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Terraform (<code>infra-apply-run.yml</code>)</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
-            </tr>
-            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
-              <td style={{ padding: '0.5rem 0.6rem' }}><code>noAwsOutOfBandBypass</code></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>SCP / Cedar <em>(temporaire avant import)</em></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Terraform (<code>infra-apply-run.yml</code>)</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
-            </tr>
-            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
-              <td style={{ padding: '0.5rem 0.6rem' }}><code>appCannotSubstituteInfra</code></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Hook quorum ArgoCD (<code>lattiqa-tools</code>)</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Terraform (<code>infra-apply-run.yml</code>)</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
-            </tr>
-            <tr>
-              <td style={{ padding: '0.5rem 0.6rem' }}><code>tfAndLoaderSound</code></td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>CI <code>lattiqa-verify</code> &amp; fixtures</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Commit <code>main</code> (2/3 PR)</td>
-              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <LeanCodeBlock
-        title="Lattiqa/Assumptions.lean (les 7 hypothèses et leurs méta-données)"
-        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean#L46-L76`}
-        code={`def lattiqaAssumptions (rulesetWriter : Rule) : List Assumption := [
-  { id := "sigUnforgeable",          category := .externalRoot,    support := "Crypto Ed25519" },
-  { id := "ghActionsRunsSigVerifier",category := .managedArtifact, support := "infra-apply-run.yml + ruleset main",
-    artifact := some "main-ruleset", modifiedBy := [rulesetWriter], breaks := [infraMainBranch] },
-  { id := "pubKeysAuthentic",        category := .managedArtifact, support := "config/quorum-pubkeys.json + clés A/B/C",
-    artifact := some "quorum-pubkeys.json", modifiedBy := [commitOnMain "quorum-pubkeys.json"], breaks := [infraApplyWf] },
-  { id := "awsEnforcesIamAndRbac",   category := .managedArtifact, support := "Trust policies IAM + noyau AWS",
-    artifact := some "iam-trust-apply", modifiedBy := [tfManages "iam-trust-apply"], breaks := prodApplyRoles },
-  { id := "noAwsOutOfBandBypass",    category := .temporaryGap,    support := "SCP / Cedar (temporaire avant import)",
-    artifact := some "aws-cedar-scp", modifiedBy := [tfManages "aws-cedar-scp"], breaks := prodClusterNodes },
-  { id := "appCannotSubstituteInfra",category := .managedArtifact, support := "Hook quorum ArgoCD (lattiqa-tools)",
-    artifact := some "argocd-quorum-hook", modifiedBy := [tfManages "argocd-quorum-hook"], breaks := prodClusterNodes },
-  { id := "tfAndLoaderSound",        category := .managedArtifact, support := "CI lattiqa-verify & fixtures",
-    artifact := some "lattiqa-verify-ci", modifiedBy := [commitOnMain "lattiqa-verify-ci"], breaks := [infraApplyWf] }
-]`}
-      />
-
       <ZoomableMermaid
-        caption="Arbre des 7 hypothèses (compilé depuis Lattiqa/Assumptions.lean)"
+        caption="Les 7 hypothèses supposées vraies à l'instant t (DeploymentFlowTrust)"
         chart={ASSUMPTIONS_TREE_MERMAID}
       />
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">4. Méta-gouvernance : rapport de l&apos;agent (non prouvé)</h2>
-      <p>
-        <strong>Constat :</strong> l&apos;agent n&apos;a pas réussi à prouver le méta-invariant{' '}
-        <code>Inv2</code> (« modifier ce qui soutient une hypothèse est au moins aussi difficile que
-        de déployer en prod ») sur l&apos;état actuel.
-      </p>
-      <ul>
-        <li>
-          <strong>Scénario d&apos;attaque trouvé par Lean :</strong> un admin GitHub seul modifie le{' '}
-          <code>ruleset</code> de <code>main</code> → pousse sur <code>main</code> → remplace{' '}
-          <code>config/quorum-pubkeys.json</code> ou retire la vérif de{' '}
-          <code>infra-apply-run.yml</code> → obtient un token OIDC valide → déploie en prod (
-          <code>govBypass_violates_inv2</code>, <code>govBypass_closure_violates_1A</code>).
-        </li>
-        <li>
-          <strong>Donnée manquante :</strong> les vrais <code>rulesets</code>,{' '}
-          <code>bypass_actors</code> et admins de <code>Lattiqa/lattiqa-infra</code> ne sont pas
-          encore exportés dans <code>fixtures/gh-gates-current.json</code> ; le tableau et le schéma
-          ci-dessus modélisent donc ce risque de façon déclarative.
-        </li>
-        <li>
-          <strong>Pour faire passer la preuve :</strong> exporter les vrais réglages GitHub et
-          sortir la vérification 2/3 du contrôle d&apos;un admin GitHub unique (ex. broker de
-          vérification côté AWS, ou <code>ruleset</code> sous Terraform 2/3 + compte Org Owner
-          break-glass).
-        </li>
-      </ul>
-
-      <ZoomableMermaid
-        caption="Méta-données des hypothèses — rouge : point faible / impact · ambre : cascade · gris : racine externe"
-        chart={GOVERNANCE_REPORT_MERMAID}
-      />
-
-      <hr className="qr-divider" />
-
-      <h2 className="section-heading">5. La preuve en Lean 4 (justification de l&apos;agent)</h2>
+      <h2 className="section-heading">4. La preuve en Lean 4 (justification de l&apos;agent)</h2>
       <p>
         La règle 1A porte sur tout utilisateur (<code>∀ u : String</code>), tout chemin de longueur
         arbitraire dans le graphe et toute tentative de rejouer sa propre signature (
@@ -408,6 +296,137 @@ theorem loaded_deployFlow_target_realWorld_safe
     ∀ u : String,
       ¬ (ghActionGatedApply [u] ∨ pipelineDeploy [u] ∨ awsConsoleOrApiBypass [u] ∨ appInfraSubstitution [u]) :=
   realWorld_deployment_safe hTrust (by decide) loaded_deployFlow_target_satisfies_1A`}
+      />
+
+      <hr className="qr-divider" />
+
+      <h2 className="section-heading">5. Méta-spécifications : auditer les hypothèses (rapport de l&apos;agent — non prouvé)</h2>
+      <p>
+        La preuve précédente garantit la sécurité <em>à l&apos;instant t</em>, mais ne dit pas si
+        les hypothèses elles-mêmes sont solides dans le temps. Les{' '}
+        <strong>méta-spécifications</strong> (
+        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean`}>
+          InfraSpec/Governance.lean
+        </a>
+        ,{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean`}>Lattiqa/Assumptions.lean</a>
+        ) servent à auditer ces hypothèses elles-mêmes :
+      </p>
+      <ul>
+        <li>
+          <strong>Repérer les hypothèses qui se cassent entre elles :</strong> si un acteur seul
+          peut modifier le support d&apos;une hypothèse (ex. le <code>ruleset</code> de{' '}
+          <code>main</code>), cela invalide en cascade d&apos;autres hypothèses supposées vraies (
+          <code>quorum-pubkeys.json</code>, <code>infra-apply-run.yml</code>, policies IAM).
+        </li>
+        <li>
+          <strong>Vérifier que modifier une hypothèse est au moins aussi dur que ce qu&apos;elle protège</strong>{' '}
+          (méta-invariant <code>Inv2</code> : aucun utilisateur seul ne doit pouvoir altérer un
+          artefact critique).
+        </li>
+        <li>
+          <strong>Classer honnêtement ce qui est prouvable ou non :</strong> chaque hypothèse est
+          rangée dans une <code>TrustCategory</code> — <code>managedArtifact</code> (modifiable via
+          Git/API, vérifié par <code>Inv2</code>), <code>temporaryGap</code> (non encore importé,
+          ex. Cedar / rulesets live) ou <code>externalRoot</code> (racine irréductible hors-bande,
+          ex. Ed25519).
+        </li>
+      </ul>
+
+      <div className="not-prose" style={{ overflowX: 'auto', margin: '1rem 0 1.5rem' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid currentColor', textAlign: 'left' }}>
+              <th style={{ padding: '0.5rem 0.6rem' }}>Hypothèse</th>
+              <th style={{ padding: '0.5rem 0.6rem' }}>Support réel</th>
+              <th style={{ padding: '0.5rem 0.6rem' }}>Qui peut la modifier</th>
+              <th style={{ padding: '0.5rem 0.6rem' }}>Verdict Lean (Inv2)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>sigUnforgeable</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Crypto Ed25519</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Personne (hors-bande)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Racine externe</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>ghActionsRunsSigVerifier</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>infra-apply-run.yml</code> + ruleset <code>main</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Admin seul 1/1 sur le ruleset <em>(modèle déclaratif)</em></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}><strong>Échec (cause racine)</strong></td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>pubKeysAuthentic</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>config/quorum-pubkeys.json</code> + clés A/B/C</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Commit <code>main</code> (2/3 PR)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>awsEnforcesIamAndRbac</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Trust policies IAM + noyau AWS</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Terraform (<code>infra-apply-run.yml</code>)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>noAwsOutOfBandBypass</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>SCP / Cedar <em>(temporaire avant import)</em></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Terraform (<code>infra-apply-run.yml</code>)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>appCannotSubstituteInfra</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Hook quorum ArgoCD (<code>lattiqa-tools</code>)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Terraform (<code>infra-apply-run.yml</code>)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+            <tr>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>tfAndLoaderSound</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>CI <code>lattiqa-verify</code> &amp; fixtures</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Commit <code>main</code> (2/3 PR)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <LeanCodeBlock
+        title="Lattiqa/Assumptions.lean (les 7 hypothèses et leurs méta-données)"
+        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean#L46-L76`}
+        code={`def lattiqaAssumptions (rulesetWriter : Rule) : List Assumption := [
+  { id := "sigUnforgeable",          category := .externalRoot,    support := "Crypto Ed25519" },
+  { id := "ghActionsRunsSigVerifier",category := .managedArtifact, support := "infra-apply-run.yml + ruleset main",
+    artifact := some "main-ruleset", modifiedBy := [rulesetWriter], breaks := [infraMainBranch] },
+  { id := "pubKeysAuthentic",        category := .managedArtifact, support := "config/quorum-pubkeys.json + clés A/B/C",
+    artifact := some "quorum-pubkeys.json", modifiedBy := [commitOnMain "quorum-pubkeys.json"], breaks := [infraApplyWf] },
+  { id := "awsEnforcesIamAndRbac",   category := .managedArtifact, support := "Trust policies IAM + noyau AWS",
+    artifact := some "iam-trust-apply", modifiedBy := [tfManages "iam-trust-apply"], breaks := prodApplyRoles },
+  { id := "noAwsOutOfBandBypass",    category := .temporaryGap,    support := "SCP / Cedar (temporaire avant import)",
+    artifact := some "aws-cedar-scp", modifiedBy := [tfManages "aws-cedar-scp"], breaks := prodClusterNodes },
+  { id := "appCannotSubstituteInfra",category := .managedArtifact, support := "Hook quorum ArgoCD (lattiqa-tools)",
+    artifact := some "argocd-quorum-hook", modifiedBy := [tfManages "argocd-quorum-hook"], breaks := prodClusterNodes },
+  { id := "tfAndLoaderSound",        category := .managedArtifact, support := "CI lattiqa-verify & fixtures",
+    artifact := some "lattiqa-verify-ci", modifiedBy := [commitOnMain "lattiqa-verify-ci"], breaks := [infraApplyWf] }
+]`}
+      />
+
+      <p>
+        <strong>Rapport de l&apos;agent (non prouvé) :</strong> l&apos;agent n&apos;a pas réussi à
+        prouver <code>Inv2</code> sur l&apos;état actuel. Scénario trouvé par Lean : un admin GitHub
+        seul modifie le <code>ruleset</code> de <code>main</code> → pousse sur <code>main</code> →
+        remplace <code>config/quorum-pubkeys.json</code> ou retire la vérif de{' '}
+        <code>infra-apply-run.yml</code> → obtient un token OIDC valide → déploie en prod (
+        <code>govBypass_violates_inv2</code>, <code>govBypass_closure_violates_1A</code>). Les vrais{' '}
+        <code>rulesets</code> et admins GitHub n&apos;étant pas encore exportés dans{' '}
+        <code>fixtures/gh-gates-current.json</code>, ce risque reste modélisé de façon déclarative ;
+        pour faire passer <code>Inv2</code>, il faut exporter ces réglages et sortir la vérification
+        2/3 du contrôle d&apos;un admin GitHub unique (ex. broker AWS ou <code>ruleset</code> sous
+        Terraform 2/3 + compte Org Owner break-glass).
+      </p>
+
+      <ZoomableMermaid
+        caption="Méta-données des hypothèses — rouge : point faible / impact · ambre : cascade · gris : racine externe"
+        chart={GOVERNANCE_REPORT_MERMAID}
       />
     </article>
   )

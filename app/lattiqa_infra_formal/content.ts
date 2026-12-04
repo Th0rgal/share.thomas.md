@@ -137,20 +137,20 @@ ${DEPLOY_FLOW_MERMAID}
 - **1A** : \`Inv1A_NoSingleUserProdDeploy\` (un utilisateur seul ne peut pas déployer en prod).
 - **1B** : \`Inv1B_QuorumCanProdDeploy\` (2 opérateurs sur 3 peuvent déployer sur les 3 clusters).
 
-## 3. Hypothèses
+## 3. Hypothèses (supposées vraies à un instant t)
 
 \`\`\`mermaid
 ${ASSUMPTIONS_TREE_MERMAID}
 \`\`\`
 
-## 4. Méta-gouvernance : rapport de l'agent (non prouvé)
+## 4. La preuve en Lean 4 (justification de l'agent)
 
-L'agent n'a pas réussi à prouver le méta-invariant \`Inv2\` (« modifier ce qui soutient une hypothèse est au moins aussi difficile que de déployer en prod ») sur l'état actuel :
+Voir [Lattiqa/Proofs.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean) et [InfraSpec/Assumptions.lean](${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean).
+
+## 5. Méta-spécifications : auditer les hypothèses (rapport de l'agent — non prouvé)
+
+Les méta-spécifications ([InfraSpec/Governance.lean](${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean), [Lattiqa/Assumptions.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean)) vérifient si les hypothèses ne se cassent pas entre elles et si modifier une hypothèse est au moins aussi difficile que de déployer en prod (\`Inv2\`) :
 - **Point faible modélisé (rouge)** : si un admin GitHub seul peut modifier le \`ruleset\` de \`main\`, \`Inv1A\` reste vert mais \`Inv2\` échoue (\`govBypass_violates_inv2\`). Scénario : admin seul → modifie le ruleset \`main\` → remplace \`config/quorum-pubkeys.json\` ou retire la vérif de \`infra-apply-run.yml\` → obtient un token OIDC valide → déploie en prod.
 - **Donnée manquante** : les vrais \`rulesets\`, \`bypass_actors\` et admins de \`Lattiqa/lattiqa-infra\` ne sont pas encore exportés dans \`fixtures/gh-gates-current.json\`.
 - **Cible vérifiée** : si le ruleset de \`main\` passe sous Terraform 2/3 sans bypass admin, \`Inv2\` passe (\`Lattiqa/Assumptions.lean\`).
-
-## 5. La preuve en Lean 4 (justification de l'agent)
-
-Voir [Lattiqa/Proofs.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean), [Lattiqa/Assumptions.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean) et [InfraSpec/Governance.lean](${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean).
 `
