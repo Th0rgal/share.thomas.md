@@ -137,22 +137,29 @@ def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraS
       />
 
       <p>
-        <strong>Comment tout est combiné :</strong>{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/Main.lean`}>Main.lean</a> lit{' '}
-        <code>lattiqaSources</code> et <code>prodClusters</code> depuis{' '}
-        <code>Lattiqa/Config.lean</code>, exécute <code>TfLoader</code> et <code>GhLoader</code>{' '}
-        pour produire <code>loadedDeployFlowCurrent</code>, puis génère{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/LoadedSnapshot.lean`}>
-          Lattiqa/LoadedSnapshot.lean
-        </a>{' '}
-        où <code>loadedDeployFlowTarget := applyDeployQuorumPatch prodQuorumPolicy loadedDeployFlowCurrent</code>{' '}
-        (vue tableau :{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md`}>LOADED_MODEL_REVIEW.md</a>).{' '}
-        <code>turbo-lean build</code> compile le binaire <code>lattiqa-verify</code> (placé dans{' '}
-        <code>.lake/build/bin/</code> par compatibilité de layout, <code>turbo-lean</code>{' '}
-        n&apos;ayant pas de sous-commande <code>exe</code>) et <code>--check-snapshot</code>{' '}
-        vérifie en CI qu&apos;il n&apos;y a aucune dérive.
+        <strong>Comment tout est combiné :</strong>
       </p>
+      <ul>
+        <li>
+          <a href={`${REPO_URL}/blob/${COMMIT}/Main.lean`}>Main.lean</a> lit les sources et clusters
+          dans <code>Lattiqa/Config.lean</code>, lance <code>TfLoader</code> et{' '}
+          <code>GhLoader</code>, et génère{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/LoadedSnapshot.lean`}>
+            Lattiqa/LoadedSnapshot.lean
+          </a>{' '}
+          (vue tableau :{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md`}>LOADED_MODEL_REVIEW.md</a>).
+        </li>
+        <li>
+          Dans ce snapshot, <code>loadedDeployFlowTarget</code> applique{' '}
+          <code>applyDeployQuorumPatch</code> au graphe chargé.
+        </li>
+        <li>
+          <code>turbo-lean build</code> compile <code>lattiqa-verify</code> et{' '}
+          <code>--check-snapshot</code> vérifie en CI qu&apos;il n&apos;y a aucune dérive entre les
+          JSON et le code Lean.
+        </li>
+      </ul>
 
       <ZoomableMermaid
         caption="Modèle chargé — Déploiement Terraform"
@@ -191,20 +198,23 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <h2 className="section-heading">3. Hypothèses (supposées vraies à un instant t)</h2>
       <p>
-        La preuve de <code>Inv1A</code> ci-dessous est un <strong>cliché à un instant t</strong> :
-        elle exige en entrée la structure{' '}
+        La preuve de <code>Inv1A</code> est de la forme{' '}
+        <strong>
+          « si ces 7 hypothèses sont vraies à l&apos;instant <em>t</em>, alors un utilisateur seul
+          ne peut pas déployer en prod »
+        </strong>
+        . Ce sont des prémisses non prouvées (regroupées dans{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean#L63-L165`}>
           DeploymentFlowTrust
-        </a>{' '}
-        qui regroupe <strong>7 hypothèses</strong> (indexées par <code>inductive TrustLeaf</code> et
-        prouvées équivalentes par <code>deploymentFlowTrust_iff_all_leaves</code>), supposées vraies
-        au moment du déploiement sans encore vérifier qui peut les modifier dans le temps :
+        </a>
+        ) qui relient le graphe Lean au monde réel, sans encore vérifier qui peut les modifier dans
+        le temps :
       </p>
 
       <LeanCodeBlock
-        title="InfraSpec/Assumptions.lean (les 7 hypothèses exigées par la preuve Inv1A)"
+        title="InfraSpec/Assumptions.lean (les 7 hypothèses non prouvées en entrée de Inv1A)"
         href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean#L63-L165`}
-        code={`-- Index exhaustif des 7 feuilles de DeploymentFlowTrust (prouvé équivalent par deploymentFlowTrust_iff_all_leaves)
+        code={`-- Les 7 prémisses de DeploymentFlowTrust (une même liste partagée avec les méta-spécifications en section 5)
 inductive TrustLeaf where
   | sigUnforgeable           -- 1. Impossible de forger la signature Ed25519 d'un autre
   | pubKeysAuthentic         -- 2. Les clés de quorum-pubkeys.json appartiennent bien à A, B, C
