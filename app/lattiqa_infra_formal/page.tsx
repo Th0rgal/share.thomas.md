@@ -338,63 +338,32 @@ theorem loaded_deployFlow_target_realWorld_safe
 
       <h2 className="section-heading">5. Méta-spécifications : auditer les hypothèses (rapport de l&apos;agent — non prouvé)</h2>
       <p>
-        La preuve précédente garantit la sécurité <em>à l&apos;instant t</em>, mais ne dit pas si
-        les hypothèses elles-mêmes sont solides dans le temps. Les{' '}
-        <strong>méta-spécifications</strong> (
+        La preuve précédente vaut <em>à l&apos;instant t</em>. Les deux méta-spécifications dans{' '}
         <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean`}>
           InfraSpec/Governance.lean
-        </a>
-        ,{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean`}>Lattiqa/Assumptions.lean</a>
-        ) servent à auditer ces hypothèses elles-mêmes :
-      </p>
-      <ul>
-        <li>
-          <strong>Repérer les hypothèses qui se cassent entre elles :</strong> si un acteur seul
-          peut modifier le support d&apos;une hypothèse (ex. le <code>ruleset</code> de{' '}
-          <code>main</code>), cela invalide en cascade d&apos;autres hypothèses supposées vraies (
-          <code>quorum-pubkeys.json</code>, <code>infra-apply-run.yml</code>, policies IAM).
-        </li>
-        <li>
-          <strong>Vérifier que modifier une hypothèse est au moins aussi dur que ce qu&apos;elle protège</strong>{' '}
-          (méta-invariants <code>Inv2</code> et <code>Dominated</code> : aucun utilisateur seul ne
-          doit pouvoir altérer un artefact critique).
-        </li>
-      </ul>
-      <p>
-        <strong>En entrée (classification déclarative, hors preuve) :</strong> chaque hypothèse est
-        rangée manuellement dans une <code>TrustCategory</code> — <code>managedArtifact</code>{' '}
-        (modifiable via Git/API, vérifié par <code>Inv2</code>), <code>temporaryGap</code> (non
-        encore importé, ex. Cedar / rulesets live) ou <code>externalRoot</code> (racine hors-bande,
-        ex. Ed25519). Lean contrôle la cohérence interne (<code>rootsIrreducible</code>,{' '}
-        <code>ungoverned = []</code>), mais ne peut pas prouver qu&apos;un fichier modifiable
-        n&apos;a pas été classé à tort en <code>externalRoot</code> : cette frontière reste un audit
-        humain.
+        </a>{' '}
+        vérifient si les hypothèses peuvent être altérées ou se casser entre elles (en prenant en
+        entrée une classification déclarative{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean#L44-L82`}>
+          <code>Lattiqa/Assumptions.lean</code>
+        </a>{' '}
+        qui sépare artefacts modifiables et racines externes, auditée humainement) :
       </p>
 
       <LeanCodeBlock
-        title="InfraSpec/Governance.lean (les méta-spécifications formelles)"
+        title="InfraSpec/Governance.lean (les 2 méta-spécifications formelles)"
         href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean#L21-L82`}
-        code={`-- Préordre « au moins aussi difficile » : toute coalition qui atteint a atteint déjà b
-def AtLeastAsHard (sys : InfraSystem) (a b : Principal) : Prop :=
-  ∀ actors : List String, Reachable sys actors a → Reachable sys actors b
-
--- Fermeture par effet domino : modifier un artefact a ouvre tout g ∈ a.grants
-def InfraSystem.close (sys : InfraSystem) (reg : TcbRegistry) : InfraSystem :=
-  { sys with rules := sys.rules ++ breachRules reg }
-
--- Méta-spec 2A (Inv2) : aucun utilisateur seul ne peut modifier un artefact qui soutient une hypothèse
+        code={`-- Méta-spec 2A (Inv2) : aucun utilisateur seul ne peut modifier un artefact qui soutient une hypothèse
 def Inv2_NoSingleUserTcbMutation (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
   ∀ a ∈ reg, ∀ u : String, ¬ Reachable sys [u] (.tcb a.id)
 
--- Méta-spec 2B (Dominance) : modifier un artefact est au moins aussi difficile que ce qu'il protège
+-- Méta-spec 2B (Dominance) : modifier un artefact a est au moins aussi difficile que ce qu'il protège (g)
+-- (toute coalition qui atteint .tcb a.id atteignait déjà g)
 def Dominated (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
-  ∀ a ∈ reg, ∀ g ∈ a.grants, AtLeastAsHard sys (.tcb a.id) g
+  ∀ a ∈ reg, ∀ g ∈ a.grants, ∀ actors, Reachable sys actors (.tcb a.id) → Reachable sys actors g
 
--- Robustesse : si Inv1A et Inv2 tiennent, aucune chaîne de mutations par [u] n'atteint la prod
-theorem inv1A_robust (sys : InfraSystem) (reg : TcbRegistry)
-    (h1A : Inv1A_NoSingleUserProdDeploy sys) (h2 : Inv2_NoSingleUserTcbMutation sys reg) :
-    ∀ u s, Evolves reg [u] sys s → ¬ ReachesProdDeploy s [u]`}
+-- Effet domino : sys.close reg ajoute les flèches de compromission (.tcb a.id → g) pour détecter
+-- si modifier une hypothèse permet d'en casser d'autres jusqu'à la prod (inv1A_robust).`}
       />
 
       <div className="not-prose" style={{ overflowX: 'auto', margin: '1rem 0 1.5rem' }}>
@@ -454,50 +423,17 @@ theorem inv1A_robust (sys : InfraSystem) (reg : TcbRegistry)
         </table>
       </div>
 
-      <LeanCodeBlock
-        title="Lattiqa/Assumptions.lean (fonction totale TrustLeaf → Assumption, vérifiée au typage)"
-        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean#L44-L82`}
-        code={`-- Fonction totale : Lean refuse de compiler si une des 7 feuilles de TrustLeaf manque
-def lattiqaAssumption (rulesetWriter : Rule) : TrustLeaf → Assumption
-  | .sigUnforgeable =>
-      { id := "sigUnforgeable", category := .externalRoot, support := "Crypto Ed25519" }
-  | .ghActionsRunsSigVerifier =>
-      { id := "ghActionsRunsSigVerifier", category := .managedArtifact, support := "infra-apply-run.yml + ruleset main",
-        artifact := some "main-ruleset", modifiedBy := [rulesetWriter], breaks := [infraMainBranch] }
-  | .pubKeysAuthentic =>
-      { id := "pubKeysAuthentic", category := .managedArtifact, support := "config/quorum-pubkeys.json + clés A/B/C",
-        artifact := some "quorum-pubkeys.json", modifiedBy := [commitOnMain "quorum-pubkeys.json"], breaks := [infraApplyWf] }
-  | .awsEnforcesIamAndRbac =>
-      { id := "awsEnforcesIamAndRbac", category := .managedArtifact, support := "Trust policies IAM + noyau AWS",
-        artifact := some "iam-trust-apply", modifiedBy := [tfManages "iam-trust-apply"], breaks := prodApplyRoles }
-  | .noAwsOutOfBandBypass =>
-      { id := "noAwsOutOfBandBypass", category := .temporaryGap, support := "SCP / Cedar (temporaire avant import)",
-        artifact := some "aws-cedar-scp", modifiedBy := [tfManages "aws-cedar-scp"], breaks := prodClusterNodes }
-  | .appCannotSubstituteInfra =>
-      { id := "appCannotSubstituteInfra", category := .managedArtifact, support := "Hook quorum ArgoCD (lattiqa-tools)",
-        artifact := some "argocd-quorum-hook", modifiedBy := [tfManages "argocd-quorum-hook"], breaks := prodClusterNodes }
-  | .tfAndLoaderSound =>
-      { id := "tfAndLoaderSound", category := .managedArtifact, support := "CI lattiqa-verify & fixtures",
-        artifact := some "lattiqa-verify-ci", modifiedBy := [commitOnMain "lattiqa-verify-ci"], breaks := [infraApplyWf] }
-
-def lattiqaAssumptions (rulesetWriter : Rule) : List Assumption :=
-  assumptionsFromMap TrustLeaf.all (lattiqaAssumption rulesetWriter)`}
-      />
-
       <p>
         <strong>Constat de l&apos;agent (non prouvé) :</strong> <code>Inv2</code> échoue sur le
-        modèle déclaratif — un admin GitHub seul modifie le <code>ruleset</code> de{' '}
-        <code>main</code> → pousse sur <code>main</code> → remplace{' '}
+        modèle déclaratif (
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean`}>Lattiqa/Assumptions.lean</a>
+        ) : un admin GitHub seul modifie le <code>ruleset</code> de <code>main</code> → remplace{' '}
         <code>config/quorum-pubkeys.json</code> ou retire la vérif de{' '}
-        <code>infra-apply-run.yml</code> → obtient un token OIDC valide → déploie en prod (
-        <code>govBypass_violates_inv2</code>, <code>govBypass_closure_violates_1A</code>). Pour
-        faire passer la preuve en conditions réelles : exporter les vrais <code>rulesets</code> et
-        admins dans <code>fixtures/gh-gates-current.json</code>, et sortir la vérification 2/3 du
-        contrôle d&apos;un admin GitHub unique (ex. broker AWS, ou <code>ruleset</code> sous
-        Terraform 2/3 + compte Org Owner break-glass). Le tableau ci-dessus et les graphes sont
-        générés directement depuis <code>lattiqaAssumption</code> (vérifiés par{' '}
-        <code>--check-snapshot</code> dans{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md`}>LOADED_MODEL_REVIEW.md</a>).
+        <code>infra-apply-run.yml</code> → déploie en prod via OIDC. Pour passer la preuve en
+        conditions réelles : exporter les vrais <code>rulesets</code>/admins dans{' '}
+        <code>fixtures/gh-gates-current.json</code> et sortir la vérif 2/3 du contrôle d&apos;un
+        admin GitHub unique (ex. broker AWS, ou <code>ruleset</code> sous Terraform 2/3 + compte
+        Org Owner break-glass).
       </p>
 
       <ZoomableMermaid
