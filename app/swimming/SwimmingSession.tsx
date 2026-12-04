@@ -1,482 +1,788 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import BenchmarkTable from './BenchmarkTable'
-import BodyReplay from './BodyReplay'
-import { LoopSplitsChart, Spo2Card, TimelineChart } from './Charts'
+import MuscleStrip from './MuscleStrip'
 import {
+  COCO_BONES,
+  PHASE_LABELS,
   elapsed,
-  parseImportedSession,
+  nearest,
   type LoopPoseFile,
   type LoopPoseFrame,
-  type Sample,
-  type SwimmingSessionData,
 } from './session'
-import { DEFAULT_SWIMMING_SESSION } from './sessionData'
+import {
+  CHAPTERS_V5_URL,
+  CONTINUOUS_VIDEO_URL,
+  DEFAULT_SWIMMING_SESSION,
+  SWM5_BIN_URL,
+} from './sessionData'
+import {
+  FALLBACK_CHAPTERS_V5,
+  buildFallbackSwm5FromLegacyLoops,
+  createEmptySwm5Sample,
+  decodeSwm5,
+  findChapterAtMediaTime,
+  mediaTimeToSessionTime,
+  sampleSwm5AtMediaTime,
+  sessionTimeToMediaTime,
+  type ChapterV5,
+  type ChaptersV5Manifest,
+  type MuscleGroupIdV5,
+  type Swm5Sample,
+  type Swm5Stream,
+} from './sessionV5'
 
-const clockFmt = new Intl.DateTimeFormat('fr-FR', {
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  timeZone: 'Europe/Lisbon',
+const SwimmerWebGL = dynamic(() => import('./SwimmerWebGL'), {
+  ssr: false,
+  loading: () => <div className="swim-v5-webgl swim-v5-webgl-placeholder" />,
 })
 
-const dateFmt = new Intl.DateTimeFormat('fr-FR', {
-  dateStyle: 'long',
-  timeZone: 'Europe/Lisbon',
-})
+const SPEEDS = [0.25, 0.5, 1] as const
+type PlaybackSpeed = (typeof SPEEDS)[number]
+
+type VideoWithRVFC = HTMLVideoElement & {
+  requestVideoFrameCallback?: (
+    cb: (now: DOMHighResTimeStamp, metadata: { mediaTime: number; presentedFrames: number }) => void,
+  ) => number
+  cancelVideoFrameCallback?: (handle: number) => void
+}
 
 export default function SwimmingSession() {
-  const [session, setSession] = useState<SwimmingSessionData>(DEFAULT_SWIMMING_SESSION)
-  const [activeLoopIdx, setActiveLoopIdx] = useState(0)
-  const [cursor, setCursor] = useState(DEFAULT_SWIMMING_SESSION.loops[0]?.start ?? 0)
-  const [ouraOffset, setOuraOffset] = useState(0)
-  const [videoUrl, setVideoUrl] = useState<string>()
-  const [loopClipUrls, setLoopClipUrls] = useState<Record<number, string>>({})
-  const [importError, setImportError] = useState('')
-  const [loadedVideoLabel, setLoadedVideoLabel] = useState('')
-  const poseCacheRef = useRef<Map<number, LoopPoseFrame[]>>(new Map())
-  const [loadedPoses, setLoadedPoses] = useState<Record<number, LoopPoseFrame[]>>({})
-  const [loadingPoses, setLoadingPoses] = useState(false)
+  const session = DEFAULT_SWIMMING_SESSION
 
-  // Clean up object URLs on unmount
+  const [chaptersManifest, setChaptersManifest] = useState<ChaptersV5Manifest>(FALLBACK_CHAPTERS_V5)
+  const [swm5Stream, setSwm5Stream] = useState<Swm5Stream | null>(null)
+  const [usingFallbackPoses, setUsingFallbackPoses] = useState(false)
+  const legacyLoopsRef = useRef<Record<number, LoopPoseFrame[]>>({})
+  const fetchedLegacySetRef = useRef<Set<number>>(new Set())
+
+  // Single persistent video state (1.0x default!)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const calageCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const scrubberRef = useRef<HTMLDivElement | null>(null)
+
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [speed, setSpeed] = useState<PlaybackSpeed>(1)
+  const [mediaTime, setMediaTime] = useState(0)
+  const [showCalage, setShowCalage] = useState(false)
+
+  // Transparent fallback ONLY if CONTINUOUS_VIDEO_URL 404s before final Blob upload
+  const [videoFallbackMode, setVideoFallbackMode] = useState(false)
+  const [fallbackLoopNum, setFallbackLoopNum] = useState(1)
+  const pendingFallbackOffsetRef = useRef<number | null>(null)
+
+  // Bidirectional 3D <-> MuscleStrip spotlight state
+  const [highlightedMuscle, setHighlightedMuscle] = useState<MuscleGroupIdV5 | null>(null)
+  const [lockedMuscle, setLockedMuscle] = useState<MuscleGroupIdV5 | null>(null)
+
+  // Scrubber hover tooltip state
+  const [hoverInfo, setHoverInfo] = useState<{ xPct: number; chapter: ChapterV5; mediaT: number } | null>(null)
+
+  const chapters = chaptersManifest.loops
+  const totalMontageS = chaptersManifest.totalMontageDurationS || 562.733333
+  const ouraDurationS = chaptersManifest.ouraSessionDurationS || session.duration
+
+  // Live mutable refs for zero-lag 60-120Hz WebGL sampling & RVFC sync
+  const streamRef = useRef<Swm5Stream | null>(null)
+  const chaptersRef = useRef<readonly ChapterV5[]>(chapters)
+  const showCalageRef = useRef(showCalage)
+  const videoFallbackRef = useRef(videoFallbackMode)
+  const fallbackLoopRef = useRef(fallbackLoopNum)
+  const liveSampleRef = useRef<Swm5Sample>(createEmptySwm5Sample())
+  const uiSampleRef = useRef<Swm5Sample>(createEmptySwm5Sample())
+  const [uiSample, setUiSample] = useState<Swm5Sample | null>(null)
+
+  streamRef.current = swm5Stream
+  chaptersRef.current = chapters
+  showCalageRef.current = showCalage
+  videoFallbackRef.current = videoFallbackMode
+  fallbackLoopRef.current = fallbackLoopNum
+
+  // 1. Load chapters_v5.json and session_v5.bin on mount (with non-destructive fallback guard)
   useEffect(() => {
-    return () => {
-      if (videoUrl) URL.revokeObjectURL(videoUrl)
-    }
-  }, [videoUrl])
-
-  useEffect(() => {
-    return () => {
-      Object.values(loopClipUrls).forEach(u => URL.revokeObjectURL(u))
-    }
-  }, [loopClipUrls])
-
-  // Keyboard navigation across loops (ArrowLeft / ArrowRight)
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-      if (e.key === 'ArrowRight') {
-        setActiveLoopIdx(i => Math.min(session.loops.length - 1, i + 1))
-      } else if (e.key === 'ArrowLeft') {
-        setActiveLoopIdx(i => Math.max(0, i - 1))
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [session.loops.length])
-
-  const activeLoop = session.loops[activeLoopIdx] ?? session.loops[0]
-
-  // Lazy-load per-loop full-frame pose+muscle JSON with AbortController, loop-key guard, and idx +- 1 prefetch
-  useEffect(() => {
-    const base = session.posesBaseUrl
-    const lpNum = activeLoop?.loop
-    if (!base || !lpNum) return
-    if (session.posesByLoop[String(lpNum)]?.length) return
-    if (poseCacheRef.current.has(lpNum)) return
-
     const ctrl = new AbortController()
-    setLoadingPoses(true)
-    const pad2 = String(lpNum).padStart(2, '0')
-    fetch(`${base}/loop_${pad2}.json`, { signal: ctrl.signal })
-      .then(r => (r.ok ? (r.json() as Promise<LoopPoseFile>) : Promise.reject(new Error(`HTTP ${r.status}`))))
+
+    fetch(CHAPTERS_V5_URL, { signal: ctrl.signal })
+      .then(r => (r.ok ? (r.json() as Promise<ChaptersV5Manifest>) : null))
       .then(data => {
-        if (ctrl.signal.aborted || data.loop !== lpNum) return
-        poseCacheRef.current.set(lpNum, data.frames)
-        setLoadedPoses(prev => ({ ...prev, [lpNum]: data.frames }))
+        if (data && Array.isArray(data.loops) && data.loops.length > 0 && !ctrl.signal.aborted) {
+          setChaptersManifest(data)
+        }
       })
       .catch(() => {})
-      .finally(() => {
-        if (!ctrl.signal.aborted) setLoadingPoses(false)
+
+    fetch(SWM5_BIN_URL, { signal: ctrl.signal })
+      .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then(buf => {
+        if (ctrl.signal.aborted) return
+        const decoded = decodeSwm5(buf)
+        setSwm5Stream(decoded)
+        setUsingFallbackPoses(false)
+      })
+      .catch(() => {
+        if (ctrl.signal.aborted) return
+        // Fallback guard while session_v5.bin isn't packed yet: seed from embedded loop 1
+        const seed: Record<number, LoopPoseFrame[]> = {}
+        if (session.posesByLoop['1']?.length) {
+          seed[1] = session.posesByLoop['1']
+          fetchedLegacySetRef.current.add(1)
+        }
+        legacyLoopsRef.current = seed
+        setUsingFallbackPoses(true)
+        setSwm5Stream(buildFallbackSwm5FromLegacyLoops(seed, chaptersRef.current))
       })
 
-    // Prefetch adjacent loops (idx +- 1) quietly in idle time
-    const prefetchNeighbors = () => {
-      for (const delta of [1, -1]) {
-        const nb = session.loops[activeLoopIdx + delta]?.loop
-        if (!nb || poseCacheRef.current.has(nb)) continue
-        const p2 = String(nb).padStart(2, '0')
-        fetch(`${base}/loop_${p2}.json`)
-          .then(r => (r.ok ? (r.json() as Promise<LoopPoseFile>) : null))
-          .then(d => {
-            if (d && d.loop === nb) {
-              poseCacheRef.current.set(nb, d.frames)
-              setLoadedPoses(prev => (prev[nb] ? prev : { ...prev, [nb]: d.frames }))
-            }
-          })
-          .catch(() => {})
+    return () => ctrl.abort()
+  }, [session.posesByLoop])
+
+  // Lazy-hydrate legacy loop_*.json ONLY when usingFallbackPoses is active
+  const activeChapter = useMemo(
+    () => findChapterAtMediaTime(mediaTime, chapters),
+    [mediaTime, chapters],
+  )
+
+  useEffect(() => {
+    if (!usingFallbackPoses || !session.posesBaseUrl) return
+    const toLoad = [activeChapter.loop, activeChapter.loop + 1, activeChapter.loop - 1].filter(
+      lp => lp >= 1 && lp <= chapters.length && !fetchedLegacySetRef.current.has(lp),
+    )
+    if (!toLoad.length) return
+
+    let cancelled = false
+    for (const lp of toLoad) {
+      fetchedLegacySetRef.current.add(lp)
+      const pad2 = String(lp).padStart(2, '0')
+      fetch(`${session.posesBaseUrl}/loop_${pad2}.json`)
+        .then(r => (r.ok ? (r.json() as Promise<LoopPoseFile>) : null))
+        .then(d => {
+          if (cancelled || !d || !Array.isArray(d.frames)) return
+          legacyLoopsRef.current = { ...legacyLoopsRef.current, [lp]: d.frames }
+          setSwm5Stream(buildFallbackSwm5FromLegacyLoops(legacyLoopsRef.current, chaptersRef.current))
+        })
+        .catch(() => {
+          fetchedLegacySetRef.current.delete(lp)
+        })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [usingFallbackPoses, activeChapter.loop, chapters.length, session.posesBaseUrl])
+
+  // Draw optional 2D Calage wireframe check on video overlay canvas
+  const drawCalageOverlay = useCallback((sample: Swm5Sample | null) => {
+    const canvas = calageCanvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const w = canvas.clientWidth
+    const h = canvas.clientHeight
+    if (w < 2 || h < 2) return
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr)
+      canvas.height = Math.round(h * dpr)
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+
+    if (!showCalageRef.current || !sample) return
+
+    const pts = sample.proj2dNorm
+    ctx.lineWidth = 1.6
+    ctx.strokeStyle = 'rgba(244, 244, 245, 0.86)'
+    for (const [a, b] of COCO_BONES) {
+      const ax = pts[a * 2]
+      const ay = pts[a * 2 + 1]
+      const bx = pts[b * 2]
+      const by = pts[b * 2 + 1]
+      if (ax <= 0 || ay <= 0 || bx <= 0 || by <= 0 || ax > 1.05 || bx > 1.05) continue
+      ctx.beginPath()
+      ctx.moveTo(ax * w, ay * h)
+      ctx.lineTo(bx * w, by * h)
+      ctx.stroke()
+    }
+
+    for (let j = 0; j < 17; j++) {
+      const x = pts[j * 2]
+      const y = pts[j * 2 + 1]
+      if (x <= 0 || y <= 0 || x > 1.05 || y > 1.05) continue
+      ctx.beginPath()
+      ctx.arc(x * w, y * h, 2.6, 0, Math.PI * 2)
+      ctx.fillStyle = j % 2 === 1 ? '#86AEE4' : '#199E70'
+      ctx.fill()
+    }
+  }, [])
+
+  // Synchronize exact mediaTime -> Swm5Sample (ZERO +66.7ms extrapolation lead!)
+  const syncAtExactMediaTime = useCallback(
+    (exactMediaT: number, forceUiCommit = false) => {
+      const clampedT = Math.max(0, Math.min(totalMontageS, exactMediaT))
+      const stream = streamRef.current
+      if (stream && stream.header.nFrames > 0) {
+        sampleSwm5AtMediaTime(stream, clampedT, chaptersRef.current, liveSampleRef.current)
+        drawCalageOverlay(liveSampleRef.current)
+        if (forceUiCommit || Math.abs(clampedT - uiSampleRef.current.mediaTime) >= 0.045) {
+          const snapshot = sampleSwm5AtMediaTime(stream, clampedT, chaptersRef.current, createEmptySwm5Sample())
+          uiSampleRef.current = snapshot
+          setUiSample(snapshot)
+          setMediaTime(clampedT)
+        }
+      } else {
+        setMediaTime(clampedT)
+      }
+    },
+    [drawCalageOverlay, totalMontageS],
+  )
+
+  // Re-sample whenever swm5Stream arrives or showCalage toggles
+  useEffect(() => {
+    syncAtExactMediaTime(mediaTime, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [swm5Stream, showCalage])
+
+  // Apply playbackRate = speed (default 1.0x!)
+  useEffect(() => {
+    const v = videoRef.current
+    if (v) v.playbackRate = speed
+  }, [speed, videoFallbackMode, fallbackLoopNum])
+
+  // Strictly bind requestVideoFrameCallback().mediaTime to 3D viewport
+  useEffect(() => {
+    const v = videoRef.current as VideoWithRVFC | null
+    if (!v) return
+
+    let rvfcHandle: number | null = null
+    let cancelled = false
+
+    const computeMontageTimeFromVideo = (rawVideoTime: number): number => {
+      if (!videoFallbackRef.current) return rawVideoTime
+      const ch = chaptersRef.current.find(c => c.loop === fallbackLoopRef.current) ?? chaptersRef.current[0]
+      return Math.min(ch.outputEndS - 1e-4, ch.outputStartS + rawVideoTime)
+    }
+
+    const onVideoFrame = (_now: DOMHighResTimeStamp, meta: { mediaTime: number }) => {
+      if (cancelled) return
+      const exactT = computeMontageTimeFromVideo(meta.mediaTime)
+      syncAtExactMediaTime(exactT, false)
+      if (v.requestVideoFrameCallback) {
+        rvfcHandle = v.requestVideoFrameCallback(onVideoFrame)
       }
     }
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void) => number
-      cancelIdleCallback?: (id: number) => void
+
+    if (v.requestVideoFrameCallback) {
+      rvfcHandle = v.requestVideoFrameCallback(onVideoFrame)
     }
-    const idleId = win.requestIdleCallback
-      ? win.requestIdleCallback(prefetchNeighbors)
-      : globalThis.setTimeout(prefetchNeighbors, 250)
+
+    const onSyncEvent = () => {
+      syncAtExactMediaTime(computeMontageTimeFromVideo(v.currentTime || 0), true)
+    }
+
+    v.addEventListener('seeked', onSyncEvent)
+    v.addEventListener('pause', onSyncEvent)
+    v.addEventListener('loadeddata', onSyncEvent)
+    v.addEventListener('timeupdate', onSyncEvent)
 
     return () => {
-      ctrl.abort()
-      if (win.cancelIdleCallback) win.cancelIdleCallback(idleId as number)
-      else globalThis.clearTimeout(idleId as number)
-    }
-  }, [activeLoop?.loop, activeLoopIdx, session.loops, session.posesBaseUrl, session.posesByLoop])
-
-  const activeFrames = useMemo(() => {
-    const lpNum = activeLoop?.loop ?? 1
-    return loadedPoses[lpNum] ?? session.posesByLoop[String(lpNum)] ?? []
-  }, [activeLoop?.loop, loadedPoses, session.posesByLoop])
-  const activeClipUrl = activeLoop
-    ? (loopClipUrls[activeLoop.loop] ?? session.clipUrls?.[String(activeLoop.loop)])
-    : undefined
-
-  const handleSelectLoop = useCallback((idx: number) => {
-    const clamped = Math.max(0, Math.min(session.loops.length - 1, idx))
-    setActiveLoopIdx(clamped)
-    if (session.loops[clamped]) {
-      setCursor(session.loops[clamped].start)
-    }
-  }, [session.loops])
-
-  const handleTimelineSeek = useCallback((time: number) => {
-    setCursor(time)
-    // Jump to nearest loop if user clicks on a chart
-    let bestIdx = 0
-    let bestDist = Infinity
-    session.loops.forEach((lp, idx) => {
-      const mid = (lp.start + lp.end) / 2
-      const d = Math.abs(mid - time)
-      if (d < bestDist) {
-        bestDist = d
-        bestIdx = idx
+      cancelled = true
+      if (rvfcHandle !== null && v.cancelVideoFrameCallback) {
+        v.cancelVideoFrameCallback(rvfcHandle)
       }
-    })
-    setActiveLoopIdx(bestIdx)
-  }, [session.loops])
-
-  const shiftedSeries = useMemo(() => {
-    const shift = (arr: Sample[]) =>
-      ouraOffset === 0
-        ? arr
-        : arr
-            .map(s => ({ ...s, time: s.time + ouraOffset }))
-            .filter(s => s.time >= 0 && s.time <= session.duration)
-    return {
-      heartRateIbi: shift(session.series.heartRateIbi),
-      heartRateEhr: shift(session.series.heartRateEhr),
-      oxygen: shift(session.series.oxygen),
-      acmIntensity: shift(session.series.acmIntensity),
-      met: shift(session.series.met),
-      skinTemp: shift(session.series.skinTemp),
+      v.removeEventListener('seeked', onSyncEvent)
+      v.removeEventListener('pause', onSyncEvent)
+      v.removeEventListener('loadeddata', onSyncEvent)
+      v.removeEventListener('timeupdate', onSyncEvent)
     }
-  }, [session, ouraOffset])
+  }, [syncAtExactMediaTime, videoFallbackMode, fallbackLoopNum])
 
-  const splits = useMemo(
-    () => session.loops.map(l => l.splitS).filter((v): v is number => v !== null),
-    [session.loops],
-  )
-  const medianSplit = useMemo(() => {
-    if (!splits.length) return null
-    const s = [...splits].sort((a, b) => a - b)
-    return s[Math.floor(s.length / 2)]
-  }, [splits])
-  const peakMet = useMemo(
-    () => (session.series.met.length ? Math.max(...session.series.met.map(m => m.value)) : null),
-    [session.series.met],
-  )
-  const absClock = useMemo(
-    () => new Date(Date.parse(session.videoStart) + Math.min(cursor, session.duration) * 1000),
-    [session.videoStart, session.duration, cursor],
+  // Seek continuous video to target montage time
+  const seekToMediaTime = useCallback(
+    (targetMediaS: number) => {
+      const clamped = Math.max(0, Math.min(totalMontageS - 0.001, targetMediaS))
+      const v = videoRef.current
+      if (v) {
+        if (!videoFallbackRef.current) {
+          v.currentTime = clamped
+        } else {
+          const ch = findChapterAtMediaTime(clamped, chaptersRef.current)
+          const offsetInClip = Math.max(0, clamped - ch.outputStartS)
+          if (ch.loop !== fallbackLoopRef.current) {
+            pendingFallbackOffsetRef.current = offsetInClip
+            setFallbackLoopNum(ch.loop)
+          } else {
+            v.currentTime = offsetInClip
+          }
+        }
+      }
+      syncAtExactMediaTime(clamped, true)
+    },
+    [syncAtExactMediaTime, totalMontageS],
   )
 
-  function onVideoFilesSelected(files: FileList | null) {
-    if (!files || !files.length) return
-    const list = Array.from(files)
-    const clipMap: Record<number, string> = {}
-    let singleVideo: File | undefined
-    for (const f of list) {
-      const m = f.name.match(/loop_(\d+)\.(mp4|mov|webm)$/i)
-      if (m) {
-        clipMap[Number(m[1])] = URL.createObjectURL(f)
-      } else if (!singleVideo && /\.(mp4|mov|webm)$/i.test(f.name)) {
-        singleVideo = f
+  const togglePlay = useCallback(() => {
+    const v = videoRef.current
+    if (!v) return
+    if (v.paused) {
+      v.playbackRate = speed
+      v.play().catch(() => {})
+    } else {
+      v.pause()
+    }
+  }, [speed])
+
+  // Keyboard shortcuts: Left / Right jump chapters, Space toggles Play/Pause
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey
+      ) {
+        return
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        const idx = chapters.findIndex(c => c.loop === activeChapter.loop)
+        const next = chapters[Math.min(chapters.length - 1, idx + 1)]
+        if (next) seekToMediaTime(next.outputStartS + 0.001)
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        const idx = chapters.findIndex(c => c.loop === activeChapter.loop)
+        if (mediaTime - activeChapter.outputStartS > 2.0) {
+          seekToMediaTime(activeChapter.outputStartS)
+        } else {
+          const prev = chapters[Math.max(0, idx - 1)]
+          if (prev) seekToMediaTime(prev.outputStartS)
+        }
+      } else if (e.key === ' ') {
+        if (e.target instanceof HTMLButtonElement) return
+        e.preventDefault()
+        togglePlay()
       }
     }
-    if (Object.keys(clipMap).length > 0) {
-      Object.values(loopClipUrls).forEach(u => URL.revokeObjectURL(u))
-      setLoopClipUrls(clipMap)
-      setLoadedVideoLabel(`${Object.keys(clipMap).length} clips loop_XX.mp4 chargés localement`)
-    } else if (singleVideo) {
-      if (videoUrl) URL.revokeObjectURL(videoUrl)
-      setVideoUrl(URL.createObjectURL(singleVideo))
-      setLoadedVideoLabel(`Vidéo locale : ${singleVideo.name}`)
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeChapter, chapters, mediaTime, seekToMediaTime, togglePlay])
+
+  const handleHighlightMuscle = useCallback((id: MuscleGroupIdV5 | null, locked = false) => {
+    if (locked) {
+      setLockedMuscle(id)
+      setHighlightedMuscle(id)
+    } else {
+      setLockedMuscle(null)
+      setHighlightedMuscle(id)
     }
-  }
+  }, [])
+
+  // Scrubber pointer drag & hover
+  const scrubbingRef = useRef(false)
+  const mediaFromClientX = useCallback(
+    (clientX: number): { frac: number; t: number } | null => {
+      const el = scrubberRef.current
+      if (!el) return null
+      const rect = el.getBoundingClientRect()
+      if (rect.width < 4) return null
+      const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+      return { frac, t: frac * totalMontageS }
+    },
+    [totalMontageS],
+  )
+
+  // Synchronized real session clock & live telemetry readout
+  const sessionTimeS = useMemo(
+    () => mediaTimeToSessionTime(mediaTime, chapters),
+    [mediaTime, chapters],
+  )
+
+  const currentBpm = useMemo(() => {
+    const ehr = nearest(session.series.heartRateEhr, sessionTimeS)
+    if (ehr && Math.abs(ehr.time - sessionTimeS) <= 35) return Math.round(ehr.value)
+    return activeChapter.meanHr ? Math.round(activeChapter.meanHr) : null
+  }, [session.series.heartRateEhr, sessionTimeS, activeChapter.meanHr])
+
+  const currentPowerW = uiSample ? Math.round(uiSample.powerW) : 0
+  const currentPhase = uiSample?.phase ?? 'approach_crawl'
+
+  // Unified Session Timeline SVG geometry (HR curve + 43 chapter split bands)
+  const timelineGeom = useMemo(() => {
+    const W = 920
+    const H = 104
+    const padL = 36
+    const padR = 14
+    const padT = 12
+    const padB = 20
+    const innerW = W - padL - padR
+    const innerH = H - padT - padB
+    const xOf = (t: number) => padL + (Math.max(0, Math.min(ouraDurationS, t)) / ouraDurationS) * innerW
+    const hrMin = 90
+    const hrMax = 178
+    const yHr = (bpm: number) => padT + (1 - Math.max(0, Math.min(1, (bpm - hrMin) / (hrMax - hrMin)))) * innerH
+
+    const hrSamples = session.series.heartRateEhr
+    const hrPath = hrSamples
+      .map((s, idx) => {
+        const prev = hrSamples[idx - 1]
+        const cmd = prev && s.time - prev.time <= 45 ? 'L' : 'M'
+        return `${cmd}${xOf(s.time).toFixed(1)},${yHr(s.value).toFixed(1)}`
+      })
+      .join(' ')
+
+    return { W, H, padL, padR, padT, padB, innerW, innerH, xOf, yHr, hrPath }
+  }, [ouraDurationS, session.series.heartRateEhr])
+
+  const activeVideoSrc = videoFallbackMode
+    ? (session.clipUrls?.[String(fallbackLoopNum)] ?? CONTINUOUS_VIDEO_URL)
+    : CONTINUOUS_VIDEO_URL
+
+  const progressPct = Math.max(0, Math.min(100, (mediaTime / totalMontageS) * 100))
 
   return (
-    <div className="swim-root">
-      {/* KPI Hero Strip */}
-      <section className="swim-kpi-grid" aria-label="Résumé de la séance">
-        <div className="swim-kpi">
-          <span>Durée filmée</span>
-          <strong>{elapsed(session.duration)}</strong>
-          <small>{dateFmt.format(new Date(session.videoStart))}</small>
-        </div>
-        <div className="swim-kpi">
-          <span>Boucles filmées</span>
-          <strong>{session.loops.length} passages</strong>
-          <small>Split méd. {medianSplit ? `${medianSplit.toFixed(1)} s` : '—'} (32 → 39 → 34 s)</small>
-        </div>
-        <div className="swim-kpi">
-          <span>Fréquence cardiaque</span>
-          <strong>{session.postSwimPeakIbiBpm.toFixed(0)} bpm</strong>
-          <small>Pic IBI sortie · EHR 0x73 continu</small>
-        </div>
-        <div className="swim-kpi">
-          <span>Effort Oura</span>
-          <strong>{peakMet ? `${peakMet.toFixed(1)} MET` : '—'}</strong>
-          <small>ACM 0x74 (0,5 Hz) · Eau 31,1 °C</small>
-        </div>
-        <div className="swim-kpi">
-          <span>Oxygénation SpO₂</span>
-          <strong>{session.overnightSpo2.mean} %</strong>
-          <small>Base nocturne (0 mesure en nage)</small>
-        </div>
-      </section>
+    <div className="swim-v5-root">
+      {/* 1. CLEAN 2-UP SPLIT STAGE (Video Left | Interactive WebGL2 3D Anatomy Right) */}
+      <section className="swim-v5-stage-card" aria-label="Vidéo continue et anatomie 3D">
+        <div className="swim-v5-split">
+          {/* Left: Single Continuous Pool Video */}
+          <div className="swim-v5-video-pane">
+            <video
+              ref={videoRef}
+              src={activeVideoSrc}
+              muted
+              playsInline
+              autoPlay
+              preload="auto"
+              crossOrigin="anonymous"
+              onClick={togglePlay}
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
+              onLoadedMetadata={e => {
+                const v = e.currentTarget
+                v.playbackRate = speed
+                if (videoFallbackRef.current && pendingFallbackOffsetRef.current !== null) {
+                  v.currentTime = pendingFallbackOffsetRef.current
+                  pendingFallbackOffsetRef.current = null
+                }
+                if (isPlaying && v.paused) {
+                  v.play().catch(() => {})
+                }
+              }}
+              onEnded={() => {
+                if (videoFallbackRef.current && fallbackLoopRef.current < chapters.length) {
+                  const nextLp = fallbackLoopRef.current + 1
+                  pendingFallbackOffsetRef.current = 0
+                  setFallbackLoopNum(nextLp)
+                  const nextCh = chapters.find(c => c.loop === nextLp)
+                  if (nextCh) syncAtExactMediaTime(nextCh.outputStartS, true)
+                } else {
+                  setIsPlaying(false)
+                }
+              }}
+              onError={() => {
+                if (!videoFallbackRef.current && session.clipUrls?.['1']) {
+                  const ch = findChapterAtMediaTime(mediaTime, chapters)
+                  pendingFallbackOffsetRef.current = Math.max(0, mediaTime - ch.outputStartS)
+                  setFallbackLoopNum(ch.loop)
+                  setVideoFallbackMode(true)
+                }
+              }}
+            />
 
-      {/* Main Loop-by-Loop Viewer + Synchronized Oura Graphs */}
-      <section className="swim-workspace">
-        <div className="swim-left">
-          <div className="swim-loop-header">
-            <div>
-              <h2>Mouvement du corps par boucle</h2>
-              <p>
-                La caméra filme un seul côté du bassin : chaque boucle couvre l’approche en crawl, le virage au mur, la
-                coulée sous-marine et la reprise (~12 s visibles toutes les 32–39 s).
-              </p>
+            <canvas
+              ref={calageCanvasRef}
+              className="swim-v5-calage-canvas"
+              style={{ opacity: showCalage ? 1 : 0 }}
+            />
+
+            <div className="swim-v5-video-chip" aria-live="polite">
+              <b>B{activeChapter.loop}</b>
+              <span>{PHASE_LABELS[currentPhase]}</span>
             </div>
-            <div className="swim-loop-nav">
-              <button
-                type="button"
-                disabled={activeLoopIdx <= 0}
-                onClick={() => handleSelectLoop(activeLoopIdx - 1)}
-              >
-                ← Préc.
-              </button>
-              <button
-                type="button"
-                disabled={activeLoopIdx >= session.loops.length - 1}
-                onClick={() => handleSelectLoop(activeLoopIdx + 1)}
-              >
-                Suiv. →
-              </button>
-            </div>
+
+            <button
+              type="button"
+              className={`swim-v5-calage-btn${showCalage ? ' is-on' : ''}`}
+              aria-pressed={showCalage}
+              onClick={() => setShowCalage(v => !v)}
+              title="Afficher le squelette 3D projeté sur la vidéo"
+            >
+              Calage
+            </button>
           </div>
 
-          {/* 43-Loop Pill Strip */}
-          <div className="swim-loop-strip" role="listbox" aria-label="Sélectionner une boucle">
-            {session.loops.map((lp, idx) => (
-              <button
-                key={lp.loop}
-                type="button"
-                role="option"
-                aria-selected={idx === activeLoopIdx}
-                className={`swim-loop-pill${idx === activeLoopIdx ? ' is-active' : ''}`}
-                onClick={() => handleSelectLoop(idx)}
-                title={`Boucle ${lp.loop} · ${elapsed(lp.start)} – ${elapsed(lp.end)}${lp.splitS ? ` · ${lp.splitS}s` : ''}`}
+          {/* Right: Interactive 360° Three.js WebGL2 Anatomical Swimmer */}
+          <div className="swim-v5-3d-pane">
+            <SwimmerWebGL
+              sample={uiSample}
+              getLiveSample={() => liveSampleRef.current}
+              isPlaying={isPlaying}
+              highlightedMuscle={highlightedMuscle}
+              onHighlightMuscle={handleHighlightMuscle}
+            />
+          </div>
+        </div>
+
+        {/* 2. SINGLE UNIFIED SCRUBBER WITH 43 SUBTLE CHAPTER TICKS */}
+        <div className="swim-v5-transport">
+          <button
+            type="button"
+            className="swim-v5-play-btn"
+            onClick={togglePlay}
+            aria-label={isPlaying ? 'Mettre en pause' : 'Lire la vidéo'}
+          >
+            {isPlaying ? (
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="1.5" width="3" height="9" rx="0.8" />
+                <rect x="7" y="1.5" width="3" height="9" rx="0.8" />
+              </svg>
+            ) : (
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <path d="M2.5 1.5L10.5 6L2.5 10.5V1.5Z" />
+              </svg>
+            )}
+          </button>
+
+          <div
+            ref={scrubberRef}
+            className="swim-v5-scrubber"
+            role="slider"
+            tabIndex={0}
+            aria-label="Progression de la vidéo continue (43 chapitres)"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(totalMontageS)}
+            aria-valuenow={Math.round(mediaTime)}
+            onPointerDown={e => {
+              e.currentTarget.setPointerCapture(e.pointerId)
+              scrubbingRef.current = true
+              const hit = mediaFromClientX(e.clientX)
+              if (hit) seekToMediaTime(hit.t)
+            }}
+            onPointerMove={e => {
+              const hit = mediaFromClientX(e.clientX)
+              if (!hit) return
+              const ch = findChapterAtMediaTime(hit.t, chapters)
+              setHoverInfo({ xPct: hit.frac * 100, chapter: ch, mediaT: hit.t })
+              if (scrubbingRef.current) {
+                seekToMediaTime(hit.t)
+              }
+            }}
+            onPointerUp={e => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+              scrubbingRef.current = false
+            }}
+            onPointerCancel={() => {
+              scrubbingRef.current = false
+            }}
+            onPointerLeave={() => {
+              if (!scrubbingRef.current) setHoverInfo(null)
+            }}
+          >
+            <div className="swim-v5-scrubber-track">
+              <div className="swim-v5-scrubber-fill" style={{ width: `${progressPct.toFixed(3)}%` }} />
+              {chapters.map(ch => {
+                if (ch.loop === 1) return null
+                const leftPct = (ch.outputStartS / totalMontageS) * 100
+                return (
+                  <i
+                    key={ch.loop}
+                    className="swim-v5-tick"
+                    style={{ left: `${leftPct.toFixed(3)}%` }}
+                  />
+                )
+              })}
+              <span className="swim-v5-thumb" style={{ left: `${progressPct.toFixed(3)}%` }} />
+            </div>
+
+            {hoverInfo && (
+              <div
+                className="swim-v5-tooltip"
+                style={{
+                  left: `${Math.max(8, Math.min(92, hoverInfo.xPct)).toFixed(2)}%`,
+                }}
               >
-                <b>B{lp.loop}</b>
-                <span>{lp.splitS ? `${lp.splitS.toFixed(0)}s` : elapsed(lp.start)}</span>
+                B{hoverInfo.chapter.loop} ·{' '}
+                {(hoverInfo.chapter.splitS ?? hoverInfo.chapter.sourceSpanExactS).toFixed(1)}s
+                {hoverInfo.chapter.meanHr ? ` · ${Math.round(hoverInfo.chapter.meanHr)} bpm` : ''} ·{' '}
+                {elapsed(hoverInfo.mediaT)}
+              </div>
+            )}
+          </div>
+
+          <div className="swim-v5-readout" aria-live="off">
+            <b>B{activeChapter.loop}/43</b>
+            <span>·</span>
+            <span>
+              {elapsed(mediaTime)} / {elapsed(totalMontageS)}
+            </span>
+            {currentBpm !== null && (
+              <>
+                <span>·</span>
+                <span>{currentBpm} bpm</span>
+              </>
+            )}
+            <span>·</span>
+            <span>{currentPowerW} W</span>
+          </div>
+
+          <div className="swim-v5-speeds" role="group" aria-label="Vitesse de lecture">
+            {SPEEDS.map(s => (
+              <button
+                key={s}
+                type="button"
+                className={speed === s ? 'is-active' : ''}
+                aria-pressed={speed === s}
+                onClick={() => setSpeed(s)}
+              >
+                {s}×
               </button>
             ))}
           </div>
-
-          {activeLoop && (
-            <BodyReplay
-              loop={activeLoop}
-              frames={activeFrames}
-              loadingPoses={loadingPoses && !activeFrames.length}
-              poolCrop={session.poolCrop}
-              videoUrl={videoUrl}
-              loopClipUrl={activeClipUrl}
-              onTimeSync={setCursor}
-            />
-          )}
-
-          {/* Local Video & Custom JSON Controls (fallback) */}
-          <details className="swim-local-box">
-            <summary>
-              Option de secours : importer une vidéo locale ou un autre JSON{loadedVideoLabel ? ` · ${loadedVideoLabel}` : ''}
-            </summary>
-            <div className="swim-local-grid">
-              <label>
-                Vidéo complète (.mp4) ou extraits <code>loop_01.mp4…loop_43.mp4</code>
-                <input
-                  type="file"
-                  accept="video/*,.mp4,.mov"
-                  multiple
-                  onChange={e => onVideoFilesSelected(e.target.files)}
-                />
-              </label>
-              <label>
-                Importer une autre séance (.json)
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={async e => {
-                    const f = e.target.files?.[0]
-                    if (!f) return
-                    try {
-                      const parsed = parseImportedSession(JSON.parse(await f.text()), session)
-                      setSession(parsed)
-                      setActiveLoopIdx(0)
-                      setOuraOffset(0)
-                      setImportError('')
-                    } catch (err) {
-                      setImportError(err instanceof Error ? err.message : 'Fichier JSON invalide.')
-                    }
-                  }}
-                />
-              </label>
-              <label>
-                Correction horloge Oura (secondes)
-                <input
-                  type="number"
-                  step="0.5"
-                  min="-600"
-                  max="600"
-                  value={ouraOffset}
-                  onChange={e => setOuraOffset(Number(e.target.value) || 0)}
-                />
-              </label>
-            </div>
-            {importError && <p role="alert" className="swim-alert">{importError}</p>}
-          </details>
-        </div>
-
-        {/* Right Column: Synchronized Oura & Pacing Graphs */}
-        <div className="swim-right">
-          <div className="swim-measures-head">
-            <h2>Évolution Oura Ring 5 & allure</h2>
-            <time dateTime={absClock.toISOString()}>
-              {clockFmt.format(absClock)} WET · t = {elapsed(cursor)}
-            </time>
-          </div>
-
-          <TimelineChart
-            title="Fréquence cardiaque (EHR 0x73 + IBI optique 0x80)"
-            subtitle="Piste spectrale d’exercice (12 s, hors harmonique de cadence ~68 spm) + points IBI validés q=1 en rouge."
-            unit="bpm"
-            samples={shiftedSeries.heartRateEhr}
-            secondarySamples={shiftedSeries.heartRateIbi}
-            secondaryLabel="● IBI validé (0x80)"
-            duration={session.duration}
-            cursor={cursor}
-            activeLoop={activeLoop}
-            onSeek={handleTimelineSeek}
-            maxGap={45}
-            color="#e11d48"
-            yBounds={[55, 180]}
-          />
-
-          <TimelineChart
-            title="Intensité de mouvement (Oura ACM 0x74 · 0,5 Hz)"
-            subtitle="794 mesures d’accéléromètre poignet/doigt sur les 26 min de nage."
-            unit="u.a."
-            samples={shiftedSeries.acmIntensity}
-            duration={session.duration}
-            cursor={cursor}
-            activeLoop={activeLoop}
-            onSeek={handleTimelineSeek}
-            maxGap={25}
-            color="#087e83"
-          />
-
-          <LoopSplitsChart
-            loops={session.loops}
-            activeLoopIndex={activeLoopIdx}
-            onSelectLoop={handleSelectLoop}
-          />
-
-          <TimelineChart
-            title="Dépense métabolique (MET · Oura 0x50)"
-            subtitle="Montée progressive de 2,1 à 9,9 MET sur la seconde moitié de séance."
-            unit="MET"
-            samples={shiftedSeries.met}
-            duration={session.duration}
-            cursor={cursor}
-            activeLoop={activeLoop}
-            onSeek={handleTimelineSeek}
-            maxGap={120}
-            color="#7c3aed"
-            yBounds={[1, 11]}
-          />
-
-          <TimelineChart
-            title="Température cutanée (Oura 0x46)"
-            subtitle="Verrouillage thermique autour de 31,1 °C dans l’eau du bassin."
-            unit="°C"
-            samples={shiftedSeries.skinTemp}
-            duration={session.duration}
-            cursor={cursor}
-            activeLoop={activeLoop}
-            onSeek={handleTimelineSeek}
-            maxGap={120}
-            color="#0284c7"
-            yBounds={[29, 32.5]}
-          />
-
-          <Spo2Card samples={shiftedSeries.oxygen} baseline={session.overnightSpo2} />
         </div>
       </section>
 
-      {/* V2 Rigid Musculoskeletal & Bi-TCN Quorum Summary */}
-      {session.biomechanics && (
-        <section className="swim-bio-summary" aria-label="Pipeline biomécanique V2 et validation A/B">
-          <div className="swim-section-head">
-            <h2>Pipeline biomécanique V2 (squelette rigide 3D + muscles + Bi-TCN)</h2>
-            <p>{session.biomechanics.pipelineLabel}</p>
-          </div>
-          <div className="swim-bench-cards">
-            <article className="swim-card">
-              <h3>Suivi temporel sans piscine</h3>
-              <ul>
-                <li><b>{session.biomechanics.framesAnalyzed}</b> images suivies (100 % des 43 clips à 15 fps, rendu 60 fps) · <b>{session.biomechanics.absentTrimmedFrames}</b> images vides écartées en sortie de cadre</li>
-                <li>Sauts brutaux (&gt;12 % largeur) : <b>{session.biomechanics.bigJumpsCount}</b> (vs 189 en V1 à 3 Hz)</li>
-                <li>Erreur maximale de longueur osseuse 3D : <b>{session.biomechanics.maxBoneLengthErrMm.toFixed(2)} mm</b> (invariance anatomique exacte sur les 43 boucles)</li>
-              </ul>
-            </article>
-            <article className="swim-card">
-              <h3>Fine-tuning temporel Bi-TCN (A/B strict)</h3>
-              <ul>
-                <li>Split strict par boucles : <b>{session.biomechanics.bitcnAb.split}</b> (fenêtre 25 images = 1,67 s)</li>
-                <li>Récupération d’occlusions masquées : <b>−{session.biomechanics.bitcnAb.maskedMaeReductionPct} %</b> d’erreur · Réduction du jerk p95 : <b>−{session.biomechanics.bitcnAb.jerkReductionPct} %</b></li>
-                <li>Préservation de l’amplitude poignet : <b>{session.biomechanics.bitcnAb.wristAmplitudeRatio.toFixed(2)}×</b> · Statut : <b>{session.biomechanics.bitcnAb.adopted ? 'Retenu en production' : 'Rejeté par garde-fou'}</b></li>
-              </ul>
-            </article>
-            <article className="swim-card">
-              <h3>Recoupement énergétique hydro ↔ Oura Ring 5</h3>
-              <ul>
-                <li>Puissance mécanique articulaire moyenne : <b>{session.biomechanics.meanJointPowerW} W</b></li>
-                <li>Métabolique estimé (η = 0,21 + basal) : <b>{session.biomechanics.estGrossMetabolicW} W</b> vs Oura MET : <b>{session.biomechanics.ouraImpliedMetabolicW} W</b></li>
-                <li>Revue architecture (fable · astra · carbon) : {session.biomechanics.quorumNotes}</li>
-              </ul>
-            </article>
-          </div>
-        </section>
-      )}
-
-      {/* Hugging Face Multi-Model Benchmark Comparison */}
-      <BenchmarkTable
-        gpuName={session.benchmarks.gpuName}
-        framesEvaluated={session.benchmarks.framesEvaluated}
-        loopsCovered={session.benchmarks.loopsCovered}
-        weightEquivalenceNote={session.benchmarks.weightEquivalenceNote}
-        poseModels={session.benchmarks.poseModels}
-        detectors={session.benchmarks.detectors}
-        sam2={session.benchmarks.sam2}
+      {/* 3. COMPACT 10-ROW BILATERAL MUSCLE LIST */}
+      <MuscleStrip
+        sample={uiSample}
+        highlightedMuscle={highlightedMuscle}
+        lockedMuscle={lockedMuscle}
+        onHighlightMuscle={handleHighlightMuscle}
       />
+
+      {/* 4. SINGLE SYNCHRONIZED SESSION TIMELINE (Oura HR + 43 Chapter Splits) */}
+      <section className="swim-v5-timeline" aria-label="Chronologie synchronisée Oura Ring 5 et allure">
+        <div className="swim-v5-section-bar">
+          <span className="swim-v5-kicker">SÉANCE COMPLÈTE · FRÉQUENCE CARDIAQUE &amp; ALLURE</span>
+          <span className="swim-v5-session-clock">
+            t = {elapsed(sessionTimeS)} / {elapsed(ouraDurationS)}
+            {activeChapter.splitS ? ` · split ${activeChapter.splitS.toFixed(1)}s` : ''}
+          </span>
+        </div>
+
+        <svg
+          viewBox={`0 0 ${timelineGeom.W} ${timelineGeom.H}`}
+          className="swim-v5-timeline-svg"
+          role="img"
+          aria-label="Courbe cardiaque Oura Ring 5 et 43 passages filmés"
+          onPointerDown={e => {
+            const ctm = e.currentTarget.getScreenCTM()
+            if (!ctm) return
+            const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse())
+            const frac = Math.max(0, Math.min(1, (pt.x - timelineGeom.padL) / timelineGeom.innerW))
+            const targetSessionT = frac * ouraDurationS
+            seekToMediaTime(sessionTimeToMediaTime(targetSessionT, chapters))
+          }}
+        >
+          {/* Subtle horizontal reference hairlines */}
+          {[100, 135, 170].map(bpm => (
+            <g key={bpm}>
+              <line
+                x1={timelineGeom.padL}
+                x2={timelineGeom.W - timelineGeom.padR}
+                y1={timelineGeom.yHr(bpm)}
+                y2={timelineGeom.yHr(bpm)}
+                className="swim-v5-gridline"
+              />
+              <text x={timelineGeom.padL - 6} y={timelineGeom.yHr(bpm) + 3.5} textAnchor="end">
+                {bpm}
+              </text>
+            </g>
+          ))}
+
+          {/* 43 filmed chapters + pace micro-bars */}
+          {chapters.map(ch => {
+            const x0 = timelineGeom.xOf(ch.sourceStartS)
+            const x1 = timelineGeom.xOf(ch.sourceEndSExact)
+            const w = Math.max(2.5, x1 - x0)
+            const isCur = ch.loop === activeChapter.loop
+            const split = ch.splitS ?? 33.5
+            // Faster split -> taller pace bar at base (30s..40s)
+            const paceNorm = Math.max(0.15, Math.min(1, (40.5 - split) / 10))
+            const barH = 6 + paceNorm * 16
+            const baseY = timelineGeom.H - timelineGeom.padB
+
+            return (
+              <g
+                key={ch.loop}
+                className="swim-v5-tl-chapter"
+                onClick={ev => {
+                  ev.stopPropagation()
+                  seekToMediaTime(ch.outputStartS + 0.001)
+                }}
+              >
+                <rect
+                  x={x0}
+                  y={timelineGeom.padT}
+                  width={w}
+                  height={timelineGeom.innerH}
+                  className={isCur ? 'is-active-band' : 'is-band'}
+                />
+                <rect
+                  x={x0}
+                  y={baseY - barH}
+                  width={w}
+                  height={barH}
+                  rx="1"
+                  className={isCur ? 'is-active-pace' : 'is-pace'}
+                />
+                <title>
+                  {`B${ch.loop} · ${elapsed(ch.sourceStartS)}${ch.splitS ? ` · ${ch.splitS.toFixed(1)}s` : ''}${ch.meanHr ? ` · ${Math.round(ch.meanHr)} bpm` : ''}`}
+                </title>
+              </g>
+            )
+          })}
+
+          {/* Continuous Oura EHR heart-rate trace */}
+          {timelineGeom.hrPath && (
+            <path d={timelineGeom.hrPath} fill="none" className="swim-v5-hr-line" strokeWidth="1.6" />
+          )}
+
+          {/* Synchronized real session time cursor */}
+          <line
+            x1={timelineGeom.xOf(sessionTimeS)}
+            x2={timelineGeom.xOf(sessionTimeS)}
+            y1={timelineGeom.padT - 2}
+            y2={timelineGeom.H - timelineGeom.padB + 2}
+            className="swim-v5-tl-cursor"
+          />
+
+          <text x={timelineGeom.padL} y={timelineGeom.H - 4}>
+            0:00
+          </text>
+          <text x={timelineGeom.padL + timelineGeom.innerW * 0.5} y={timelineGeom.H - 4} textAnchor="middle">
+            {elapsed(ouraDurationS * 0.5)}
+          </text>
+          <text x={timelineGeom.W - timelineGeom.padR} y={timelineGeom.H - 4} textAnchor="end">
+            {elapsed(ouraDurationS)}
+          </text>
+        </svg>
+      </section>
+
+      {/* 5. COLLAPSED MINIMAL METADATA FOOTER */}
+      <details className="swim-v5-details">
+        <summary>Métadonnées de séance</summary>
+        <div className="swim-v5-details-grid">
+          <div>
+            <span>Montage vidéo</span>
+            <strong>{elapsed(totalMontageS)} · 15 fps · 960×682</strong>
+          </div>
+          <div>
+            <span>Séance bassin</span>
+            <strong>{elapsed(ouraDurationS)} · 43 boucles</strong>
+          </div>
+          <div>
+            <span>Capteur biométrique</span>
+            <strong>{session.ringModel} · eau 31,1 °C</strong>
+          </div>
+          <div>
+            <span>Modèle 3D</span>
+            <strong>
+              {swm5Stream ? `${swm5Stream.header.nFrames} images` : 'Chargement'} · 21 articulations SO(3) · 20 muscles
+            </strong>
+          </div>
+        </div>
+      </details>
     </div>
   )
 }
