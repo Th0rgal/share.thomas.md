@@ -103,16 +103,16 @@ export const GOVERNANCE_REPORT_MERMAID = `flowchart LR
   class root_crypto,root_saas root`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = '636c163'
+export const COMMIT = 'e96fce8'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 
-Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (71 théorèmes vérifiés via \`turbo-lean\`, 0 sorry, \`--check-snapshot\` OK).
+Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (70 théorèmes vérifiés via \`turbo-lean\`, 0 sorry, \`--check-snapshot\` OK).
 
 ## Architecture en deux bibliothèques
 
 - **\`InfraSpec/\`** : librairie générique réutilisable (\`Model\`, \`Invariants\`, \`QuorumVerifier\`, \`Dsl\`, \`Reachability\`, \`Assumptions\`, \`Governance\`, \`Loaders/*\`).
-- **\`Lattiqa/\`** : threat model spécifique à Lattiqa (\`Config\`, \`LoadedSnapshot\`, \`AssumptionsTree\`, \`Proofs\`, \`Governance\`, \`Mutants\`).
+- **\`Lattiqa/\`** : threat model spécifique à Lattiqa (\`Config\`, \`LoadedSnapshot\`, \`Assumptions\`, \`Proofs\`, \`Mutants\`).
 
 ## Périmètre et flow de signature (A, B, C)
 
@@ -148,9 +148,9 @@ ${ASSUMPTIONS_TREE_MERMAID}
 L'agent n'a pas réussi à prouver le méta-invariant \`Inv2\` (« modifier ce qui soutient une hypothèse est au moins aussi difficile que de déployer en prod ») sur l'état actuel :
 - **Point faible modélisé (rouge)** : si un admin GitHub seul peut modifier le \`ruleset\` de \`main\`, \`Inv1A\` reste vert mais \`Inv2\` échoue (\`govBypass_violates_inv2\`). Scénario : admin seul → modifie le ruleset \`main\` → remplace \`config/quorum-pubkeys.json\` ou retire la vérif de \`infra-apply-run.yml\` → obtient un token OIDC valide → déploie en prod.
 - **Donnée manquante** : les vrais \`rulesets\`, \`bypass_actors\` et admins de \`Lattiqa/lattiqa-infra\` ne sont pas encore exportés dans \`fixtures/gh-gates-current.json\`.
-- **Cible vérifiée** : si le ruleset de \`main\` passe sous Terraform 2/3 sans bypass admin, \`Inv2\` passe (\`Lattiqa/Governance.lean\`).
+- **Cible vérifiée** : si le ruleset de \`main\` passe sous Terraform 2/3 sans bypass admin, \`Inv2\` passe (\`Lattiqa/Assumptions.lean\`).
 
 ## 5. La preuve en Lean 4 (justification de l'agent)
 
-Voir [Lattiqa/Proofs.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean), [Lattiqa/Governance.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Governance.lean) et [InfraSpec/Assumptions.lean](${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean).
+Voir [Lattiqa/Proofs.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean), [Lattiqa/Assumptions.lean](${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean) et [InfraSpec/Governance.lean](${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean).
 `

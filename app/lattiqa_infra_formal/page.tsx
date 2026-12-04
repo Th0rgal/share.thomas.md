@@ -26,7 +26,7 @@ export default function LattiqaInfraFormalPage() {
       <h1 className="title-display">{TITLE}</h1>
       <div className="report-subtitle">
         <a href={`${REPO_URL}/tree/${COMMIT}`}>Th0rgal/lattiqa-infra-formal@{COMMIT}</a>
-        {' · '}71 théorèmes vérifiés (turbo-lean) · 0 sorry ·{' '}
+        {' · '}70 théorèmes vérifiés (turbo-lean) · 0 sorry ·{' '}
         <a href="/lattiqa_infra_formal.md">.md</a>
       </div>
 
@@ -191,14 +191,15 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <h2 className="section-heading">3. Hypothèses et qui peut les modifier</h2>
       <p>
-        La preuve 1A repose sur <strong>7 hypothèses</strong> (
-        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean`}>
-          InfraSpec/Assumptions.lean
+        La preuve 1A repose sur <strong>7 hypothèses</strong> unifiées en une seule liste typée (
+        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean`}>
+          InfraSpec/Governance.lean
         </a>
         ,{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Governance.lean`}>Lattiqa/Governance.lean</a>).
-        Le tableau ci-dessous rassemble pour chacune son support réel, qui peut la modifier, et le
-        verdict du méta-invariant <code>Inv2</code> :
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean`}>Lattiqa/Assumptions.lean</a>
+        ) : chaque fiche associe une <code>TrustCategory</code> (<code>externalRoot</code>,{' '}
+        <code>managedArtifact</code> ou <code>temporaryGap</code>), son support réel, qui peut la
+        modifier, et ce qu&apos;elle ouvre si compromise :
       </p>
 
       <div className="not-prose" style={{ overflowX: 'auto', margin: '1rem 0 1.5rem' }}>
@@ -258,8 +259,28 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
         </table>
       </div>
 
+      <LeanCodeBlock
+        title="Lattiqa/Assumptions.lean (les 7 hypothèses et leurs méta-données)"
+        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean#L46-L76`}
+        code={`def lattiqaAssumptions (rulesetWriter : Rule) : List Assumption := [
+  { id := "sigUnforgeable",          category := .externalRoot,    support := "Crypto Ed25519" },
+  { id := "ghActionsRunsSigVerifier",category := .managedArtifact, support := "infra-apply-run.yml + ruleset main",
+    artifact := some "main-ruleset", modifiedBy := [rulesetWriter], breaks := [infraMainBranch] },
+  { id := "pubKeysAuthentic",        category := .managedArtifact, support := "config/quorum-pubkeys.json + clés A/B/C",
+    artifact := some "quorum-pubkeys.json", modifiedBy := [commitOnMain "quorum-pubkeys.json"], breaks := [infraApplyWf] },
+  { id := "awsEnforcesIamAndRbac",   category := .managedArtifact, support := "Trust policies IAM + noyau AWS",
+    artifact := some "iam-trust-apply", modifiedBy := [tfManages "iam-trust-apply"], breaks := prodApplyRoles },
+  { id := "noAwsOutOfBandBypass",    category := .temporaryGap,    support := "SCP / Cedar (temporaire avant import)",
+    artifact := some "aws-cedar-scp", modifiedBy := [tfManages "aws-cedar-scp"], breaks := prodClusterNodes },
+  { id := "appCannotSubstituteInfra",category := .managedArtifact, support := "Hook quorum ArgoCD (lattiqa-tools)",
+    artifact := some "argocd-quorum-hook", modifiedBy := [tfManages "argocd-quorum-hook"], breaks := prodClusterNodes },
+  { id := "tfAndLoaderSound",        category := .managedArtifact, support := "CI lattiqa-verify & fixtures",
+    artifact := some "lattiqa-verify-ci", modifiedBy := [commitOnMain "lattiqa-verify-ci"], breaks := [infraApplyWf] }
+]`}
+      />
+
       <ZoomableMermaid
-        caption="Arbre des 7 hypothèses (compilé depuis Assumptions.lean)"
+        caption="Arbre des 7 hypothèses (compilé depuis Lattiqa/Assumptions.lean)"
         chart={ASSUMPTIONS_TREE_MERMAID}
       />
 
