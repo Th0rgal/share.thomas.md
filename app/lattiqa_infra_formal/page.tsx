@@ -189,24 +189,77 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
 
       <hr className="qr-divider" />
 
-      <h2 className="section-heading">3. Hypothèses</h2>
+      <h2 className="section-heading">3. Hypothèses et qui peut les modifier</h2>
       <p>
-        Toutes les hypothèses (7 feuilles, dont <code>pubKeysAuthentic</code> sur le registre{' '}
-        <code>quorum-pubkeys.json</code>) sont déclarées dans{' '}
+        La preuve 1A repose sur <strong>7 hypothèses</strong> (
         <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean`}>
           InfraSpec/Assumptions.lean
-        </a>{' '}
-        (arbre instancié dans{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/AssumptionsTree.lean`}>
-          Lattiqa/AssumptionsTree.lean
         </a>
-        ) et utilisées par le théorème final <code>loaded_deployFlow_target_realWorld_safe</code>.{' '}
-        <code>noAwsOutOfBandBypass</code> est temporaire en attendant l&apos;import des policies
-        Cedar depuis Terraform.
+        ,{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Governance.lean`}>Lattiqa/Governance.lean</a>).
+        Le tableau ci-dessous rassemble pour chacune son support réel, qui peut la modifier, et le
+        verdict du méta-invariant <code>Inv2</code> :
       </p>
 
+      <div className="not-prose" style={{ overflowX: 'auto', margin: '1rem 0 1.5rem' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid currentColor', textAlign: 'left' }}>
+              <th style={{ padding: '0.5rem 0.6rem' }}>Hypothèse</th>
+              <th style={{ padding: '0.5rem 0.6rem' }}>Support réel</th>
+              <th style={{ padding: '0.5rem 0.6rem' }}>Qui peut la modifier</th>
+              <th style={{ padding: '0.5rem 0.6rem' }}>Verdict Lean (Inv2)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>sigUnforgeable</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Crypto Ed25519</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Personne (hors-bande)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Racine externe</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>ghActionsRunsSigVerifier</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>infra-apply-run.yml</code> + ruleset <code>main</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Admin seul 1/1 sur le ruleset <em>(modèle déclaratif)</em></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}><strong>Échec (cause racine)</strong></td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>pubKeysAuthentic</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>config/quorum-pubkeys.json</code> + clés A/B/C</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Commit <code>main</code> (2/3 PR)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>awsEnforcesIamAndRbac</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Trust policies IAM + noyau AWS</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Terraform (<code>infra-apply-run.yml</code>)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>noAwsOutOfBandBypass</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>SCP / Cedar <em>(temporaire avant import)</em></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Terraform (<code>infra-apply-run.yml</code>)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>appCannotSubstituteInfra</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Hook quorum ArgoCD (<code>lattiqa-tools</code>)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Terraform (<code>infra-apply-run.yml</code>)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+            <tr>
+              <td style={{ padding: '0.5rem 0.6rem' }}><code>tfAndLoaderSound</code></td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>CI <code>lattiqa-verify</code> &amp; fixtures</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Commit <code>main</code> (2/3 PR)</td>
+              <td style={{ padding: '0.5rem 0.6rem' }}>Échec (cascade via <code>main</code>)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
       <ZoomableMermaid
-        caption="Arbre des hypothèses (compilé depuis Assumptions.lean)"
+        caption="Arbre des 7 hypothèses (compilé depuis Assumptions.lean)"
         chart={ASSUMPTIONS_TREE_MERMAID}
       />
 
@@ -216,35 +269,27 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
       <p>
         <strong>Constat :</strong> l&apos;agent n&apos;a pas réussi à prouver le méta-invariant{' '}
         <code>Inv2</code> (« modifier ce qui soutient une hypothèse est au moins aussi difficile que
-        de déployer en prod ») sur l&apos;état actuel (
-        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean`}>
-          InfraSpec/Governance.lean
-        </a>
-        ,{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Governance.lean`}>Lattiqa/Governance.lean</a>).
+        de déployer en prod ») sur l&apos;état actuel.
       </p>
       <ul>
         <li>
-          <strong>Point faible détecté :</strong> si un admin GitHub seul peut modifier le{' '}
-          <code>ruleset</code> de <code>main</code>, la preuve statique <code>Inv1A</code> reste
-          verte mais <code>Inv2</code> échoue (<code>govBypass_violates_inv2</code>).{' '}
-          <strong>Scénario d&apos;attaque :</strong> un admin seul lève la protection de{' '}
-          <code>main</code> → remplace <code>config/quorum-pubkeys.json</code> (ou retire la vérif
-          de <code>infra-apply-run.yml</code>) → lance la GitHub Action avec un token OIDC valide →
-          déploie en prod (<code>govBypass_closure_violates_1A</code>).
+          <strong>Scénario d&apos;attaque trouvé par Lean :</strong> un admin GitHub seul modifie le{' '}
+          <code>ruleset</code> de <code>main</code> → pousse sur <code>main</code> → remplace{' '}
+          <code>config/quorum-pubkeys.json</code> ou retire la vérif de{' '}
+          <code>infra-apply-run.yml</code> → obtient un token OIDC valide → déploie en prod (
+          <code>govBypass_violates_inv2</code>, <code>govBypass_closure_violates_1A</code>).
         </li>
         <li>
           <strong>Donnée manquante :</strong> les vrais <code>rulesets</code>,{' '}
           <code>bypass_actors</code> et admins de <code>Lattiqa/lattiqa-infra</code> ne sont pas
-          encore exportés dans <code>fixtures/gh-gates-current.json</code> ; le schéma ci-dessous
-          est donc un modèle déclaratif de ce risque.
+          encore exportés dans <code>fixtures/gh-gates-current.json</code> ; le tableau et le schéma
+          ci-dessus modélisent donc ce risque de façon déclarative.
         </li>
         <li>
-          <strong>Pour faire passer la preuve :</strong> exporter ces règles GitHub réelles et
-          gérer le <code>ruleset</code> de <code>main</code> via Terraform derrière la barrière 2/3
-          (sans bypass admin 1/1) — déjà vérifié sur le modèle cible (
-          <code>govTarget_satisfies_inv2</code>), tout en laissant un duo 2/3 modifier les clés (
-          <code>govTarget_quorum_can_rotate_keys</code>).
+          <strong>Pour faire passer la preuve :</strong> exporter les vrais réglages GitHub et
+          sortir la vérification 2/3 du contrôle d&apos;un admin GitHub unique (ex. broker de
+          vérification côté AWS, ou <code>ruleset</code> sous Terraform 2/3 + compte Org Owner
+          break-glass).
         </li>
       </ul>
 
