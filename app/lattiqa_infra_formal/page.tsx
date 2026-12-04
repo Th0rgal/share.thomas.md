@@ -180,17 +180,17 @@ def applyDeployQuorumPatch (policy : QuorumPolicy) (base : InfraSystem) : InfraS
       <LeanCodeBlock
         title="InfraSpec/Invariants.lean"
         href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Invariants.lean`}
-        code={`def ReachesProdDeploy (sys : InfraSystem) (actors : List String) : Prop :=
+        code={`def ReachesProdDeploy (sys : InfraSystem) (actors : Coalition) : Prop :=
   ∃ c ∈ sys.prodClusters, Reachable sys actors (.prodCluster c)
 
--- 1A : un utilisateur seul ne peut pas déployer en prod
+-- 1A : un acteur seul ne peut pas déployer en prod
 def Inv1A_NoSingleUserProdDeploy (sys : InfraSystem) : Prop :=
-  ∀ u : String, ¬ ReachesProdDeploy sys [u]
+  ∀ u : ActorId, ¬ ReachesProdDeploy sys [u]
 
 -- 1B : k opérateurs distincts peuvent déployer sur tous les clusters de prod
-def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) : Prop :=
+def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : Coalition) (k : Nat) : Prop :=
   sys.prodClusters ≠ [] ∧ ops.Nodup ∧ ops.length ≥ k ∧
-  ∀ c ∈ sys.prodClusters, ∀ actors : List String,
+  ∀ c ∈ sys.prodClusters, ∀ actors : Coalition,
     (∀ u ∈ actors, u ∈ ops) → actors.Nodup → actors.length ≥ k →
     Reachable sys actors (.prodCluster c)`}
       />
@@ -354,14 +354,14 @@ theorem loaded_deployFlow_target_realWorld_safe
       <LeanCodeBlock
         title="InfraSpec/Governance.lean (les 2 méta-spécifications formelles)"
         href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean#L21-L82`}
-        code={`-- Méta-spec 2A (Inv2) : aucun utilisateur seul ne peut modifier un artefact qui soutient une hypothèse
+        code={`-- Méta-spec 2A (Inv2) : aucun acteur seul ne peut modifier un artefact qui soutient une hypothèse
 def Inv2_NoSingleUserTcbMutation (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
-  ∀ a ∈ reg, ∀ u : String, ¬ Reachable sys [u] (.tcb a.id)
+  ∀ a ∈ reg, ∀ u : ActorId, ¬ Reachable sys [u] (.tcb a.id)
 
 -- Méta-spec 2B (Dominance) : modifier un artefact a est au moins aussi difficile que ce qu'il protège (g)
 -- (toute coalition qui atteint .tcb a.id atteignait déjà g)
 def Dominated (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
-  ∀ a ∈ reg, ∀ g ∈ a.grants, ∀ actors, Reachable sys actors (.tcb a.id) → Reachable sys actors g
+  ∀ a ∈ reg, ∀ g ∈ a.grants, ∀ actors : Coalition, Reachable sys actors (.tcb a.id) → Reachable sys actors g
 
 -- Effet domino : sys.close reg ajoute les flèches de compromission (.tcb a.id → g) pour détecter
 -- si modifier une hypothèse permet d'en casser d'autres jusqu'à la prod (inv1A_robust).`}
@@ -509,7 +509,7 @@ def Dominated (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
       </ul>
 
       <ZoomableMermaid
-        caption="Vue d'ensemble : entrées, socle InfraSpec/ et instance Lattiqa/"
+        caption="Vue d'ensemble — gris : entrées · bleu : chargement · vert : specs & preuves · indigo : hypothèses · ambre : méta-specs · rouge : méta-audit en échec"
         chart={ARCHITECTURE_OVERVIEW_MERMAID}
       />
 

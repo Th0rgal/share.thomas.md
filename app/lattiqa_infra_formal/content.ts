@@ -103,34 +103,49 @@ export const GOVERNANCE_REPORT_MERMAID = `flowchart LR
   class root_crypto,root_saas root`
 
 export const ARCHITECTURE_OVERVIEW_MERMAID = `flowchart LR
-  subgraph inputs["Entrées projet"]
+  subgraph inputs["1. Entrées projet"]
     data["Exports JSON (fixtures)<br/>Terraform · GitHub gates · Delivery"]
     tm["Threat model<br/>cibles · attaquant · patch 2/3"]
   end
 
-  subgraph lib["Socle InfraSpec/"]
+  subgraph lib["2. Socle InfraSpec/"]
     loaders["Loaders JSON<br/>Tf · Gh · Delivery"]
-    core["Moteur Lean 4<br/>Graphe · Inv1A/1B · Inv2"]
+    specs["SPECS (Invariants.lean)<br/>Inv1A (sûreté) · Inv1B (vivacité)"]
+    metaspecs["MÉTA-SPECS (Governance.lean)<br/>Inv2 · Dominated · sys.close"]
   end
 
-  subgraph inst["Instance Lattiqa/ + Main.lean"]
-    snap["Main.lean + Config<br/>→ LoadedSnapshot (--check-snapshot)"]
+  subgraph inst["3. Instance Lattiqa/ + Main.lean"]
+    snap["Modèle chargé<br/>Config + LoadedSnapshot<br/>(--check-snapshot)"]
     proofs["Preuves du modèle<br/>Actuel : 1A réfuté<br/>Cible 2/3 : 1A/1B + 6 mutants"]
     real["Corollaire réel (1A)<br/>sous 7 hypothèses (TrustLeaf)"]
-    meta["Méta-audit déclaratif (Inv2 + sys.close)<br/>Bypass 1/1 : réfuté · Cible : prouvé"]
+    meta["Méta-audit déclaratif (Inv2)<br/>Bypass 1/1 : ÉCHEC (cascade)<br/>Cible 2/3 : prouvé"]
   end
 
   data --> loaders
   loaders --> snap
   tm --> snap
   snap --> proofs
-  core --> proofs
-  core --> meta
+  specs --> proofs
   proofs --> real
-  real -.->|"7 hypothèses (TrustLeaf)"| meta`
+  real -.->|"7 hypothèses (TrustLeaf)"| meta
+  metaspecs --> meta
+
+  classDef input fill:#f8fafc,stroke:#64748b,stroke-width:1.5px,color:#1e293b
+  classDef libCore fill:#eff6ff,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+  classDef specNode fill:#f0fdf4,stroke:#16a34a,stroke-width:2.5px,color:#14532d
+  classDef hypNode fill:#eef2ff,stroke:#4f46e5,stroke-width:2px,stroke-dasharray:4 4,color:#312e81
+  classDef metaSpec fill:#fffbeb,stroke:#d97706,stroke-width:2.5px,color:#78350f
+  classDef metaFail fill:#fef2f2,stroke:#dc2626,stroke-width:2.5px,color:#7f1d1d
+
+  class data,tm input
+  class loaders,snap libCore
+  class specs,proofs specNode
+  class real hypNode
+  class metaspecs metaSpec
+  class meta metaFail`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = 'f355568'
+export const COMMIT = 'a298396'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 
