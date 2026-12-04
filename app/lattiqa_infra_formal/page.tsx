@@ -26,7 +26,7 @@ export default function LattiqaInfraFormalPage() {
       <h1 className="title-display">{TITLE}</h1>
       <div className="report-subtitle">
         <a href={`${REPO_URL}/tree/${COMMIT}`}>Th0rgal/lattiqa-infra-formal@{COMMIT}</a>
-        {' · '}70 théorèmes vérifiés (turbo-lean) · 0 sorry ·{' '}
+        {' · '}74 théorèmes vérifiés (turbo-lean) · 0 sorry ·{' '}
         <a href="/lattiqa_infra_formal.md">.md</a>
       </div>
 
@@ -192,15 +192,28 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
       <h2 className="section-heading">3. Hypothèses (supposées vraies à un instant t)</h2>
       <p>
         La preuve de <code>Inv1A</code> ci-dessous est un <strong>cliché à un instant t</strong> :
-        elle suppose que les <strong>7 hypothèses</strong> de{' '}
-        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean`}>
+        elle exige en entrée la structure{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean#L63-L165`}>
           DeploymentFlowTrust
         </a>{' '}
-        sont vraies au moment du déploiement (clés authentiques dans{' '}
-        <code>config/quorum-pubkeys.json</code>, workflow <code>infra-apply-run.yml</code> intact,
-        AWS applique IAM/EKS, aucun accès Console/API direct, etc.), sans encore vérifier si
-        quelqu&apos;un peut les modifier au fil du temps.
+        qui regroupe <strong>7 hypothèses</strong> (indexées par <code>inductive TrustLeaf</code> et
+        prouvées équivalentes par <code>deploymentFlowTrust_iff_all_leaves</code>), supposées vraies
+        au moment du déploiement sans encore vérifier qui peut les modifier dans le temps :
       </p>
+
+      <LeanCodeBlock
+        title="InfraSpec/Assumptions.lean (les 7 hypothèses exigées par la preuve Inv1A)"
+        href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean#L63-L165`}
+        code={`-- Index exhaustif des 7 feuilles de DeploymentFlowTrust (prouvé équivalent par deploymentFlowTrust_iff_all_leaves)
+inductive TrustLeaf where
+  | sigUnforgeable           -- 1. Impossible de forger la signature Ed25519 d'un autre
+  | pubKeysAuthentic         -- 2. Les clés de quorum-pubkeys.json appartiennent bien à A, B, C
+  | ghActionsRunsSigVerifier -- 3. infra-apply-run.yml exécute SignatureQuorum avant OIDC
+  | awsEnforcesIamAndRbac    -- 4. AWS STS/IAM et EKS appliquent les policies modélisées
+  | noAwsOutOfBandBypass     -- 5. Pas d'accès Console/API AWS direct (temporaire avant Cedar)
+  | appCannotSubstituteInfra -- 6. Les déploiements clients ArgoCD ne touchent pas l'infra
+  | tfAndLoaderSound         -- 7. terraform show -json + TfLoader couvrent tous les accès prod`}
+      />
 
       <ZoomableMermaid
         caption="Les 7 hypothèses supposées vraies à l'instant t (DeploymentFlowTrust)"
@@ -391,23 +404,33 @@ theorem loaded_deployFlow_target_realWorld_safe
       </div>
 
       <LeanCodeBlock
-        title="Lattiqa/Assumptions.lean (les 7 hypothèses et leurs méta-données)"
-        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean#L46-L76`}
-        code={`def lattiqaAssumptions (rulesetWriter : Rule) : List Assumption := [
-  { id := "sigUnforgeable",          category := .externalRoot,    support := "Crypto Ed25519" },
-  { id := "ghActionsRunsSigVerifier",category := .managedArtifact, support := "infra-apply-run.yml + ruleset main",
-    artifact := some "main-ruleset", modifiedBy := [rulesetWriter], breaks := [infraMainBranch] },
-  { id := "pubKeysAuthentic",        category := .managedArtifact, support := "config/quorum-pubkeys.json + clés A/B/C",
-    artifact := some "quorum-pubkeys.json", modifiedBy := [commitOnMain "quorum-pubkeys.json"], breaks := [infraApplyWf] },
-  { id := "awsEnforcesIamAndRbac",   category := .managedArtifact, support := "Trust policies IAM + noyau AWS",
-    artifact := some "iam-trust-apply", modifiedBy := [tfManages "iam-trust-apply"], breaks := prodApplyRoles },
-  { id := "noAwsOutOfBandBypass",    category := .temporaryGap,    support := "SCP / Cedar (temporaire avant import)",
-    artifact := some "aws-cedar-scp", modifiedBy := [tfManages "aws-cedar-scp"], breaks := prodClusterNodes },
-  { id := "appCannotSubstituteInfra",category := .managedArtifact, support := "Hook quorum ArgoCD (lattiqa-tools)",
-    artifact := some "argocd-quorum-hook", modifiedBy := [tfManages "argocd-quorum-hook"], breaks := prodClusterNodes },
-  { id := "tfAndLoaderSound",        category := .managedArtifact, support := "CI lattiqa-verify & fixtures",
-    artifact := some "lattiqa-verify-ci", modifiedBy := [commitOnMain "lattiqa-verify-ci"], breaks := [infraApplyWf] }
-]`}
+        title="Lattiqa/Assumptions.lean (fonction totale TrustLeaf → Assumption, vérifiée au typage)"
+        href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean#L44-L82`}
+        code={`-- Fonction totale : Lean refuse de compiler si une des 7 feuilles de TrustLeaf manque
+def lattiqaAssumption (rulesetWriter : Rule) : TrustLeaf → Assumption
+  | .sigUnforgeable =>
+      { id := "sigUnforgeable", category := .externalRoot, support := "Crypto Ed25519" }
+  | .ghActionsRunsSigVerifier =>
+      { id := "ghActionsRunsSigVerifier", category := .managedArtifact, support := "infra-apply-run.yml + ruleset main",
+        artifact := some "main-ruleset", modifiedBy := [rulesetWriter], breaks := [infraMainBranch] }
+  | .pubKeysAuthentic =>
+      { id := "pubKeysAuthentic", category := .managedArtifact, support := "config/quorum-pubkeys.json + clés A/B/C",
+        artifact := some "quorum-pubkeys.json", modifiedBy := [commitOnMain "quorum-pubkeys.json"], breaks := [infraApplyWf] }
+  | .awsEnforcesIamAndRbac =>
+      { id := "awsEnforcesIamAndRbac", category := .managedArtifact, support := "Trust policies IAM + noyau AWS",
+        artifact := some "iam-trust-apply", modifiedBy := [tfManages "iam-trust-apply"], breaks := prodApplyRoles }
+  | .noAwsOutOfBandBypass =>
+      { id := "noAwsOutOfBandBypass", category := .temporaryGap, support := "SCP / Cedar (temporaire avant import)",
+        artifact := some "aws-cedar-scp", modifiedBy := [tfManages "aws-cedar-scp"], breaks := prodClusterNodes }
+  | .appCannotSubstituteInfra =>
+      { id := "appCannotSubstituteInfra", category := .managedArtifact, support := "Hook quorum ArgoCD (lattiqa-tools)",
+        artifact := some "argocd-quorum-hook", modifiedBy := [tfManages "argocd-quorum-hook"], breaks := prodClusterNodes }
+  | .tfAndLoaderSound =>
+      { id := "tfAndLoaderSound", category := .managedArtifact, support := "CI lattiqa-verify & fixtures",
+        artifact := some "lattiqa-verify-ci", modifiedBy := [commitOnMain "lattiqa-verify-ci"], breaks := [infraApplyWf] }
+
+def lattiqaAssumptions (rulesetWriter : Rule) : List Assumption :=
+  assumptionsFromMap TrustLeaf.all (lattiqaAssumption rulesetWriter)`}
       />
 
       <p>

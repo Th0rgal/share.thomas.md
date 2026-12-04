@@ -103,11 +103,11 @@ export const GOVERNANCE_REPORT_MERMAID = `flowchart LR
   class root_crypto,root_saas root`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = 'e96fce8'
+export const COMMIT = '8c0642d'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 
-Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (70 théorèmes vérifiés via \`turbo-lean\`, 0 sorry, \`--check-snapshot\` OK).
+Commit vérifié : [\`${COMMIT}\`](${REPO_URL}/tree/${COMMIT}) (74 théorèmes vérifiés via \`turbo-lean\`, 0 sorry, \`--check-snapshot\` OK).
 
 ## Architecture en deux bibliothèques
 
