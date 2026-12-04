@@ -357,19 +357,20 @@ theorem loaded_deployFlow_target_realWorld_safe
         </li>
         <li>
           <strong>Vérifier que modifier une hypothèse est au moins aussi dur que ce qu&apos;elle protège</strong>{' '}
-          (méta-invariant <code>Inv2</code> : aucun utilisateur seul ne doit pouvoir altérer un
-          artefact critique).
-        </li>
-        <li>
-          <strong>Classification déclarative (revue humaine) :</strong> en entrée de ces
-          méta-spécifications, chaque hypothèse est classée dans une <code>TrustCategory</code> —{' '}
-          <code>managedArtifact</code> (modifiable via Git/API, vérifié par <code>Inv2</code>),{' '}
-          <code>temporaryGap</code> (non encore importé, ex. Cedar / rulesets live) ou{' '}
-          <code>externalRoot</code> (racine hors-bande, ex. Ed25519). Lean vérifie la cohérence
-          interne (<code>rootsIrreducible</code>, <code>ungoverned = []</code>), mais cette
-          frontière reste un audit humain.
+          (méta-invariants <code>Inv2</code> et <code>Dominated</code> : aucun utilisateur seul ne
+          doit pouvoir altérer un artefact critique).
         </li>
       </ul>
+      <p>
+        <strong>En entrée (classification déclarative, hors preuve) :</strong> chaque hypothèse est
+        rangée manuellement dans une <code>TrustCategory</code> — <code>managedArtifact</code>{' '}
+        (modifiable via Git/API, vérifié par <code>Inv2</code>), <code>temporaryGap</code> (non
+        encore importé, ex. Cedar / rulesets live) ou <code>externalRoot</code> (racine hors-bande,
+        ex. Ed25519). Lean contrôle la cohérence interne (<code>rootsIrreducible</code>,{' '}
+        <code>ungoverned = []</code>), mais ne peut pas prouver qu&apos;un fichier modifiable
+        n&apos;a pas été classé à tort en <code>externalRoot</code> : cette frontière reste un audit
+        humain.
+      </p>
 
       <LeanCodeBlock
         title="InfraSpec/Governance.lean (les méta-spécifications formelles)"
