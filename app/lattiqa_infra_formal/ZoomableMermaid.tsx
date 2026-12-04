@@ -11,6 +11,8 @@ function clamp(v: number, lo: number, hi: number) {
   return Math.min(hi, Math.max(lo, v))
 }
 
+let mermaidQueue: Promise<void> = Promise.resolve()
+
 export default function ZoomableMermaid({
   chart,
   caption,
@@ -31,12 +33,14 @@ export default function ZoomableMermaid({
 
   useEffect(() => {
     let cancelled = false
-    async function render() {
+    const run = async () => {
+      if (cancelled) return
       if (document.fonts && document.fonts.ready) {
         await document.fonts.ready
       }
       const mermaid = (await import('mermaid')).default
       const dark = document.documentElement.classList.contains('dark')
+      const fontStack = 'ui-sans-serif, system-ui, -apple-system, sans-serif'
       mermaid.initialize({
         startOnLoad: false,
         theme: 'base',
@@ -56,7 +60,7 @@ export default function ZoomableMermaid({
               edgeLabelBackground: '#16181d',
               textColor: '#e5e7eb',
               fontSize: '13px',
-              fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
+              fontFamily: fontStack,
             }
           : {
               darkMode: false,
@@ -72,19 +76,35 @@ export default function ZoomableMermaid({
               edgeLabelBackground: '#ffffff',
               textColor: '#1e293b',
               fontSize: '13px',
-              fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
+              fontFamily: fontStack,
             },
+        themeCSS: `
+          .nodeLabel, .edgeLabel, .cluster-label, .label {
+            font-family: ${fontStack} !important;
+            font-size: 13px !important;
+            line-height: 1.35 !important;
+          }
+          .nodeLabel p, .edgeLabel p, .cluster-label p {
+            margin: 0 !important;
+            padding: 0 !important;
+            line-height: 1.35 !important;
+          }
+        `,
         flowchart: {
-          htmlLabels: false,
+          htmlLabels: true,
           useMaxWidth: true,
           nodeSpacing: 44,
-          rankSpacing: 92,
-          padding: 22,
+          rankSpacing: 88,
+          padding: 20,
+          wrappingWidth: 320,
           curve: 'basis',
         },
       })
       const { svg } = await mermaid.render(`zm-${id}-${dark ? 'd' : 'l'}`, chart)
       if (!cancelled) setSvgMarkup(svg)
+    }
+    const render = () => {
+      mermaidQueue = mermaidQueue.then(run, run)
     }
     render()
     const observer = new MutationObserver(render)

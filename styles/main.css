@@ -900,12 +900,22 @@ pre code {
   height: auto;
 }
 
+.mermaid-diagram,
+.mermaid-modal-inner {
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+}
+
 .mermaid-diagram foreignObject,
 .mermaid-modal-inner foreignObject {
   overflow: visible;
 }
 
 .mermaid-diagram .nodeLabel,
-.mermaid-modal-inner .nodeLabel {
+.mermaid-modal-inner .nodeLabel,
+.mermaid-diagram .edgeLabel,
+.mermaid-modal-inner .edgeLabel {
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 13px;
   line-height: 1.35;
 }
