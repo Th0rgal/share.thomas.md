@@ -450,61 +450,87 @@ def Dominated (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
       </p>
       <ul>
         <li>
-          <strong>Socle commun (<code>InfraSpec/</code>) + CLI (<code>Main.lean</code>) :</strong>{' '}
-          le cœur de preuve est agnostique (<code>Model</code>, <code>Invariants</code>,{' '}
-          <code>Reachability</code>, <code>QuorumVerifier</code>, <code>Assumptions</code>,{' '}
-          <code>Governance</code>, <code>TfLoader</code>, <code>GhLoader</code>). Les wrappers
-          d&apos;export/rendu (<code>SnapshotExport</code>, <code>Visualize</code>,{' '}
-          <code>DeliveryLoader</code>, <code>DiffTests</code>) et <code>Main.lean</code> (CLI{' '}
-          <code>--emit-snapshot</code>/<code>--check-snapshot</code>, claims OIDC/IRSA) gardent
-          encore des adaptations Lattiqa à paramétrer pour un autre projet.
+          <strong>
+            Socle commun (
+            <a href={`${REPO_URL}/tree/${COMMIT}/InfraSpec`}>
+              <code>InfraSpec/</code>
+            </a>
+            ) :
+          </strong>{' '}
+          cœur de preuve Lean 4 agnostique (modèle, invariants, méta-specs, loaders <code>Tf</code>/
+          <code>Gh</code>) ; les wrappers d&apos;export/rendu et{' '}
+          <a href={`${REPO_URL}/blob/${COMMIT}/Main.lean`}>
+            <code>Main.lean</code>
+          </a>{' '}
+          restent à paramétrer hors Lattiqa.
         </li>
         <li>
-          <strong>Sources déterministes vs déclaratif :</strong> les fixtures locales (
-          <code>prod-plan-current.json</code>, <code>gh-gates-current.json</code>,{' '}
-          <code>delivery-app-flow.json</code>) génèrent de façon déterministe{' '}
-          <code>Lattiqa/LoadedSnapshot.lean</code> et <code>LOADED_MODEL_REVIEW.md</code>, vérifiés
-          bit à bit par <code>--check-snapshot</code> (validation stricte sur la syntaxe IAM gérée ;
-          types de ressources/policies managées inconnus ignorés, bloc <code>branches</code> non lu
-          par <code>Main.lean</code> ; fidélité à l&apos;infra live couverte par{' '}
-          <code>tfAndLoaderSound</code>). Les opérateurs, clusters, claims OIDC/IRSA, patch 2/3 (
-          <code>Config.lean</code>, <code>Main.lean</code>) et droits de modification des artefacts
-          (<code>Assumptions.lean</code>) sont déclaratifs.
+          <strong>
+            Sources &amp; snapshot (
+            <a href={`${REPO_URL}/tree/${COMMIT}/fixtures`}>
+              <code>fixtures/</code>
+            </a>{' '}
+            →{' '}
+            <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/LoadedSnapshot.lean`}>
+              <code>LoadedSnapshot.lean</code>
+            </a>
+            ) :
+          </strong>{' '}
+          génération déterministe depuis les fixtures JSON vérifiée par <code>--check-snapshot</code>
+          ; opérateurs, claims OIDC, patch 2/3 (
+          <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Config.lean`}>
+            <code>Config.lean</code>
+          </a>
+          ) et droits de gouvernance sont déclaratifs.
         </li>
         <li>
-          <strong>Invariants &amp; preuves du modèle :</strong> sur le snapshot{' '}
-          <strong>actuel</strong> (<code>loadedDeployFlowCurrent</code>), <code>Inv1A</code> est{' '}
-          <strong>réfuté</strong> (<code>b0l0k</code> seul déploie). Sur la{' '}
-          <strong>cible patchée 2/3</strong> (<code>loadedDeployFlowTarget</code>),{' '}
-          <code>Inv1A</code> (sûreté) et <code>Inv1B</code> (vivacité sur les 3 clusters) sont
-          prouvés inconditionnellement sur le modèle dans <code>Lattiqa/Proofs.lean</code>, avec 6
-          mutants (<code>Lattiqa/Mutants.lean</code>) — plus <code>Inv1A</code> et un témoin 2/3 sur
-          le flux applicatif (<code>loadedAppFlowTarget</code>).
+          <strong>
+            Preuves du modèle (
+            <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Proofs.lean`}>
+              <code>Proofs.lean</code>
+            </a>
+            ,{' '}
+            <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Mutants.lean`}>
+              <code>Mutants.lean</code>
+            </a>
+            ) :
+          </strong>{' '}
+          <code>Inv1A</code> réfuté sur l&apos;actuel (<code>b0l0k</code> seul) ; <code>Inv1A</code>{' '}
+          et <code>Inv1B</code> (3 clusters) prouvés sur la cible patchée 2/3 + 6 mutants de
+          régression.
         </li>
         <li>
-          <strong>Hypothèses &amp; corollaire réel :</strong> 7 prémisses non prouvées (
-          <code>DeploymentFlowTrust</code>, indexées par <code>TrustLeaf</code>) qui conditionnent
-          uniquement le corollaire de sûreté réelle <code>loaded_deployFlow_target_realWorld_safe</code>{' '}
-          (couvrant <code>Inv1A</code>, pas <code>Inv1B</code>).
+          <strong>
+            Hypothèses (
+            <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean`}>
+              <code>Assumptions.lean</code>
+            </a>
+            ) :
+          </strong>{' '}
+          7 prémisses non prouvées (<code>TrustLeaf</code>) qui conditionnent uniquement le
+          corollaire de sûreté réelle (<code>Inv1A</code>).
         </li>
         <li>
-          <strong>Registre de gouvernance &amp; méta-invariants :</strong> chaque{' '}
-          <code>TrustLeaf</code> est associée par fonction totale à une fiche{' '}
-          <code>Assumption</code> (catégorie déclarative <code>managedArtifact</code> /{' '}
-          <code>temporaryGap</code> / <code>externalRoot</code>, écrivains, impact si muté).{' '}
-          <code>Inv2</code> (prouvé sur la cible déclarative, avec <code>inv1A_robust</code>)
-          interdit à un utilisateur seul d&apos;atteindre un artefact <code>.tcb</code> ;{' '}
-          <code>Dominated</code> (« au moins aussi dur » toute coalition) est défini dans{' '}
-          <code>Governance.lean</code> mais non instancié pour Lattiqa. <code>sys.close</code>{' '}
-          ajoute les conséquences de compromission déclarées pour explorer les cascades.
+          <strong>
+            Méta-spécifications (
+            <a href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean`}>
+              <code>Governance.lean</code>
+            </a>
+            ) :
+          </strong>{' '}
+          <code>Inv2</code> (aucun acteur seul ne modifie un artefact TCB), <code>sys.close</code>{' '}
+          (cascades) et <code>Dominated</code> (défini en générique, non instancié ici).
         </li>
         <li>
-          <strong>Méta-résultat (modèle déclaratif) :</strong> avec un bypass admin 1/1 (
-          <code>Lattiqa/Assumptions.lean</code>), <code>Inv1A</code> statique passe mais{' '}
-          <code>Inv2</code> échoue, et <code>sys.close</code> établit l&apos;existence d&apos;un
-          chemin jusqu&apos;à la prod (<code>govBypass_closure_violates_1A</code>, visualisé dans{' '}
-          <code>diagrams/governance-bypass.mmd</code>). Sur la cible durcie (ruleset sous Terraform
-          2/3), <code>Inv2</code> passe.
+          <strong>
+            Méta-audit déclaratif (
+            <a href={`${REPO_URL}/blob/${COMMIT}/Lattiqa/Assumptions.lean`}>
+              <code>Lattiqa/Assumptions.lean</code>
+            </a>
+            ) :
+          </strong>{' '}
+          <code>Inv2</code> échoue avec un bypass admin 1/1 (<code>sys.close</code> atteint la prod)
+          et passe sur la cible durcie (ruleset sous Terraform 2/3).
         </li>
       </ul>
 
