@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import LeanCodeBlock from './LeanCodeBlock'
 import ZoomableMermaid from './ZoomableMermaid'
 import {
+  ARCHITECTURE_OVERVIEW_MERMAID,
   ASSUMPTIONS_TREE_MERMAID,
   COMMIT,
   DEPLOY_FLOW_MERMAID,
@@ -440,6 +441,110 @@ def Dominated (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
         caption="Méta-données des hypothèses — rouge : point faible / impact · ambre : cascade · gris : racine externe"
         chart={GOVERNANCE_REPORT_MERMAID}
       />
+
+      <hr className="qr-divider" />
+
+      <h2 className="section-heading">6. Architecture du projet et réutilisation</h2>
+      <p>
+        <strong>Le projet en 6 briques :</strong>
+      </p>
+      <ul>
+        <li>
+          <strong>Socle commun (<code>InfraSpec/</code>) + CLI (<code>Main.lean</code>) :</strong>{' '}
+          le cœur de preuve est agnostique (<code>Model</code>, <code>Invariants</code>,{' '}
+          <code>Reachability</code>, <code>QuorumVerifier</code>, <code>Assumptions</code>,{' '}
+          <code>Governance</code>, <code>TfLoader</code>, <code>GhLoader</code>). Les wrappers
+          d&apos;export/rendu (<code>SnapshotExport</code>, <code>Visualize</code>,{' '}
+          <code>DeliveryLoader</code>, <code>DiffTests</code>) et <code>Main.lean</code> (CLI{' '}
+          <code>--emit-snapshot</code>/<code>--check-snapshot</code>, claims OIDC/IRSA) gardent
+          encore des adaptations Lattiqa à paramétrer pour un autre projet.
+        </li>
+        <li>
+          <strong>Sources déterministes vs déclaratif :</strong> les fixtures locales (
+          <code>prod-plan-current.json</code>, <code>gh-gates-current.json</code>,{' '}
+          <code>delivery-app-flow.json</code>) génèrent de façon déterministe{' '}
+          <code>Lattiqa/LoadedSnapshot.lean</code> et <code>LOADED_MODEL_REVIEW.md</code>, vérifiés
+          bit à bit par <code>--check-snapshot</code> (validation stricte sur la syntaxe IAM gérée ;
+          types de ressources/policies managées inconnus ignorés, bloc <code>branches</code> non lu
+          par <code>Main.lean</code> ; fidélité à l&apos;infra live couverte par{' '}
+          <code>tfAndLoaderSound</code>). Les opérateurs, clusters, claims OIDC/IRSA, patch 2/3 (
+          <code>Config.lean</code>, <code>Main.lean</code>) et droits de modification des artefacts
+          (<code>Assumptions.lean</code>) sont déclaratifs.
+        </li>
+        <li>
+          <strong>Invariants &amp; preuves du modèle :</strong> sur le snapshot{' '}
+          <strong>actuel</strong> (<code>loadedDeployFlowCurrent</code>), <code>Inv1A</code> est{' '}
+          <strong>réfuté</strong> (<code>b0l0k</code> seul déploie). Sur la{' '}
+          <strong>cible patchée 2/3</strong> (<code>loadedDeployFlowTarget</code>),{' '}
+          <code>Inv1A</code> (sûreté) et <code>Inv1B</code> (vivacité sur les 3 clusters) sont
+          prouvés inconditionnellement sur le modèle dans <code>Lattiqa/Proofs.lean</code>, avec 6
+          mutants (<code>Lattiqa/Mutants.lean</code>) — plus <code>Inv1A</code> et un témoin 2/3 sur
+          le flux applicatif (<code>loadedAppFlowTarget</code>).
+        </li>
+        <li>
+          <strong>Hypothèses &amp; corollaire réel :</strong> 7 prémisses non prouvées (
+          <code>DeploymentFlowTrust</code>, indexées par <code>TrustLeaf</code>) qui conditionnent
+          uniquement le corollaire de sûreté réelle <code>loaded_deployFlow_target_realWorld_safe</code>{' '}
+          (couvrant <code>Inv1A</code>, pas <code>Inv1B</code>).
+        </li>
+        <li>
+          <strong>Registre de gouvernance &amp; méta-invariants :</strong> chaque{' '}
+          <code>TrustLeaf</code> est associée par fonction totale à une fiche{' '}
+          <code>Assumption</code> (catégorie déclarative <code>managedArtifact</code> /{' '}
+          <code>temporaryGap</code> / <code>externalRoot</code>, écrivains, impact si muté).{' '}
+          <code>Inv2</code> (prouvé sur la cible déclarative, avec <code>inv1A_robust</code>)
+          interdit à un utilisateur seul d&apos;atteindre un artefact <code>.tcb</code> ;{' '}
+          <code>Dominated</code> (« au moins aussi dur » toute coalition) est défini dans{' '}
+          <code>Governance.lean</code> mais non instancié pour Lattiqa. <code>sys.close</code>{' '}
+          ajoute les conséquences de compromission déclarées pour explorer les cascades.
+        </li>
+        <li>
+          <strong>Méta-résultat (modèle déclaratif) :</strong> avec un bypass admin 1/1 (
+          <code>Lattiqa/Assumptions.lean</code>), <code>Inv1A</code> statique passe mais{' '}
+          <code>Inv2</code> échoue, et <code>sys.close</code> établit l&apos;existence d&apos;un
+          chemin jusqu&apos;à la prod (<code>govBypass_closure_violates_1A</code>, visualisé dans{' '}
+          <code>diagrams/governance-bypass.mmd</code>). Sur la cible durcie (ruleset sous Terraform
+          2/3), <code>Inv2</code> passe.
+        </li>
+      </ul>
+
+      <ZoomableMermaid
+        caption="Vue d'ensemble : entrées, socle InfraSpec/ et instance Lattiqa/"
+        chart={ARCHITECTURE_OVERVIEW_MERMAID}
+      />
+
+      <p>
+        <strong>Reconstruire ça sur un autre système (4 étapes) :</strong> ce socle s&apos;applique
+        directement à une stack <strong>Terraform + GitHub Actions + AWS/EKS</strong> ; pour
+        d&apos;autres stacks, cibles ou attaquants (GitLab, BDD, secrets, repo compromis), il faut
+        étendre <code>Principal</code>, <code>Guard</code>, les loaders et le bundle
+        d&apos;hypothèses, et paramétrer <code>SnapshotExport</code>, <code>Visualize</code> et{' '}
+        <code>Main.lean</code>.
+      </p>
+      <ol>
+        <li>
+          <strong>Exporter les données (JSON) :</strong> état d&apos;infra (
+          <code>terraform show -json</code>), portes CI/déploiement, et — dès qu&apos;exportables —
+          rulesets/admins Git et policies cloud (SCP/Cedar).
+        </li>
+        <li>
+          <strong>Formaliser le threat model (1 page) :</strong> cibles critiques, modèle
+          d&apos;attaquant (ex. 1 utilisateur seul) et coalition légitime (ex. 2/3).
+        </li>
+        <li>
+          <strong>Instancier le dossier projet :</strong> brancher les loaders vers{' '}
+          <code>InfraSystem</code> + <code>--check-snapshot</code>, écrire les preuves de coupe (
+          <code>Inv1A</code>/<code>Inv1B</code>) et les mutants, puis définir les hypothèses (
+          <code>TrustLeaf</code>) et leur registre (<code>TrustLeaf → Assumption</code>).
+        </li>
+        <li>
+          <strong>Exécuter la vérification en CI :</strong> <code>lake build</code> (ou{' '}
+          <code>turbo-lean ci-verify</code>) + <code>&lt;binaire&gt; --check-snapshot</code> pour
+          les preuves (dont <code>Inv2</code> via une zone de coupe fournie), et{' '}
+          <code>--emit-snapshot</code> pour régénérer les graphes et repérer les maillons faibles
+          par recherche bornée (<code>classifyTcb</code>).
+        </li>
+      </ol>
     </article>
   )
 }

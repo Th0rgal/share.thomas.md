@@ -102,6 +102,33 @@ export const GOVERNANCE_REPORT_MERMAID = `flowchart LR
   class pubkeys,wf,aws cascade
   class root_crypto,root_saas root`
 
+export const ARCHITECTURE_OVERVIEW_MERMAID = `flowchart LR
+  subgraph inputs["Entrées projet"]
+    data["Exports JSON (fixtures)<br/>Terraform · GitHub gates · Delivery"]
+    tm["Threat model<br/>cibles · attaquant · patch 2/3"]
+  end
+
+  subgraph lib["Socle InfraSpec/"]
+    loaders["Loaders JSON<br/>Tf · Gh · Delivery"]
+    core["Moteur Lean 4<br/>Graphe · Inv1A/1B · Inv2"]
+  end
+
+  subgraph inst["Instance Lattiqa/ + Main.lean"]
+    snap["Main.lean + Config<br/>→ LoadedSnapshot (--check-snapshot)"]
+    proofs["Preuves du modèle<br/>Actuel : 1A réfuté<br/>Cible 2/3 : 1A/1B + 6 mutants"]
+    real["Corollaire réel (1A)<br/>sous 7 hypothèses (TrustLeaf)"]
+    meta["Méta-audit déclaratif (Inv2 + sys.close)<br/>Bypass 1/1 : réfuté · Cible : prouvé"]
+  end
+
+  data --> loaders
+  loaders --> snap
+  tm --> snap
+  snap --> proofs
+  core --> proofs
+  core --> meta
+  proofs --> real
+  real -.->|"7 hypothèses (TrustLeaf)"| meta`
+
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
 export const COMMIT = 'f355568'
 
@@ -153,4 +180,11 @@ Les méta-spécifications ([InfraSpec/Governance.lean](${REPO_URL}/blob/${COMMIT
 - **Point faible modélisé (rouge)** : si un admin GitHub seul peut modifier le \`ruleset\` de \`main\`, \`Inv1A\` reste vert mais \`Inv2\` échoue (\`govBypass_violates_inv2\`). Scénario : admin seul → modifie le ruleset \`main\` → remplace \`config/quorum-pubkeys.json\` ou retire la vérif de \`infra-apply-run.yml\` → obtient un token OIDC valide → déploie en prod.
 - **Donnée manquante** : les vrais \`rulesets\`, \`bypass_actors\` et admins de \`Lattiqa/lattiqa-infra\` ne sont pas encore exportés dans \`fixtures/gh-gates-current.json\`.
 - **Cible vérifiée** : si le ruleset de \`main\` passe sous Terraform 2/3 sans bypass admin, \`Inv2\` passe (\`Lattiqa/Assumptions.lean\`).
+
+## 6. Architecture du projet et réutilisation
+
+- **Socle commun (\`InfraSpec/\`) + CLI (\`Main.lean\`)** : cœur de preuve agnostique (\`Model\`, \`Invariants\`, \`Reachability\`, \`QuorumVerifier\`, \`Assumptions\`, \`Governance\`, \`TfLoader\`, \`GhLoader\`) ; les wrappers d'export/rendu (\`SnapshotExport\`, \`Visualize\`, \`DeliveryLoader\`, \`DiffTests\`) et \`Main.lean\` gardent des adaptations Lattiqa à paramétrer pour un autre projet.
+- **Sources** : génération déterministe depuis les fixtures locales (\`--check-snapshot\`, validation stricte sur la syntaxe IAM gérée) + éléments déclaratifs (\`Config.lean\`, \`Main.lean\`, droits de gouvernance dans \`Assumptions.lean\`).
+- **Preuves & méta-audit** : \`Inv1A\` réfuté sur l'actuel, \`Inv1A\`/\`Inv1B\` + 6 mutants prouvés sur la cible 2/3, corollaire réel sous 7 hypothèses (\`TrustLeaf\`), et méta-audit déclaratif (\`Inv2\` + \`sys.close\`, \`Dominated\` défini en générique mais non instancié).
+- **Réutilisation (4 étapes)** : exporter les JSON, formaliser le threat model (1 page), instancier le dossier projet (en étendant \`Principal\`/\`Guard\`/loaders hors stack Terraform+GitHub+AWS/EKS), puis exécuter \`lake build\` / \`turbo-lean ci-verify\` + \`--check-snapshot\`.
 `
