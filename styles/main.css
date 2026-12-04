@@ -906,6 +906,17 @@ pre code {
   font-size: 13px;
 }
 
+.is-posts .mermaid-diagram p,
+.is-posts .mermaid-modal-inner p,
+.mermaid-diagram p,
+.mermaid-modal-inner p {
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+  margin: 0;
+  padding: 0;
+}
+
 .mermaid-diagram foreignObject,
 .mermaid-modal-inner foreignObject {
   overflow: visible;
