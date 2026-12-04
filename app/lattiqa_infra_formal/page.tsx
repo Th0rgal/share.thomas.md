@@ -356,6 +356,31 @@ theorem loaded_deployFlow_target_realWorld_safe
         </li>
       </ul>
 
+      <LeanCodeBlock
+        title="InfraSpec/Governance.lean (les méta-spécifications formelles)"
+        href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Governance.lean#L21-L82`}
+        code={`-- Préordre « au moins aussi difficile » : toute coalition qui atteint a atteint déjà b
+def AtLeastAsHard (sys : InfraSystem) (a b : Principal) : Prop :=
+  ∀ actors : List String, Reachable sys actors a → Reachable sys actors b
+
+-- Fermeture par effet domino : modifier un artefact a ouvre tout g ∈ a.grants
+def InfraSystem.close (sys : InfraSystem) (reg : TcbRegistry) : InfraSystem :=
+  { sys with rules := sys.rules ++ breachRules reg }
+
+-- Méta-spec 2A (Inv2) : aucun utilisateur seul ne peut modifier un artefact qui soutient une hypothèse
+def Inv2_NoSingleUserTcbMutation (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
+  ∀ a ∈ reg, ∀ u : String, ¬ Reachable sys [u] (.tcb a.id)
+
+-- Méta-spec 2B (Dominance) : modifier un artefact est au moins aussi difficile que ce qu'il protège
+def Dominated (sys : InfraSystem) (reg : TcbRegistry) : Prop :=
+  ∀ a ∈ reg, ∀ g ∈ a.grants, AtLeastAsHard sys (.tcb a.id) g
+
+-- Robustesse : si Inv1A et Inv2 tiennent, aucune chaîne de mutations par [u] n'atteint la prod
+theorem inv1A_robust (sys : InfraSystem) (reg : TcbRegistry)
+    (h1A : Inv1A_NoSingleUserProdDeploy sys) (h2 : Inv2_NoSingleUserTcbMutation sys reg) :
+    ∀ u s, Evolves reg [u] sys s → ¬ ReachesProdDeploy s [u]`}
+      />
+
       <div className="not-prose" style={{ overflowX: 'auto', margin: '1rem 0 1.5rem' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
           <thead>
