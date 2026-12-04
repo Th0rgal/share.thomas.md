@@ -212,17 +212,30 @@ def Inv1B_QuorumCanProdDeploy (sys : InfraSystem) (ops : List String) (k : Nat) 
       </p>
 
       <LeanCodeBlock
-        title="InfraSpec/Assumptions.lean (les 7 hypothèses non prouvées en entrée de Inv1A)"
-        href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean#L63-L165`}
-        code={`-- Les 7 prémisses de DeploymentFlowTrust (une même liste partagée avec les méta-spécifications en section 5)
-inductive TrustLeaf where
-  | sigUnforgeable           -- 1. Impossible de forger la signature Ed25519 d'un autre
-  | pubKeysAuthentic         -- 2. Les clés de quorum-pubkeys.json appartiennent bien à A, B, C
-  | ghActionsRunsSigVerifier -- 3. infra-apply-run.yml exécute SignatureQuorum avant OIDC
-  | awsEnforcesIamAndRbac    -- 4. AWS STS/IAM et EKS appliquent les policies modélisées
-  | noAwsOutOfBandBypass     -- 5. Pas d'accès Console/API AWS direct (temporaire avant Cedar)
-  | appCannotSubstituteInfra -- 6. Les déploiements clients ArgoCD ne touchent pas l'infra
-  | tfAndLoaderSound         -- 7. terraform show -json + TfLoader couvrent tous les accès prod`}
+        title="InfraSpec/Assumptions.lean (définition formelle des 7 hypothèses de DeploymentFlowTrust)"
+        href={`${REPO_URL}/blob/${COMMIT}/InfraSpec/Assumptions.lean#L16-L61`}
+        code={`-- 1. CryptoTrust : aucune coalition ne forge une signature pour une clé qu'elle ne contrôle pas
+sigUnforgeable :
+  ∀ actors a, producedBy actors a →
+    verifySig a.signer a.digest a.signature = true → ∃ u ∈ actors, controls u a.signer
+pubKeysAuthentic :
+  ∀ u k, controls u k → k = keyOf u
+
+-- 2. GithubActionsTrust : infra-apply.yml exécute le vérificateur de quorum avant OIDC
+ghActionsRunsSigVerifier :
+  ∀ actors, ghActionGatedApply actors →
+    ∃ atts, (∀ a ∈ atts, producedBy actors a) ∧
+      verifySignatureQuorum verifySig policy tfPlanDigest atts = true
+
+-- 3. AwsControlPlaneTrust : AWS applique IAM/EKS et pas de bypass Console/API direct
+awsEnforcesIamAndRbac : ∀ actors, awsModelDeploy actors → ReachesProdDeploy sys actors
+noAwsOutOfBandBypass  : ∀ u, ¬ awsConsoleOrApiBypass [u]   -- temporaire avant Cedar
+
+-- 4. AppIsolationTrust : ArgoCD client ne peut pas modifier l'infra AWS/EKS
+appCannotSubstituteInfra : ∀ u, ¬ appInfraSubstitution [u]
+
+-- 5. ExtractorTrust : terraform show -json + TfLoader couvrent tous les accès prod
+tfAndLoaderSound : ∀ actors, pipelineDeploy actors → awsModelDeploy actors`}
       />
 
       <ZoomableMermaid
@@ -348,11 +361,13 @@ theorem loaded_deployFlow_target_realWorld_safe
           artefact critique).
         </li>
         <li>
-          <strong>Classer honnêtement ce qui est prouvable ou non :</strong> chaque hypothèse est
-          rangée dans une <code>TrustCategory</code> — <code>managedArtifact</code> (modifiable via
-          Git/API, vérifié par <code>Inv2</code>), <code>temporaryGap</code> (non encore importé,
-          ex. Cedar / rulesets live) ou <code>externalRoot</code> (racine irréductible hors-bande,
-          ex. Ed25519).
+          <strong>Classification déclarative (revue humaine) :</strong> en entrée de ces
+          méta-spécifications, chaque hypothèse est classée dans une <code>TrustCategory</code> —{' '}
+          <code>managedArtifact</code> (modifiable via Git/API, vérifié par <code>Inv2</code>),{' '}
+          <code>temporaryGap</code> (non encore importé, ex. Cedar / rulesets live) ou{' '}
+          <code>externalRoot</code> (racine hors-bande, ex. Ed25519). Lean vérifie la cohérence
+          interne (<code>rootsIrreducible</code>, <code>ungoverned = []</code>), mais cette
+          frontière reste un audit humain.
         </li>
       </ul>
 
