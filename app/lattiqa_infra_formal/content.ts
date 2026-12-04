@@ -103,7 +103,7 @@ export const GOVERNANCE_REPORT_MERMAID = `flowchart LR
   class root_crypto,root_saas root`
 
 export const REPO_URL = 'https://github.com/Th0rgal/lattiqa-infra-formal'
-export const COMMIT = '8c0642d'
+export const COMMIT = 'f355568'
 
 export const RAW_MARKDOWN = `# ${TITLE}
 

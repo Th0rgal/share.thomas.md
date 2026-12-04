@@ -434,17 +434,19 @@ def lattiqaAssumptions (rulesetWriter : Rule) : List Assumption :=
       />
 
       <p>
-        <strong>Rapport de l&apos;agent (non prouvé) :</strong> l&apos;agent n&apos;a pas réussi à
-        prouver <code>Inv2</code> sur l&apos;état actuel. Scénario trouvé par Lean : un admin GitHub
-        seul modifie le <code>ruleset</code> de <code>main</code> → pousse sur <code>main</code> →
-        remplace <code>config/quorum-pubkeys.json</code> ou retire la vérif de{' '}
+        <strong>Constat de l&apos;agent (non prouvé) :</strong> <code>Inv2</code> échoue sur le
+        modèle déclaratif — un admin GitHub seul modifie le <code>ruleset</code> de{' '}
+        <code>main</code> → pousse sur <code>main</code> → remplace{' '}
+        <code>config/quorum-pubkeys.json</code> ou retire la vérif de{' '}
         <code>infra-apply-run.yml</code> → obtient un token OIDC valide → déploie en prod (
-        <code>govBypass_violates_inv2</code>, <code>govBypass_closure_violates_1A</code>). Les vrais{' '}
-        <code>rulesets</code> et admins GitHub n&apos;étant pas encore exportés dans{' '}
-        <code>fixtures/gh-gates-current.json</code>, ce risque reste modélisé de façon déclarative ;
-        pour faire passer <code>Inv2</code>, il faut exporter ces réglages et sortir la vérification
-        2/3 du contrôle d&apos;un admin GitHub unique (ex. broker AWS ou <code>ruleset</code> sous
-        Terraform 2/3 + compte Org Owner break-glass).
+        <code>govBypass_violates_inv2</code>, <code>govBypass_closure_violates_1A</code>). Pour
+        faire passer la preuve en conditions réelles : exporter les vrais <code>rulesets</code> et
+        admins dans <code>fixtures/gh-gates-current.json</code>, et sortir la vérification 2/3 du
+        contrôle d&apos;un admin GitHub unique (ex. broker AWS, ou <code>ruleset</code> sous
+        Terraform 2/3 + compte Org Owner break-glass). Le tableau ci-dessus et les graphes sont
+        générés directement depuis <code>lattiqaAssumption</code> (vérifiés par{' '}
+        <code>--check-snapshot</code> dans{' '}
+        <a href={`${REPO_URL}/blob/${COMMIT}/LOADED_MODEL_REVIEW.md`}>LOADED_MODEL_REVIEW.md</a>).
       </p>
 
       <ZoomableMermaid
