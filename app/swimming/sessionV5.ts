@@ -1298,3 +1298,163 @@ export function buildFallbackSwm5FromLegacyLoops(
     presenceByLoop,
   }
 }
+
+// ============================================================================
+// 6. CUMULATIVE BILATERAL MUSCLE VOLUME OVER TIME (MECHANICAL WORK IN kJ)
+// ============================================================================
+
+export interface MuscleVolumeTimeline {
+  /** Frame timestamps (N) copied from stream.timestampsMedia. */
+  timestamps: Float32Array
+  /** Prefix-sum cumulative mechanical work share in kJ per canonical channel (N * 20). */
+  cumKj20: Float32Array
+  /** Prefix-sum total mechanical work across all 20 channels in kJ (N). */
+  cumTotalKj: Float32Array
+  /** Total mechanical work at end of session in kJ. */
+  totalSessionKj: number
+  /** Peak single-channel cumulative work at end of session in kJ (shared bar/sparkline scale). */
+  maxChannelTotalKj: number
+  /** Full montage duration in seconds. */
+  totalDurationS: number
+  /** Downsampled sparkline grid timestamps (S) spanning [0, totalDurationS]. */
+  sparkTimes: Float32Array
+  /** Downsampled cumulative kJ curves per canonical channel (20 * S). */
+  sparkKjByChannel: Float32Array[]
+}
+
+/**
+ * Integrate per-muscle mechanical work share (kJ) over all contiguous present swimming intervals
+ * (never integrating across montage cuts or off-video "Hors champ" pauses).
+ */
+export function computeMuscleVolumeTimeline(
+  stream: Swm5Stream,
+  totalDurationS: number,
+  sparkSamples = 120,
+): MuscleVolumeTimeline {
+  const N = stream.header.nFrames | 0
+  const M = stream.header.nMuscles | 0
+  const ts = stream.timestampsMedia
+  const segs = stream.segmentIds
+  const pW = stream.powerW
+  const mLr = stream.musclesLr
+  const dur = Math.max(1e-3, totalDurationS || (N > 0 ? ts[N - 1] : 1))
+
+  const cumKj20 = new Float32Array(Math.max(1, N) * 20)
+  const cumTotalKj = new Float32Array(Math.max(1, N))
+
+  const pairIdx: [number, number][] = MUSCLE_GROUPS_V5.map(g => stream.channelPairByGroup[g.id])
+  const prevPower20 = new Float32Array(20)
+  const curPower20 = new Float32Array(20)
+
+  const fillInstantPower20 = (frameIdx: number, out: Float32Array) => {
+    const mOff = frameIdx * M
+    let sumA = 0
+    for (let g = 0; g < 10; g++) {
+      const [lCh, rCh] = pairIdx[g]
+      const aL = lCh < M ? Math.max(0, mLr[mOff + lCh]) : 0
+      const aR = rCh < M ? Math.max(0, mLr[mOff + rCh]) : 0
+      out[g * 2] = aL
+      out[g * 2 + 1] = aR
+      sumA += aL + aR
+    }
+    const pw = Math.max(0, pW[frameIdx] || 0)
+    const scale = sumA > 1e-6 ? pw / sumA : 0
+    for (let c = 0; c < 20; c++) out[c] *= scale
+  }
+
+  if (N > 0) {
+    fillInstantPower20(0, prevPower20)
+    for (let i = 1; i < N; i++) {
+      fillInstantPower20(i, curPower20)
+      const dt = ts[i] - ts[i - 1]
+      const sameSeg = segs[i] === segs[i - 1]
+      const validDt = sameSeg && dt > 0 && dt <= 0.25 ? dt : 0
+      const prevOff = (i - 1) * 20
+      const curOff = i * 20
+      let tot = cumTotalKj[i - 1]
+      for (let c = 0; c < 20; c++) {
+        const dKj = validDt > 0 ? (0.5 * (prevPower20[c] + curPower20[c]) * validDt) * 0.001 : 0
+        const nextVal = cumKj20[prevOff + c] + dKj
+        cumKj20[curOff + c] = nextVal
+        tot += dKj
+        prevPower20[c] = curPower20[c]
+      }
+      cumTotalKj[i] = tot
+    }
+  }
+
+  const lastOff = Math.max(0, N - 1) * 20
+  let maxChannelTotalKj = 1e-4
+  for (let c = 0; c < 20; c++) {
+    const v = N > 0 ? cumKj20[lastOff + c] : 0
+    if (v > maxChannelTotalKj) maxChannelTotalKj = v
+  }
+  const totalSessionKj = N > 0 ? cumTotalKj[N - 1] : 0
+
+  const S = Math.max(24, sparkSamples)
+  const sparkTimes = new Float32Array(S)
+  const sparkKjByChannel = Array.from({ length: 20 }, () => new Float32Array(S))
+  const tmp20 = new Float32Array(20)
+
+  const tempTl: MuscleVolumeTimeline = {
+    timestamps: ts,
+    cumKj20,
+    cumTotalKj,
+    totalSessionKj,
+    maxChannelTotalKj,
+    totalDurationS: dur,
+    sparkTimes,
+    sparkKjByChannel,
+  }
+
+  for (let s = 0; s < S; s++) {
+    const tGrid = (s / (S - 1)) * dur
+    sparkTimes[s] = tGrid
+    sampleMuscleVolumeAtMediaTime(tempTl, tGrid, tmp20)
+    for (let c = 0; c < 20; c++) {
+      sparkKjByChannel[c][s] = tmp20[c]
+    }
+  }
+
+  return tempTl
+}
+
+/** O(log N) exact lookup of cumulative mechanical work (kJ) per channel up to mediaTime tMedia. */
+export function sampleMuscleVolumeAtMediaTime(
+  timeline: MuscleVolumeTimeline,
+  tMedia: number,
+  out20?: Float32Array,
+): { cumKj20: Float32Array; totalKj: number } {
+  const res = out20 ?? new Float32Array(20)
+  const ts = timeline.timestamps
+  const N = ts.length
+  if (N === 0 || tMedia <= ts[0]) {
+    res.fill(0)
+    return { cumKj20: res, totalKj: 0 }
+  }
+  if (tMedia >= ts[N - 1]) {
+    const off = (N - 1) * 20
+    for (let c = 0; c < 20; c++) res[c] = timeline.cumKj20[off + c]
+    return { cumKj20: res, totalKj: timeline.cumTotalKj[N - 1] }
+  }
+
+  let lo = 0
+  let hi = N - 1
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1
+    if (ts[mid] <= tMedia) lo = mid
+    else hi = mid
+  }
+
+  const dt = ts[hi] - ts[lo]
+  const u = dt > 1e-6 && dt <= 0.25 ? Math.max(0, Math.min(1, (tMedia - ts[lo]) / dt)) : 0
+  const offA = lo * 20
+  const offB = hi * 20
+  for (let c = 0; c < 20; c++) {
+    const a = timeline.cumKj20[offA + c]
+    const b = timeline.cumKj20[offB + c]
+    res[c] = a + (b - a) * u
+  }
+  const totalKj = timeline.cumTotalKj[lo] + (timeline.cumTotalKj[hi] - timeline.cumTotalKj[lo]) * u
+  return { cumKj20: res, totalKj }
+}

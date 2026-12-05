@@ -583,6 +583,146 @@ html.dark .swimming,
   pointer-events: none;
 }
 
+.swim-v5-kicker-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.swim-v5-vol-total {
+  font-family: var(--sw-font-mono);
+  font-size: 0.69rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--sw-fg-muted);
+}
+
+.swim-v5-vol-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-family: var(--sw-font-mono);
+  font-size: 0.64rem;
+  color: var(--sw-fg-subtle);
+}
+
+.swim-v5-vol-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+
+.swim-v5-vol-legend i.is-left {
+  background: var(--sw-blue);
+}
+
+.swim-v5-vol-legend i.is-right {
+  background: var(--sw-amber);
+  margin-left: 0.22rem;
+}
+
+.swim-v5-section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.swim-v5-mode-toggle {
+  display: inline-flex;
+  border: 1px solid var(--sw-border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--sw-bg);
+}
+
+.swim-v5-mode-toggle button {
+  appearance: none;
+  border: 0;
+  border-right: 1px solid var(--sw-border);
+  background: transparent;
+  color: var(--sw-fg-muted);
+  font-family: var(--sw-font-ui);
+  font-size: 0.67rem;
+  padding: 0.16rem 0.48rem;
+  cursor: pointer;
+}
+
+.swim-v5-mode-toggle button:last-child {
+  border-right: 0;
+}
+
+.swim-v5-mode-toggle button:hover {
+  color: var(--sw-fg-strong);
+}
+
+.swim-v5-mode-toggle button.is-active {
+  background: var(--sw-surface-hover);
+  color: var(--sw-fg-strong);
+  font-weight: 600;
+}
+
+.swim-v5-vol-viz {
+  display: grid;
+  gap: 4px;
+}
+
+.swim-v5-mfill.is-vol-left {
+  background: var(--sw-blue);
+}
+
+.swim-v5-mfill.is-vol-right {
+  background: var(--sw-amber);
+}
+
+.swim-v5-vol-spark {
+  width: 100%;
+  height: 22px;
+  display: block;
+  overflow: visible;
+}
+
+.swim-v5-spark-ghost {
+  stroke: var(--sw-border);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  opacity: 0.75;
+}
+
+.swim-v5-spark-area-l {
+  fill: var(--sw-blue);
+  opacity: 0.11;
+}
+
+.swim-v5-spark-area-r {
+  fill: var(--sw-amber);
+  opacity: 0.11;
+}
+
+.swim-v5-spark-line-l {
+  stroke: var(--sw-blue);
+  stroke-width: 1.35;
+}
+
+.swim-v5-spark-line-r {
+  stroke: var(--sw-amber);
+  stroke-width: 1.35;
+}
+
+.swim-v5-spark-cursor {
+  stroke: var(--sw-fg-strong);
+  stroke-width: 1;
+  opacity: 0.45;
+}
+
+.swim-v5-spark-dot-l {
+  fill: var(--sw-blue);
+}
+
+.swim-v5-spark-dot-r {
+  fill: var(--sw-amber);
+}
+
 /* Unified Session Timeline (Oura HR + 43 Chapter Pace Strip) */
 .swim-v5-timeline {
   background: var(--sw-surface);
