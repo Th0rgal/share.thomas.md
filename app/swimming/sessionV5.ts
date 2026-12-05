@@ -321,6 +321,12 @@ export function sessionTimeToMediaTime(tSession: number, chapters: readonly Chap
 // 3. SWM5 LITTLE-ENDIAN BINARY STREAM DECODER & ENCODER
 // ============================================================================
 
+export interface PresenceIntervalV5 {
+  loop: number
+  inS: number
+  outS: number
+}
+
 export interface Swm5Header {
   version: number
   nFrames: number
@@ -332,6 +338,8 @@ export interface Swm5Header {
   phaseNames: string[]
   endian: 'little'
   noCrossCutInterp?: boolean
+  presence?: PresenceIntervalV5[]
+  occludedBitMask?: number
   [key: string]: unknown
 }
 
@@ -344,11 +352,12 @@ export interface Swm5Stream {
   powerW: Float32Array              // (N)
   conf: Float32Array                // (N)
   segmentIds: Uint16Array           // (N) loop index 1..43
-  phaseIds: Uint8Array              // (N) 0..3
+  phaseIds: Uint8Array              // (N) bits 0..1 = phase 0..3, bit 2 (4) = occluded
   musclesLr: Float32Array           // (N * M) in [0, 1]
   muscleUnc: Float32Array           // (N * M) in [0, 1]
   muscleNames: string[]
   channelPairByGroup: Record<MuscleGroupIdV5, [number, number]>
+  presenceByLoop: Map<number, PresenceIntervalV5>
 }
 
 const IS_LITTLE_ENDIAN = (() => {
@@ -489,6 +498,28 @@ export function decodeSwm5(input: ArrayBuffer | Uint8Array): Swm5Stream {
   }
 
   const muscleNames = Array.isArray(header.muscleNames) ? header.muscleNames : [...MUSCLE_ORDER_20]
+  const presenceByLoop = new Map<number, PresenceIntervalV5>()
+  if (Array.isArray(header.presence)) {
+    for (const p of header.presence) {
+      if (p && typeof p.loop === 'number' && typeof p.inS === 'number' && typeof p.outS === 'number') {
+        presenceByLoop.set(p.loop, { loop: p.loop, inS: p.inS, outS: p.outS })
+      }
+    }
+  } else if (N > 0) {
+    // Fallback for legacy V5.0 binaries without header.presence: infer [firstTs, lastTs] per loop
+    for (let i = 0; i < N; i++) {
+      const seg = segmentIds[i]
+      const tsVal = timestampsMedia[i]
+      const cur = presenceByLoop.get(seg)
+      if (!cur) {
+        presenceByLoop.set(seg, { loop: seg, inS: tsVal, outS: tsVal })
+      } else {
+        if (tsVal < cur.inS) cur.inS = tsVal
+        if (tsVal > cur.outS) cur.outS = tsVal
+      }
+    }
+  }
+
   return {
     header,
     timestampsMedia,
@@ -503,6 +534,7 @@ export function decodeSwm5(input: ArrayBuffer | Uint8Array): Swm5Stream {
     muscleUnc,
     muscleNames,
     channelPairByGroup: buildChannelPairMap(muscleNames),
+    presenceByLoop,
   }
 }
 
@@ -515,6 +547,8 @@ export interface Swm5Sample {
   segmentId: number
   phaseId: number
   phase: LoopPhase
+  present: boolean
+  occluded: boolean
   powerW: number
   conf: number
   points3d: Float32Array     // (21 * 3)
@@ -530,6 +564,8 @@ export function createEmptySwm5Sample(): Swm5Sample {
     segmentId: 1,
     phaseId: 0,
     phase: 'approach_crawl',
+    present: false,
+    occluded: false,
     powerW: 0,
     conf: 0,
     points3d: new Float32Array(21 * 3),
@@ -667,12 +703,29 @@ function propagateRigidBoneJoint(
   outPts[cOff + 2] = outPts[pOff + 2] + rot[2]
 }
 
+function markAbsentSample(tMedia: number, segmentId: number, out: Swm5Sample): Swm5Sample {
+  out.mediaTime = tMedia
+  out.segmentId = segmentId
+  out.present = false
+  out.occluded = false
+  out.powerW = 0
+  out.conf = 0
+  return out
+}
+
+const _qMidA = new Float32Array(4)
+const _qMidB = new Float32Array(4)
+const _qMidOut = new Float32Array(4)
+
 function copyFrameExact(stream: Swm5Stream, idx: number, tMedia: number, out: Swm5Sample): Swm5Sample {
   out.mediaTime = tMedia
   out.segmentId = stream.segmentIds[idx]
-  const phId = stream.phaseIds[idx] & 3
+  const rawPh = stream.phaseIds[idx]
+  const phId = rawPh & 3
   out.phaseId = phId
   out.phase = PHASE_ID_TO_NAME[phId] ?? 'approach_crawl'
+  out.present = true
+  out.occluded = (rawPh & 4) !== 0
   out.powerW = stream.powerW[idx]
   out.conf = stream.conf[idx]
 
@@ -712,9 +765,24 @@ export function sampleSwm5AtMediaTime(
 ): Swm5Sample {
   const out = target ?? createEmptySwm5Sample()
   const N = stream.header.nFrames
-  if (N === 0) return out
+  if (N === 0) return markAbsentSample(tMedia, 1, out)
+
+  // Authoritative offline presence interval check: never show a frozen 3D statue on empty water!
+  const activeLoop = chapters && chapters.length > 0 ? findChapterAtMediaTime(tMedia, chapters).loop : -1
+  if (activeLoop > 0 && stream.presenceByLoop.size > 0) {
+    const interval = stream.presenceByLoop.get(activeLoop)
+    if (!interval || tMedia < interval.inS - 0.02 || tMedia > interval.outS + 0.04) {
+      return markAbsentSample(tMedia, activeLoop, out)
+    }
+  }
 
   const ts = stream.timestampsMedia
+  if (tMedia < ts[0] - 0.04) {
+    return markAbsentSample(tMedia, activeLoop > 0 ? activeLoop : stream.segmentIds[0], out)
+  }
+  if (tMedia > ts[N - 1] + 0.04) {
+    return markAbsentSample(tMedia, activeLoop > 0 ? activeLoop : stream.segmentIds[N - 1], out)
+  }
   if (N === 1 || tMedia <= ts[0]) {
     return copyFrameExact(stream, 0, tMedia, out)
   }
@@ -736,14 +804,17 @@ export function sampleSwm5AtMediaTime(
 
   // Cut guard: NEVER interpolate across a montage chapter boundary or missing-frame gap
   if (segLo !== segHi || dt <= 1e-5 || dt > 0.25) {
-    if (chapters && chapters.length > 0) {
-      const activeLoop = findChapterAtMediaTime(tMedia, chapters).loop
-      if (segLo === activeLoop) return copyFrameExact(stream, lo, tMedia, out)
-      if (segHi === activeLoop) return copyFrameExact(stream, hi, tMedia, out)
+    if (activeLoop > 0) {
+      if (segLo === activeLoop && Math.abs(tMedia - ts[lo]) <= 0.12) return copyFrameExact(stream, lo, tMedia, out)
+      if (segHi === activeLoop && Math.abs(tMedia - ts[hi]) <= 0.12) return copyFrameExact(stream, hi, tMedia, out)
+      return markAbsentSample(tMedia, activeLoop, out)
     }
-    // Sample-and-hold: frame lo owns [ts[lo], ts[hi]) up to the cut timestamp
-    const snapIdx = tMedia < ts[hi] - 1e-5 ? lo : hi
-    return copyFrameExact(stream, snapIdx, tMedia, out)
+    const nearLo = Math.abs(tMedia - ts[lo])
+    const nearHi = Math.abs(tMedia - ts[hi])
+    if (Math.min(nearLo, nearHi) > 0.12) {
+      return markAbsentSample(tMedia, nearLo <= nearHi ? segLo : segHi, out)
+    }
+    return copyFrameExact(stream, nearLo <= nearHi ? lo : hi, tMedia, out)
   }
 
   const u = Math.max(0, Math.min(1, (tMedia - ts[lo]) / dt))
@@ -752,9 +823,12 @@ export function sampleSwm5AtMediaTime(
 
   out.mediaTime = tMedia
   out.segmentId = segLo
-  const phId = (u < 0.5 ? stream.phaseIds[lo] : stream.phaseIds[hi]) & 3
+  const rawPh = u < 0.5 ? stream.phaseIds[lo] : stream.phaseIds[hi]
+  const phId = rawPh & 3
   out.phaseId = phId
   out.phase = PHASE_ID_TO_NAME[phId] ?? 'approach_crawl'
+  out.present = true
+  out.occluded = (rawPh & 4) !== 0
   out.powerW = stream.powerW[lo] + (stream.powerW[hi] - stream.powerW[lo]) * u
   out.conf = stream.conf[lo] + (stream.conf[hi] - stream.conf[lo]) * u
 
@@ -814,7 +888,8 @@ export function sampleSwm5AtMediaTime(
     out.points3d[hOff + 2] = pelZ + hRot[2]
   }
 
-  // Spine vector pelvis -> shoulder midpoint rotated via mid-spine SLERPed quaternion
+  // Spine vector pelvis -> shoulder midpoint rotated via exact SO(3) SLERP of mid-spine frame
+  // (replaces Euclidean chord LERP so fast somersaults never foreshorten or whip laterally!)
   const shMidAx = 0.5 * (stream.points3d[pA + 15] + stream.points3d[pA + 18])
   const shMidAy = 0.5 * (stream.points3d[pA + 16] + stream.points3d[pA + 19])
   const shMidAz = 0.5 * (stream.points3d[pA + 17] + stream.points3d[pA + 20])
@@ -828,23 +903,39 @@ export function sampleSwm5AtMediaTime(
   const spBx = shMidBx - pelBx
   const spBy = shMidBy - pelBy
   const spBz = shMidBz - pelBz
-  const spLenA = Math.hypot(spAx, spAy, spAz)
-  const spLenB = Math.hypot(spBx, spBy, spBz)
-  const spTargetLen = spLenA + (spLenB - spLenA) * u
+  const spTargetLen = Math.hypot(spAx, spAy, spAz) * (1 - u) + Math.hypot(spBx, spBy, spBz) * u
 
-  let spX = spAx + (spBx - spAx) * u
-  let spY = spAy + (spBy - spAy) * u
-  let spZ = spAz + (spBz - spAz) * u
-  const spNorm = Math.hypot(spX, spY, spZ)
-  if (spNorm > 1e-8 && spTargetLen > 1e-8) {
-    const s = spTargetLen / spNorm
-    spX *= s
-    spY *= s
-    spZ *= s
+  slerpQuatXyzw(
+    stream.quatsXyzw[qBaseA], stream.quatsXyzw[qBaseA + 1], stream.quatsXyzw[qBaseA + 2], stream.quatsXyzw[qBaseA + 3],
+    stream.quatsXyzw[qBaseA + 4], stream.quatsXyzw[qBaseA + 5], stream.quatsXyzw[qBaseA + 6], stream.quatsXyzw[qBaseA + 7],
+    0.5, _qMidA, 0,
+  )
+  slerpQuatXyzw(
+    stream.quatsXyzw[qBaseB], stream.quatsXyzw[qBaseB + 1], stream.quatsXyzw[qBaseB + 2], stream.quatsXyzw[qBaseB + 3],
+    stream.quatsXyzw[qBaseB + 4], stream.quatsXyzw[qBaseB + 5], stream.quatsXyzw[qBaseB + 6], stream.quatsXyzw[qBaseB + 7],
+    0.5, _qMidB, 0,
+  )
+  slerpQuatXyzw(
+    out.quatsXyzw[0], out.quatsXyzw[1], out.quatsXyzw[2], out.quatsXyzw[3],
+    out.quatsXyzw[4], out.quatsXyzw[5], out.quatsXyzw[6], out.quatsXyzw[7],
+    0.5, _qMidOut, 0,
+  )
+  const spLocA = quatRotateVec(_qMidA[0], _qMidA[1], _qMidA[2], _qMidA[3], spAx, spAy, spAz, true)
+  const spLocB = quatRotateVec(_qMidB[0], _qMidB[1], _qMidB[2], _qMidB[3], spBx, spBy, spBz, true)
+  let slx = spLocA[0] + (spLocB[0] - spLocA[0]) * u
+  let sly = spLocA[1] + (spLocB[1] - spLocA[1]) * u
+  let slz = spLocA[2] + (spLocB[2] - spLocA[2]) * u
+  const slNorm = Math.hypot(slx, sly, slz)
+  if (slNorm > 1e-8 && spTargetLen > 1e-8) {
+    const s = spTargetLen / slNorm
+    slx *= s
+    sly *= s
+    slz *= s
   }
-  const shMidX = pelX + spX
-  const shMidY = pelY + spY
-  const shMidZ = pelZ + spZ
+  const spWorld = quatRotateVec(_qMidOut[0], _qMidOut[1], _qMidOut[2], _qMidOut[3], slx, sly, slz, false)
+  const shMidX = pelX + spWorld[0]
+  const shMidY = pelY + spWorld[1]
+  const shMidZ = pelZ + spWorld[2]
 
   // Shoulders (5, 6) rigidly attached to R_thorax (bone 1)
   for (const sJoint of [5, 6]) {
@@ -1166,6 +1257,18 @@ export function buildFallbackSwm5FromLegacyLoops(
   }
 
   const muscleNames = [...MUSCLE_ORDER_20]
+  const presenceByLoop = new Map<number, PresenceIntervalV5>()
+  for (let i = 0; i < N; i++) {
+    const seg = segmentIds[i]
+    const tsVal = timestampsMedia[i]
+    const cur = presenceByLoop.get(seg)
+    if (!cur) {
+      presenceByLoop.set(seg, { loop: seg, inS: tsVal, outS: tsVal })
+    } else {
+      if (tsVal < cur.inS) cur.inS = tsVal
+      if (tsVal > cur.outS) cur.outS = tsVal
+    }
+  }
   return {
     header: {
       version: SWM5_VERSION,
@@ -1192,5 +1295,6 @@ export function buildFallbackSwm5FromLegacyLoops(
     muscleUnc,
     muscleNames,
     channelPairByGroup: buildChannelPairMap(muscleNames),
+    presenceByLoop,
   }
 }
