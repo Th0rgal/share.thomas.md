@@ -179,6 +179,11 @@ html.dark .swimming,
   color: var(--sw-fg-muted);
 }
 
+.swim-v5-video-chip.is-absent span,
+.swim-v5-webgl-hud.is-absent span {
+  color: var(--sw-fg-subtle);
+}
+
 .swim-v5-calage-btn {
   position: absolute;
   top: 0.6rem;
@@ -503,6 +508,15 @@ html.dark .swimming,
 .swim-v5-mrow.is-active {
   background: var(--sw-surface-hover);
   border-color: var(--sw-blue);
+}
+
+.swim-v5-mrow.is-absent {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.swim-v5-mrow.is-absent:hover {
+  background: transparent;
 }
 
 .swim-v5-mrow-top {

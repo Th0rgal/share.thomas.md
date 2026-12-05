@@ -372,45 +372,55 @@ export default function SwimmerWebGL({
 
     interface EndpointLimb {
       boneMesh: THREE.Mesh
-      shellMesh?: THREE.Mesh
       jA: number
       jB: number
       rBone: number
-      rShellY?: number
-      rShellZ?: number
     }
     const endpointLimbs: EndpointLimb[] = []
 
-    const addEndpointSegment = (
-      jA: number,
-      jB: number,
-      rBone: number,
-      rShellY?: number,
-      rShellZ?: number,
-    ) => {
+    const addEndpointSegment = (jA: number, jB: number, rBone: number) => {
       const bMesh = new THREE.Mesh(unitCylGeom, boneMat)
       bMesh.renderOrder = 1
       swimmerWorld.add(bMesh)
-      let sMesh: THREE.Mesh | undefined
-      if (rShellY && rShellZ) {
-        sMesh = new THREE.Mesh(unitCylGeom, shellMat)
-        sMesh.renderOrder = 4
-        swimmerWorld.add(sMesh)
-      }
-      endpointLimbs.push({ boneMesh: bMesh, shellMesh: sMesh, jA, jB, rBone, rShellY, rShellZ })
+      endpointLimbs.push({ boneMesh: bMesh, jA, jB, rBone })
     }
 
-    // Upper arms, forearms, thighs, shanks (bone shafts + subtle skin silhouettes)
-    addEndpointSegment(5, 7, 0.015, 0.044, 0.042)   // Humerus L
-    addEndpointSegment(6, 8, 0.015, 0.044, 0.042)   // Humerus R
-    addEndpointSegment(7, 9, 0.013, 0.036, 0.033)   // Radius/Ulna L (no fake muscle!)
-    addEndpointSegment(8, 10, 0.013, 0.036, 0.033)  // Radius/Ulna R
-    addEndpointSegment(11, 13, 0.019, 0.064, 0.060) // Femur L
-    addEndpointSegment(12, 14, 0.019, 0.064, 0.060) // Femur R
-    addEndpointSegment(13, 15, 0.016, 0.045, 0.042) // Tibia/Fibula L
-    addEndpointSegment(14, 16, 0.016, 0.045, 0.042) // Tibia/Fibula R
-    addEndpointSegment(5, 6, 0.012)                 // Clavicular girdle bar
-    addEndpointSegment(11, 12, 0.014)               // Pelvic inter-acetabular bar
+    // Bone-node-parented subcutaneous limb shells (eliminates setFromUnitVectors axial roll singularity!)
+    const addBoneParentedShell = (
+      parentNode: THREE.Group,
+      dirSign: 1 | -1,
+      segLen: number,
+      rShellY: number,
+      rShellZ: number,
+    ) => {
+      const sMesh = new THREE.Mesh(unitCylGeom, shellMat)
+      sMesh.renderOrder = 4
+      sMesh.position.set(dirSign * segLen * 0.5, 0, 0)
+      sMesh.rotation.z = dirSign > 0 ? -Math.PI * 0.5 : Math.PI * 0.5
+      sMesh.scale.set(rShellY, segLen * 0.94, rShellZ)
+      parentNode.add(sMesh)
+    }
+
+    // Upper arms, forearms, thighs, shanks (bone shafts + bone-locked skin silhouettes)
+    addEndpointSegment(5, 7, 0.015)   // Humerus L
+    addEndpointSegment(6, 8, 0.015)   // Humerus R
+    addEndpointSegment(7, 9, 0.013)   // Radius/Ulna L
+    addEndpointSegment(8, 10, 0.013)  // Radius/Ulna R
+    addEndpointSegment(11, 13, 0.019) // Femur L
+    addEndpointSegment(12, 14, 0.019) // Femur R
+    addEndpointSegment(13, 15, 0.016) // Tibia/Fibula L
+    addEndpointSegment(14, 16, 0.016) // Tibia/Fibula R
+    addEndpointSegment(5, 6, 0.012)   // Clavicular girdle bar
+    addEndpointSegment(11, 12, 0.014) // Pelvic inter-acetabular bar
+
+    addBoneParentedShell(uaLNode, +1, STD_SEG_FALLBACK.upper_arm, 0.044, 0.042)
+    addBoneParentedShell(uaRNode, +1, STD_SEG_FALLBACK.upper_arm, 0.044, 0.042)
+    addBoneParentedShell(faLNode, +1, STD_SEG_FALLBACK.forearm, 0.036, 0.033)
+    addBoneParentedShell(faRNode, +1, STD_SEG_FALLBACK.forearm, 0.036, 0.033)
+    addBoneParentedShell(thLNode, -1, STD_SEG_FALLBACK.thigh, 0.064, 0.060)
+    addBoneParentedShell(thRNode, -1, STD_SEG_FALLBACK.thigh, 0.064, 0.060)
+    addBoneParentedShell(shkLNode, -1, STD_SEG_FALLBACK.shank, 0.045, 0.042)
+    addBoneParentedShell(shkRNode, -1, STD_SEG_FALLBACK.shank, 0.045, 0.042)
 
     // Sculpted Hands (9->17, 10->18) and Feet (15->19, 16->20)
     const handGeom = trackGeom(
@@ -857,8 +867,8 @@ export default function SwimmerWebGL({
         return
       }
 
-      // Hover raycast when not dragging
-      const hit = pickMuscleAtClient(e.clientX, e.clientY)
+      // Hover raycast when not dragging (skip while swimmer is absent!)
+      const hit = swimmerWorld.visible ? pickMuscleAtClient(e.clientX, e.clientY) : null
       dom.style.cursor = hit ? 'pointer' : 'grab'
       if (hoveredRef.current !== hit) {
         hoveredRef.current = hit
@@ -879,7 +889,7 @@ export default function SwimmerWebGL({
       if (activePointers.size === 0) {
         setIsDragging(false)
         if (pointerDownPos && Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 5) {
-          const hit = pickMuscleAtClient(e.clientX, e.clientY)
+          const hit = swimmerWorld.visible ? pickMuscleAtClient(e.clientX, e.clientY) : null
           if (hit && lockedRef.current && highlightedRef.current === hit) {
             lockedRef.current = false
             onHighlightRef.current(null, false)
@@ -975,7 +985,14 @@ export default function SwimmerWebGL({
     const qTmp = new THREE.Quaternion()
     const tmpColor = new THREE.Color()
 
-    const applySampleToRig = (s: Swm5Sample, activeSpotlight: MuscleGroupIdV5 | null) => {
+    let lastSegmentId = -1
+
+    const applySampleToRig = (
+      s: Swm5Sample,
+      activeSpotlight: MuscleGroupIdV5 | null,
+      dtSec: number,
+      fadeAlpha: number,
+    ) => {
       const p = s.points3d
       const q = s.quatsXyzw
 
@@ -1053,7 +1070,7 @@ export default function SwimmerWebGL({
       handShellR.position.copy(handBoneR.position)
       handShellR.quaternion.copy(faRNode.quaternion)
 
-      // Endpoint-locked bone shafts & subcutaneous limb shells
+      // Endpoint-locked bone shafts (limb skin shells are parented directly to bone nodes!)
       for (const seg of endpointLimbs) {
         const a3 = seg.jA * 3
         const b3 = seg.jB * 3
@@ -1068,12 +1085,6 @@ export default function SwimmerWebGL({
         seg.boneMesh.position.copy(tmpMid)
         seg.boneMesh.quaternion.copy(qTmp)
         seg.boneMesh.scale.set(seg.rBone, len, seg.rBone)
-
-        if (seg.shellMesh && seg.rShellY && seg.rShellZ) {
-          seg.shellMesh.position.copy(tmpMid)
-          seg.shellMesh.quaternion.copy(qTmp)
-          seg.shellMesh.scale.set(seg.rShellY, len * 0.94, seg.rShellZ)
-        }
       }
 
       // Condyle spheres
@@ -1093,7 +1104,8 @@ export default function SwimmerWebGL({
         vertebraeMeshes[i].quaternion.slerpQuaternions(qPelvis, qThorax, t)
       }
 
-      // Update 20 muscle materials: honest activation color + uncertainty desaturation/opacity + spotlight
+      // Update 20 muscle materials: honest activation color + uncertainty desaturation/opacity + spotlight + presence fade
+      const occMult = s.occluded ? 0.84 : 1.0
       for (let i = 0; i < muscleMeshes.length; i++) {
         const entry = muscleMeshes[i]
         const act = s.muscles20[entry.pairIndex] ?? 0
@@ -1107,14 +1119,14 @@ export default function SwimmerWebGL({
         if (isSpot && !isMine) {
           mat.color.setRGB(isDark ? 0.24 : 0.62, isDark ? 0.27 : 0.65, isDark ? 0.31 : 0.70)
           mat.emissive.setRGB(0, 0, 0)
-          mat.opacity = 0.26
+          mat.opacity = 0.26 * fadeAlpha * occMult
           entry.mesh.renderOrder = 2
         } else {
           tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
           mat.color.copy(tmpColor)
           const glow = isMine ? 0.26 : Math.max(0, (act - 0.42) * 0.24 * (1 - 0.7 * unc))
-          mat.emissive.copy(tmpColor).multiplyScalar(glow)
-          mat.opacity = isMine ? 0.99 : alpha
+          mat.emissive.copy(tmpColor).multiplyScalar(glow * fadeAlpha)
+          mat.opacity = (isMine ? 0.99 : alpha) * fadeAlpha * occMult
           entry.mesh.renderOrder = isMine ? 3 : 2
         }
 
@@ -1123,17 +1135,19 @@ export default function SwimmerWebGL({
         entry.mesh.scale.set(1, entry.baseScaleY * bulge, entry.baseScaleZ * bulge)
       }
 
-      // Smoothly center horizontal camera target on swimmer while preserving exact vertical y=0 waterline!
-      // Remember swimmerWorld has Rx(pi), so solver (x, y, z) maps to scene (x, -y, -z)
+      // Frame-rate-invariant camera follow EMA (tau = 0.12s), resetting cleanly on chapter cuts
       const scenePelvisX = pelX
       const scenePelvisZ = -pelZ
-      if (!initializedTarget || Math.abs(scenePelvisX - smoothedPelvisX) > 1.2) {
+      const segCut = lastSegmentId !== -1 && s.segmentId !== lastSegmentId
+      lastSegmentId = s.segmentId
+      if (!initializedTarget || segCut || Math.abs(scenePelvisX - smoothedPelvisX) > 1.2) {
         smoothedPelvisX = scenePelvisX
         smoothedPelvisZ = scenePelvisZ
         initializedTarget = true
       } else {
-        smoothedPelvisX += (scenePelvisX - smoothedPelvisX) * 0.22
-        smoothedPelvisZ += (scenePelvisZ - smoothedPelvisZ) * 0.22
+        const camAlpha = 1 - Math.exp(-Math.min(0.1, Math.max(0.001, dtSec)) / 0.12)
+        smoothedPelvisX += (scenePelvisX - smoothedPelvisX) * camAlpha
+        smoothedPelvisZ += (scenePelvisZ - smoothedPelvisZ) * camAlpha
       }
 
       camTarget.set(smoothedPelvisX, -0.04, smoothedPelvisZ)
@@ -1143,22 +1157,49 @@ export default function SwimmerWebGL({
       waterGrid.position.set(smoothedPelvisX - modX, 0, smoothedPelvisZ)
     }
 
-    // 7. Render Loop (60-120Hz when playing/interacting, 0% idle GPU when paused & still)
+    // 7. Render Loop (60-120Hz when playing/fading/interacting, 0% idle GPU when paused & still)
     let rafId = 0
     let lastRenderedMediaTime = -1
+    let lastRenderedPresent: boolean | null = null
     let lastSpotlight: MuscleGroupIdV5 | null = null
+    let lastTickPerf = performance.now()
+    let presenceFade = 0 // linear 0..1 ramped over 130ms in / 200ms out
 
-    const tick = () => {
+    const tick = (nowPerf: number) => {
       rafId = window.requestAnimationFrame(tick)
+      const dtSec = Math.min(0.08, Math.max(0.001, (nowPerf - lastTickPerf) / 1000))
+      lastTickPerf = nowPerf
+
       const liveSample = getLiveSampleRef.current ? getLiveSampleRef.current() : latestSampleRef.current
       const curSample = liveSample ?? latestSampleRef.current
-      const activeSpot = highlightedRef.current ?? hoveredRef.current ?? null
+      const isPresent = Boolean(curSample?.present)
+      const activeSpot = isPresent ? (highlightedRef.current ?? hoveredRef.current ?? null) : null
+
+      // Smooth C^2 presence fade (130ms fade-in, 200ms fade-out; snap immediately when paused!)
+      const targetFade = isPresent ? 1 : 0
+      const prevFade = presenceFade
+      if (!isPlayingRef.current) {
+        presenceFade = targetFade
+      } else if (presenceFade < targetFade) {
+        presenceFade = Math.min(1, presenceFade + dtSec / 0.13)
+      } else if (presenceFade > targetFade) {
+        presenceFade = Math.max(0, presenceFade - dtSec / 0.20)
+      }
+      const isFading = Math.abs(presenceFade - prevFade) > 1e-4
 
       if (curSample && curSample.mediaTime !== lastRenderedMediaTime) {
         needsRenderRef.current = true
         lastRenderedMediaTime = curSample.mediaTime
       }
-      if (activeSpot !== lastSpotlight) {
+      if (isPresent !== lastRenderedPresent) {
+        needsRenderRef.current = true
+        lastRenderedPresent = isPresent
+        if (!isPresent && hoveredRef.current !== null) {
+          hoveredRef.current = null
+          setHoveredMuscle(null)
+        }
+      }
+      if (activeSpot !== lastSpotlight || isFading) {
         needsRenderRef.current = true
         lastSpotlight = activeSpot
       }
@@ -1168,8 +1209,25 @@ export default function SwimmerWebGL({
       }
       needsRenderRef.current = false
 
-      if (curSample) {
-        applySampleToRig(curSample, activeSpot)
+      // Quintic/cubic C^2 fade curve on swimmer materials; empty pool waterline stays calm & visible!
+      const fadeAlpha = presenceFade * presenceFade * (3 - 2 * presenceFade)
+      const showSwimmer = fadeAlpha > 0.005
+      swimmerWorld.visible = showSwimmer
+      const baseShellOp = isDark ? 0.11 : 0.12
+      shellMat.opacity = baseShellOp * fadeAlpha
+      boneMat.transparent = fadeAlpha < 0.995
+      boneMat.opacity = fadeAlpha
+      capMat.transparent = fadeAlpha < 0.995
+      capMat.opacity = fadeAlpha
+
+      if (showSwimmer && curSample && isPresent) {
+        applySampleToRig(curSample, activeSpot, dtSec, fadeAlpha)
+      } else if (showSwimmer) {
+        // Fading out: smoothly attenuate existing muscle opacities without moving pose or camera
+        for (let i = 0; i < muscleMeshes.length; i++) {
+          const mat = muscleMeshes[i].mesh.material
+          mat.opacity = Math.min(mat.opacity, fadeAlpha)
+        }
       }
 
       const cosEl = Math.cos(elevation)
@@ -1202,7 +1260,8 @@ export default function SwimmerWebGL({
     }
   }, [])
 
-  const activeSpotId = highlightedMuscle ?? hoveredMuscle
+  const isPresent = Boolean(sample?.present)
+  const activeSpotId = isPresent ? (highlightedMuscle ?? hoveredMuscle) : null
   const spotMeta = activeSpotId ? MUSCLE_GROUPS_V5.find(m => m.id === activeSpotId) : undefined
   const spotIdx = activeSpotId ? MUSCLE_GROUPS_V5.findIndex(m => m.id === activeSpotId) : -1
   const spotL = spotIdx >= 0 && sample ? Math.round((sample.muscles20[spotIdx * 2] ?? 0) * 100) : 0
@@ -1219,7 +1278,12 @@ export default function SwimmerWebGL({
       role="img"
       aria-label="Modèle anatomique 3D interactif WebGL2 (glisser pour orbiter, double-clic pour réinitialiser)"
     >
-      {spotMeta && sample && (
+      {!isPresent && sample && (
+        <div className="swim-v5-webgl-hud is-absent">
+          <span>Hors champ</span>
+        </div>
+      )}
+      {isPresent && spotMeta && sample && (
         <div className="swim-v5-webgl-hud">
           <span>{spotMeta.label}</span>
           <b>
@@ -1228,11 +1292,13 @@ export default function SwimmerWebGL({
           {spotUnc > 0 && <em>±{spotUnc}%</em>}
         </div>
       )}
-      <div className="swim-v5-webgl-scale" aria-hidden="true">
-        <span>0%</span>
-        <i />
-        <span>100%</span>
-      </div>
+      {isPresent && (
+        <div className="swim-v5-webgl-scale" aria-hidden="true">
+          <span>0%</span>
+          <i />
+          <span>100%</span>
+        </div>
+      )}
     </div>
   )
 }

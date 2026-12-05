@@ -186,7 +186,7 @@ export default function SwimmingSession() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, w, h)
 
-    if (!showCalageRef.current || !sample) return
+    if (!showCalageRef.current || !sample || !sample.present || sample.occluded) return
 
     const pts = sample.proj2dNorm
     ctx.lineWidth = 1.6
@@ -214,15 +214,32 @@ export default function SwimmingSession() {
     }
   }, [])
 
-  // Synchronize exact mediaTime -> Swm5Sample (ZERO +66.7ms extrapolation lead!)
+  // Sub-frame interpolation clock anchored to requestVideoFrameCallback().mediaTime
+  // Eliminates 15 Hz staircase playback by activating 60-120 Hz quaternion SLERP strictly
+  // within the active 1/15 s video frame window (NEVER crossing a montage chapter cut!).
+  const frameClockRef = useRef<{ baseMediaT: number; basePerfNow: number; chapterEndS: number }>({
+    baseMediaT: 0,
+    basePerfNow: 0,
+    chapterEndS: totalMontageS,
+  })
+
+  // Synchronize exact mediaTime -> Swm5Sample (ZERO extrapolation past next frame!)
   const syncAtExactMediaTime = useCallback(
     (exactMediaT: number, forceUiCommit = false) => {
       const clampedT = Math.max(0, Math.min(totalMontageS, exactMediaT))
+      const ch = findChapterAtMediaTime(clampedT, chaptersRef.current)
+      frameClockRef.current = {
+        baseMediaT: clampedT,
+        basePerfNow: performance.now(),
+        chapterEndS: ch.outputEndS,
+      }
       const stream = streamRef.current
       if (stream && stream.header.nFrames > 0) {
+        const prevPresent = uiSampleRef.current.present
         sampleSwm5AtMediaTime(stream, clampedT, chaptersRef.current, liveSampleRef.current)
         drawCalageOverlay(liveSampleRef.current)
-        if (forceUiCommit || Math.abs(clampedT - uiSampleRef.current.mediaTime) >= 0.045) {
+        const presenceChanged = liveSampleRef.current.present !== prevPresent
+        if (forceUiCommit || presenceChanged || Math.abs(clampedT - uiSampleRef.current.mediaTime) >= 0.045) {
           const snapshot = sampleSwm5AtMediaTime(stream, clampedT, chaptersRef.current, createEmptySwm5Sample())
           uiSampleRef.current = snapshot
           setUiSample(snapshot)
@@ -234,6 +251,21 @@ export default function SwimmingSession() {
     },
     [drawCalageOverlay, totalMontageS],
   )
+
+  const getLiveSubframeSample = useCallback((): Swm5Sample | null => {
+    const stream = streamRef.current
+    if (!stream || stream.header.nFrames === 0) return liveSampleRef.current
+    const v = videoRef.current
+    const clk = frameClockRef.current
+    if (v && !v.paused && !v.ended && clk.basePerfNow > 0) {
+      const elapsedS = Math.max(0, (performance.now() - clk.basePerfNow) / 1000) * (v.playbackRate || 1)
+      // Bound strictly within 1 video frame (1/15 s) and strictly before chapter cut!
+      const boundedOffset = Math.min(1 / 15, elapsedS)
+      const tInterp = Math.min(clk.chapterEndS - 1e-4, Math.min(totalMontageS, clk.baseMediaT + boundedOffset))
+      return sampleSwm5AtMediaTime(stream, tInterp, chaptersRef.current, liveSampleRef.current)
+    }
+    return liveSampleRef.current
+  }, [totalMontageS])
 
   // Re-sample whenever swm5Stream arrives or showCalage toggles
   useEffect(() => {
@@ -402,7 +434,8 @@ export default function SwimmingSession() {
     return activeChapter.meanHr ? Math.round(activeChapter.meanHr) : null
   }, [session.series.heartRateEhr, sessionTimeS, activeChapter.meanHr])
 
-  const currentPowerW = uiSample ? Math.round(uiSample.powerW) : 0
+  const isSwimmerPresent = Boolean(uiSample?.present)
+  const currentPowerW = isSwimmerPresent && uiSample ? Math.round(uiSample.powerW) : null
   const currentPhase = uiSample?.phase ?? 'approach_crawl'
 
   // Unified Session Timeline SVG geometry (HR curve + 43 chapter split bands)
@@ -494,9 +527,9 @@ export default function SwimmingSession() {
               style={{ opacity: showCalage ? 1 : 0 }}
             />
 
-            <div className="swim-v5-video-chip" aria-live="polite">
+            <div className={`swim-v5-video-chip${!isSwimmerPresent ? ' is-absent' : ''}`} aria-live="polite">
               <b>B{activeChapter.loop}</b>
-              <span>{PHASE_LABELS[currentPhase]}</span>
+              <span>{isSwimmerPresent ? PHASE_LABELS[currentPhase] : 'Hors champ'}</span>
             </div>
 
             <button
@@ -514,7 +547,7 @@ export default function SwimmingSession() {
           <div className="swim-v5-3d-pane">
             <SwimmerWebGL
               sample={uiSample}
-              getLiveSample={() => liveSampleRef.current}
+              getLiveSample={getLiveSubframeSample}
               isPlaying={isPlaying}
               highlightedMuscle={highlightedMuscle}
               onHighlightMuscle={handleHighlightMuscle}
@@ -623,7 +656,7 @@ export default function SwimmingSession() {
               </>
             )}
             <span>·</span>
-            <span>{currentPowerW} W</span>
+            <span>{currentPowerW !== null ? `${currentPowerW} W` : '— W'}</span>
           </div>
 
           <div className="swim-v5-speeds" role="group" aria-label="Vitesse de lecture">
