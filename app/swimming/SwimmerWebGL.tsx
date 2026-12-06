@@ -1073,10 +1073,14 @@ function SwimmerWebGLInner({
     const thRNode = new THREE.Group()
     const shkRNode = new THREE.Group()
     const ftRNode = new THREE.Group()
+    // Twist-free acromial shoulder-cap nodes (bridge clavicle/acromion -> humerus without flipping upside-down!)
+    const deltoidLNode = new THREE.Group()
+    const deltoidRNode = new THREE.Group()
 
     swimmerWorld.add(
       pelvisNode, midSpineNode, thoraxNode, headNode,
       uaLNode, faLNode, uaRNode, faRNode,
+      deltoidLNode, deltoidRNode,
       thLNode, shkLNode, ftLNode, thRNode, shkRNode, ftRNode,
     )
 
@@ -1565,19 +1569,19 @@ function SwimmerWebGLInner({
         }),
     )
 
-    // (3) Deltoids — multipennate anterior, acromial & posterior 3-head shoulder cap
+    // (3) Deltoids — multipennate anterior, acromial & posterior 3-head shoulder cap (twist-free acromial frame)
     registerMusclePair(
       'deltoids',
       4,
-      uaLNode,
-      uaRNode,
+      deltoidLNode,
+      deltoidRNode,
       { tendonProx: 0.10, tendonDist: 0.18, pennation: 0.42, striationFreq: 15 },
       s =>
         createSculptedFanGeometry({
           uSteps: 18,
           wSteps: 16,
           evalSurface: (u, w) => {
-            const x = -0.030 + u * 0.174
+            const x = -0.032 + u * 0.178
             const wrapAngle = w * 1.22 * (1 - 0.40 * u)
             const rCap = 0.050 * (1 - 0.44 * u * u)
             const y = Math.sin(wrapAngle) * rCap
@@ -2163,7 +2167,42 @@ function SwimmerWebGLInner({
     const qMid = new THREE.Quaternion()
     const qTmp = new THREE.Quaternion()
     const qFaInv = new THREE.Quaternion()
+    const deltX = new THREE.Vector3()
+    const deltY = new THREE.Vector3()
+    const deltZ = new THREE.Vector3()
+    const deltAcromion = new THREE.Vector3()
+    const deltFallback = new THREE.Vector3()
+    const deltMat4 = new THREE.Matrix4()
     const tmpColor = new THREE.Color()
+
+    const orientAcromialDeltoidNode = (
+      node: THREE.Group,
+      sx: number, sy: number, sz: number,
+      ex: number, ey: number, ez: number,
+      sideSign: -1 | 1,
+      qTh: THREE.Quaternion,
+    ) => {
+      node.position.set(sx, sy, sz)
+      deltX.set(ex - sx, ey - sy, ez - sz)
+      if (deltX.lengthSq() < 1e-6) {
+        deltX.set(1, 0, 0).applyQuaternion(qTh)
+      } else {
+        deltX.normalize()
+      }
+      // Acromion superior-lateral reference in thorax scene space: +0.62 dorsal-up (+Y_scene) & +0.785 lateral (side*Z_scene)
+      deltAcromion.set(0, 0.62, sideSign * 0.785).applyQuaternion(qTh)
+      deltAcromion.addScaledVector(deltX, -deltAcromion.dot(deltX))
+      if (deltAcromion.lengthSq() < 1e-3) {
+        deltFallback.set(1, 0, 0).applyQuaternion(qTh)
+        deltAcromion.addScaledVector(deltFallback, 0.5)
+        deltAcromion.addScaledVector(deltX, -deltAcromion.dot(deltX))
+      }
+      deltAcromion.normalize()
+      deltZ.copy(deltAcromion).multiplyScalar(sideSign)
+      deltY.crossVectors(deltZ, deltX).normalize()
+      deltMat4.makeBasis(deltX, deltY, deltZ)
+      node.quaternion.setFromRotationMatrix(deltMat4)
+    }
 
     let lastSegmentId = -1
 
@@ -2222,6 +2261,10 @@ function SwimmerWebGLInner({
 
       faRNode.position.set(p[24], -p[25], p[26])
       faRNode.quaternion.set(-q[24], q[25], -q[26], q[27])
+
+      // Twist-free acromial shoulder-cap orientation (deltoid stays anchored over acromion & never inverts into armpit)
+      orientAcromialDeltoidNode(deltoidLNode, p[15], -p[16], p[17], p[21], -p[22], p[23], -1, qThorax)
+      orientAcromialDeltoidNode(deltoidRNode, p[18], -p[19], p[20], p[24], -p[25], p[26], +1, qThorax)
 
       // Wrist-pitched chiral swimmer hands: orient handLNode / handRNode from (p[17]-p[9]) and (p[18]-p[10])
       tmpDir.set(p[51] - p[27], -(p[52] - p[28]), p[53] - p[29])
