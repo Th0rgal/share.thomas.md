@@ -1,4 +1,4 @@
-import type { LoopPhase, LoopPoseFrame } from './session'
+import type { LoopPhase, LoopPoseFrame, Sample } from './session'
 
 // ============================================================================
 // 1. CANONICAL V5 ANATOMICAL MUSCLE & SKELETON CONTRACT (matches spec_v5_contract.py)
@@ -6,6 +6,13 @@ import type { LoopPhase, LoopPoseFrame } from './session'
 
 export const SWM5_MAGIC_STR = 'SWM5'
 export const SWM5_VERSION = 1
+
+/** Physical pool geometry: 18 m pool, camera covers 0..5.5 m turn zone; Oura HR extends 5.5..18 m. */
+export const POOL_LENGTH_M = 18
+export const ROUND_TRIP_M = POOL_LENGTH_M * 2 // 36 m per round-trip lap
+export const TOTAL_LAPS_COUNT = 43
+export const TOTAL_SWIM_DISTANCE_M = TOTAL_LAPS_COUNT * ROUND_TRIP_M // 1,548 m (86 x 18 m lengths)
+export const CAMERA_TURN_ZONE_M = 5.5
 
 /** Published Winter (2009) dimensionless reference segment lengths at generic 1.76m stature (0 PII). */
 export const STD_SEG_FALLBACK = {
@@ -62,6 +69,9 @@ export type MuscleGroupIdV5 =
   | 'quads'
   | 'hamstrings'
   | 'calves'
+
+/** Bidirectional 3D <-> UI spotlight target: any of the 10 skeletal muscle groups or the cardiac myocardium. */
+export type SpotlightTargetIdV5 = MuscleGroupIdV5 | 'heart'
 
 export type FiberClassV5 = 'typeI' | 'typeIIa' | 'typeIIx'
 
@@ -1655,11 +1665,67 @@ export function sampleMuscleVolumeAtMediaTime(
 }
 
 // ============================================================================
-// 7. FULL-SESSION FIBER STIMULATION & TARGETED GYM EQUIVALENCE (NO REDUNDANT RAMP)
+// 7. 18-METER POOL OURA HR EXTENSION, CARDIAC VOLUME INTENSITY & GYM EQUIVALENTS
 // ============================================================================
+
+export const HR_REST_BPM = 60
+export const HR_MAX_BPM = 192
+
+export type CardiacZoneClassV5 = 'z2' | 'z3' | 'z4' | 'z5'
+
+export interface LiveCardiacStateV5 {
+  bpm: number
+  hrrFrac: number
+  hrrPct: number
+  zoneClass: CardiacZoneClassV5
+  zoneShort: string
+  zoneDetail: string
+  cardiacOutputLMin: number
+}
+
+export interface CardiacVolumeSummaryV5 {
+  totalDurationS: number
+  meanBpm: number
+  peakBpm: number
+  meanHrrPct: number
+  totalBeats: number
+  excessBeatsAboveRest: number
+  bloodPumpedLiters: number
+  myocardialWorkKj: number
+  bannisterTrimp: number
+  zones: {
+    z2Pct: number
+    z3Pct: number
+    z4Pct: number
+    z5Pct: number
+    z2Seconds: number
+    z3Seconds: number
+    z4Seconds: number
+    z5Seconds: number
+  }
+  /** Equivalent brisk walking steps (~105 steps/min, +36 bpm over rest) matching net cardiac contractions. */
+  walkingStepsEquiv: number
+  walkingDistanceKm: number
+}
+
+export interface UnfilmedOuraSegmentV5 {
+  index: number
+  kind: 'warmup' | 'far_pool' | 'cooldown'
+  afterLoop: number
+  startS: number
+  endS: number
+  durationS: number
+  meanBpm: number
+  hrrFrac: number
+  estKj: number
+}
 
 export interface MuscleGroupSessionStimulusV5 {
   id: MuscleGroupIdV5
+  filmedKjL: number
+  filmedKjR: number
+  ouraExtendedKjL: number
+  ouraExtendedKjR: number
   sessionKjL: number
   sessionKjR: number
   sessionKjTotal: number
@@ -1670,18 +1736,211 @@ export interface MuscleGroupSessionStimulusV5 {
 export interface MuscleStimulusSummaryV5 {
   byGroup: Record<MuscleGroupIdV5, MuscleGroupSessionStimulusV5>
   groups: MuscleGroupSessionStimulusV5[]
+  filmedTotalKj: number
+  ouraExtendedTotalKj: number
   totalSessionKj: number
   maxGroupKj: number
+  unfilmedSegments: UnfilmedOuraSegmentV5[]
+  /** Mean crawl activation profile per loop (44 * 20, index 1..43; 0 = global mean) for off-screen Oura estimation. */
+  loopCrawlAct20: Float32Array
+  /** Reference filmed HRR per loop (index 1..43; 0 = global mean). */
+  loopFilmedHrr: Float32Array
+  /** Mean crawl power (W) at reference HRR for off-screen Oura power estimation. */
+  meanFilmedCrawlPowerW: number
+}
+
+function interpOuraBpm(ehrSamples: readonly Sample[], tSec: number): number {
+  const n = ehrSamples.length
+  if (n === 0) return 152
+  if (tSec <= ehrSamples[0].time) return ehrSamples[0].value
+  if (tSec >= ehrSamples[n - 1].time) return ehrSamples[n - 1].value
+  let lo = 0
+  let hi = n - 1
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1
+    if (ehrSamples[mid].time <= tSec) lo = mid
+    else hi = mid
+  }
+  const a = ehrSamples[lo]
+  const b = ehrSamples[hi]
+  const span = Math.max(1e-6, b.time - a.time)
+  const u = Math.max(0, Math.min(1, (tSec - a.time) / span))
+  return a.value + (b.value - a.value) * u
+}
+
+export function interpOuraCadenceSpm(ehrSamples: readonly Sample[], tSec: number): number {
+  const n = ehrSamples.length
+  if (n === 0) return 67
+  let lo = 0
+  let hi = n - 1
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1
+    if (ehrSamples[mid].time <= tSec) lo = mid
+    else hi = mid
+  }
+  const cA = ehrSamples[lo]?.cadence ?? 67
+  const cB = ehrSamples[hi]?.cadence ?? cA
+  return Math.max(48, Math.min(88, 0.5 * (cA + cB)))
+}
+
+export function evaluateLiveCardiacState(bpmInput: number | null | undefined): LiveCardiacStateV5 {
+  const bpm = Math.max(HR_REST_BPM, Math.min(205, bpmInput ?? 152))
+  const hrrFrac = Math.max(0, Math.min(1, (bpm - HR_REST_BPM) / (HR_MAX_BPM - HR_REST_BPM)))
+  const hrrPct = Math.round(hrrFrac * 100)
+  // Supine/prone immersion stroke volume (~98 mL rest -> ~134 mL plateau by ~55% HRR due to venous return in water)
+  const strokeVolL = 0.098 + 0.036 * Math.min(1, hrrFrac / 0.55)
+  const cardiacOutputLMin = bpm * strokeVolL
+
+  if (bpm >= 167) {
+    return {
+      bpm: Math.round(bpm),
+      hrrFrac,
+      hrrPct,
+      zoneClass: 'z5',
+      zoneShort: 'Zone 5 · VO₂max',
+      zoneDetail: 'Peak aerobic-anaerobic myocardial output (≥ 81% HR reserve)',
+      cardiacOutputLMin,
+    }
+  }
+  if (bpm >= 154) {
+    return {
+      bpm: Math.round(bpm),
+      hrrFrac,
+      hrrPct,
+      zoneClass: 'z4',
+      zoneShort: 'Zone 4 · Threshold',
+      zoneDetail: 'Sustained lactate-threshold cardiac workload (71–80% HR reserve)',
+      cardiacOutputLMin,
+    }
+  }
+  if (bpm >= 138) {
+    return {
+      bpm: Math.round(bpm),
+      hrrFrac,
+      hrrPct,
+      zoneClass: 'z3',
+      zoneShort: 'Zone 3 · Tempo',
+      zoneDetail: 'Moderate-heavy aerobic tempo cardiac load (59–70% HR reserve)',
+      cardiacOutputLMin,
+    }
+  }
+  return {
+    bpm: Math.round(bpm),
+    hrrFrac,
+    hrrPct,
+    zoneClass: 'z2',
+    zoneShort: 'Zone 2 · Aerobic',
+    zoneDetail: 'Oxidative aerobic base cardiac workload (< 59% HR reserve)',
+    cardiacOutputLMin,
+  }
 }
 
 /**
- * Compute full 43-lap (2,150 m) mechanical work, Henneman motor-unit fiber-type work shares
- * (Type I / Type IIa / Type IIx), and targeted gym-exercise repetition equivalents.
- * Each 50 m round-trip comprises 2 wall turn+glide complexes plus mid-pool freestyle swimming.
+ * Integrate Oura Ring 5 continuous optical heart-rate series across the full 26:27 session:
+ * computes total & net heartbeats, stroke-volume blood output (L), ventricular work (kJ),
+ * Bannister TRIMP, 4-zone intensity-of-volume distribution, and equivalent brisk walking steps.
+ */
+export function computeCardiacVolumeSummary(
+  ehrSamples: readonly Sample[],
+  sessionDurationS = 1587.35,
+): CardiacVolumeSummaryV5 {
+  const dur = Math.max(60, sessionDurationS)
+  const steps = Math.max(120, Math.round(dur))
+  const dt = dur / steps
+
+  let totalBeats = 0
+  let excessBeats = 0
+  let bloodL = 0
+  let myoWorkJ = 0
+  let trimp = 0
+  let sumBpm = 0
+  let peakBpm = 0
+  let z2S = 0
+  let z3S = 0
+  let z4S = 0
+  let z5S = 0
+
+  for (let i = 0; i < steps; i++) {
+    const t = (i + 0.5) * dt
+    const bpm = interpOuraBpm(ehrSamples, t)
+    if (bpm > peakBpm) peakBpm = bpm
+    sumBpm += bpm
+    const hrr = Math.max(0, Math.min(1, (bpm - HR_REST_BPM) / (HR_MAX_BPM - HR_REST_BPM)))
+
+    const dBeats = (bpm / 60) * dt
+    totalBeats += dBeats
+    excessBeats += (Math.max(0, bpm - HR_REST_BPM) / 60) * dt
+
+    const svL = 0.098 + 0.036 * Math.min(1, hrr / 0.55)
+    bloodL += dBeats * svL
+    // Left + right ventricular stroke work per beat (~13.8 kPa exercise MAP * SV * 1.18 RV+kinetic factor)
+    const mapKpa = 11.2 + 3.6 * hrr
+    myoWorkJ += dBeats * svL * mapKpa * 1.18 * 1e3 * 1e-3 // kPa * L = Joules!
+
+    // Bannister exponential TRIMP (dt in minutes)
+    trimp += (dt / 60) * hrr * 0.64 * Math.exp(1.92 * hrr)
+
+    if (bpm >= 167) z5S += dt
+    else if (bpm >= 154) z4S += dt
+    else if (bpm >= 138) z3S += dt
+    else z2S += dt
+  }
+
+  for (const s of ehrSamples) {
+    if (s.value > peakBpm) peakBpm = s.value
+  }
+
+  const meanBpm = sumBpm / steps
+  const meanHrrPct = Math.round(
+    Math.max(0, Math.min(1, (meanBpm - HR_REST_BPM) / (HR_MAX_BPM - HR_REST_BPM))) * 100,
+  )
+
+  const z2Pct = Math.round((z2S / dur) * 100)
+  const z3Pct = Math.round((z3S / dur) * 100)
+  const z5Pct = Math.round((z5S / dur) * 100)
+  const z4Pct = Math.max(0, 100 - z2Pct - z3Pct - z5Pct)
+
+  // Equivalent brisk walking steps (~105 steps/min @ ~96 bpm = +36 excess bpm = 0.343 net cardiac beats/step)
+  const walkingStepsEquiv = Math.max(100, Math.round(excessBeats / (36 / 105)))
+  const walkingDistanceKm = Number(((walkingStepsEquiv * 0.76) / 1000).toFixed(1))
+
+  return {
+    totalDurationS: dur,
+    meanBpm: Math.round(meanBpm),
+    peakBpm: Math.round(peakBpm),
+    meanHrrPct,
+    totalBeats: Math.round(totalBeats),
+    excessBeatsAboveRest: Math.round(excessBeats),
+    bloodPumpedLiters: Math.round(bloodL),
+    myocardialWorkKj: Math.round(myoWorkJ / 1000),
+    bannisterTrimp: Math.round(trimp),
+    zones: {
+      z2Pct,
+      z3Pct,
+      z4Pct,
+      z5Pct,
+      z2Seconds: z2S,
+      z3Seconds: z3S,
+      z4Seconds: z4S,
+      z5Seconds: z5S,
+    },
+    walkingStepsEquiv,
+    walkingDistanceKm,
+  }
+}
+
+/**
+ * Extend the filmed 0..5.5 m near-wall camera zone across the unfilmed 5.5..18 m pool segments
+ * using Oura Ring 5 continuous heart-rate reserve (`heartRateEhr`):
+ * - Each 36 m round-trip in the 18 m pool has 1 filmed near-wall passage + 1 unfilmed excursion
+ *   to the 18 m far wall (1 far-wall flip turn + streamline glide + out-and-back mid-pool freestyle).
+ * - Unfilmed power and neural motor-unit drive scale with `(HRR_unfilmed(t) / HRR_filmed_lap)^1.15`.
  */
 export function computeMuscleStimulusSummary(
   stream: Swm5Stream,
-  totalSessionActiveS = 1501.883,
+  chapters: readonly ChapterV5[] = FALLBACK_CHAPTERS_V5.loops,
+  ehrSamples: readonly Sample[] = [],
+  ouraSessionDurationS = 1587.35,
 ): MuscleStimulusSummaryV5 {
   const N = stream.header.nFrames | 0
   const M = stream.header.nMuscles | 0
@@ -1691,13 +1950,18 @@ export function computeMuscleStimulusSummary(
   const pW = stream.powerW
   const mLr = stream.musclesLr
 
+  const nLoops = Math.max(43, chapters.length)
   const pairIdx: [number, number][] = MUSCLE_GROUPS_V5.map(g => stream.channelPairByGroup[g.id])
-  const kjCrawl20 = new Float64Array(20)
-  const kjTurnGlide20 = new Float64Array(20)
-  const fiberWork = Array.from({ length: 10 }, () => [0, 0, 0]) // [I, IIa, IIx]
 
-  let crawlFilmedS = 0
-  let turnGlideFilmedS = 0
+  const loopCrawlKj = Array.from({ length: nLoops + 1 }, () => new Float64Array(20))
+  const loopTgKj = Array.from({ length: nLoops + 1 }, () => new Float64Array(20))
+  const loopCrawlDur = new Float64Array(nLoops + 1)
+  const loopTgDur = new Float64Array(nLoops + 1)
+  const loopCrawlActSum = Array.from({ length: nLoops + 1 }, () => new Float64Array(20))
+  const fiberWork = Array.from({ length: 10 }, () => [0, 0, 0])
+
+  let globalCrawlWorkJ = 0
+  let globalCrawlDurS = 0
 
   const prevP = new Float64Array(20)
   const curP = new Float64Array(20)
@@ -1724,35 +1988,41 @@ export function computeMuscleStimulusSummary(
     for (let i = 1; i < N; i++) {
       evalFrame(i, curP, curA)
       const dt = ts[i] - ts[i - 1]
-      if (segs[i] === segs[i - 1] && dt > 0 && dt <= 0.25) {
+      const lp = segs[i]
+      if (lp === segs[i - 1] && lp >= 1 && lp <= nLoops && dt > 0 && dt <= 0.25) {
         const phId = phs[i - 1] & 3
         const isTurnGlide = phId === 1 || phId === 2
         const phaseName = PHASE_ID_TO_NAME[phId] ?? 'approach_crawl'
-        const weightMult = isTurnGlide ? 2.0 : 1.0 // temporary placeholder; exact crawl scale applied below
-        void weightMult
 
-        if (isTurnGlide) turnGlideFilmedS += dt
-        else crawlFilmedS += dt
+        if (isTurnGlide) {
+          loopTgDur[lp] += dt
+        } else {
+          loopCrawlDur[lp] += dt
+          globalCrawlDurS += dt
+        }
 
         for (let g = 0; g < 10; g++) {
           const dKjL = 0.5 * (prevP[g * 2] + curP[g * 2]) * dt * 0.001
           const dKjR = 0.5 * (prevP[g * 2 + 1] + curP[g * 2 + 1]) * dt * 0.001
           if (isTurnGlide) {
-            kjTurnGlide20[g * 2] += dKjL
-            kjTurnGlide20[g * 2 + 1] += dKjR
+            loopTgKj[lp][g * 2] += dKjL
+            loopTgKj[lp][g * 2 + 1] += dKjR
           } else {
-            kjCrawl20[g * 2] += dKjL
-            kjCrawl20[g * 2 + 1] += dKjR
+            loopCrawlKj[lp][g * 2] += dKjL
+            loopCrawlKj[lp][g * 2 + 1] += dKjR
+            loopCrawlActSum[lp][g * 2] += curA[g * 2] * dt
+            loopCrawlActSum[lp][g * 2 + 1] += curA[g * 2 + 1] * dt
+            globalCrawlWorkJ += (dKjL + dKjR) * 1000
           }
 
           const meta = MUSCLE_GROUPS_V5[g]
           const rec = evaluateFiberRecruitment(meta, curA[g * 2], curA[g * 2 + 1], phaseName)
           const rSum = rec.recruitedI + rec.recruitedIIa + rec.recruitedIIx
-          const wPair = (dKjL + dKjR) * (isTurnGlide ? 2.0 : 4.2)
-          if (rSum > 1e-6 && wPair > 0) {
-            fiberWork[g][0] += wPair * (rec.recruitedI / rSum)
-            fiberWork[g][1] += wPair * (rec.recruitedIIa / rSum)
-            fiberWork[g][2] += wPair * (rec.recruitedIIx / rSum)
+          const dPair = dKjL + dKjR
+          if (rSum > 1e-6 && dPair > 0) {
+            fiberWork[g][0] += dPair * (rec.recruitedI / rSum)
+            fiberWork[g][1] += dPair * (rec.recruitedIIa / rSum)
+            fiberWork[g][2] += dPair * (rec.recruitedIIx / rSum)
           }
         }
       }
@@ -1760,22 +2030,165 @@ export function computeMuscleStimulusSummary(
     }
   }
 
-  // 43 round-trips (50 m each) = 86 pool lengths = 2x filmed wall turns + remaining mid-pool crawl duration
-  const crawlScale = Math.max(
-    1,
-    (Math.max(562.733, totalSessionActiveS) - 2.0 * turnGlideFilmedS) / Math.max(1, crawlFilmedS),
-  )
+  // Build mean crawl activation profile per loop (and global fallback at index 0)
+  const loopCrawlAct20 = new Float32Array((nLoops + 1) * 20)
+  const globalActSum = new Float64Array(20)
+  for (let lp = 1; lp <= nLoops; lp++) {
+    const dCr = loopCrawlDur[lp]
+    if (dCr > 0.2) {
+      for (let c = 0; c < 20; c++) {
+        const meanA = loopCrawlActSum[lp][c] / dCr
+        loopCrawlAct20[lp * 20 + c] = meanA
+        globalActSum[c] += loopCrawlActSum[lp][c]
+      }
+    }
+  }
+  for (let c = 0; c < 20; c++) {
+    loopCrawlAct20[c] = globalCrawlDurS > 0.5 ? globalActSum[c] / globalCrawlDurS : 0.2
+  }
+  for (let lp = 1; lp <= nLoops; lp++) {
+    if (loopCrawlDur[lp] <= 0.2) {
+      for (let c = 0; c < 20; c++) loopCrawlAct20[lp * 20 + c] = loopCrawlAct20[c]
+    }
+  }
+
+  // Compute filmed HRR per chapter from Oura EHR
+  const loopFilmedHrr = new Float32Array(nLoops + 1)
+  let sumFilmedHrr = 0
+  for (const ch of chapters) {
+    const midS = 0.5 * (ch.sourceStartS + ch.sourceEndSExact)
+    const bpm = ehrSamples.length > 0 ? interpOuraBpm(ehrSamples, midS) : (ch.meanHr ?? 155)
+    const hrr = Math.max(0.18, Math.min(1, (bpm - HR_REST_BPM) / (HR_MAX_BPM - HR_REST_BPM)))
+    if (ch.loop >= 1 && ch.loop <= nLoops) {
+      loopFilmedHrr[ch.loop] = hrr
+      sumFilmedHrr += hrr
+    }
+  }
+  loopFilmedHrr[0] = chapters.length > 0 ? sumFilmedHrr / chapters.length : 0.72
+
+  const filmedKj20 = new Float64Array(20)
+  const extKj20 = new Float64Array(20)
+  for (let lp = 1; lp <= nLoops; lp++) {
+    for (let c = 0; c < 20; c++) {
+      filmedKj20[c] += loopCrawlKj[lp][c] + loopTgKj[lp][c]
+    }
+  }
+
+  // Helper to integrate an unfilmed 18 m pool gap [g0, g1] using Oura HRR relative to reference chapter refLp
+  const unfilmedSegments: UnfilmedOuraSegmentV5[] = []
+  const integrateUnfilmedGap = (
+    kind: 'warmup' | 'far_pool' | 'cooldown',
+    afterLoop: number,
+    refLp: number,
+    g0: number,
+    g1: number,
+    hasFarWallTurn: boolean,
+  ) => {
+    const gapDur = g1 - g0
+    if (gapDur < 0.8) return
+    const nSub = Math.max(3, Math.min(40, Math.round(gapDur / 2)))
+    const subDt = gapDur / nSub
+    let sumBpm = 0
+    let sumHrr = 0
+    let sumRatio = 0
+    const refHrr = Math.max(0.22, loopFilmedHrr[refLp] || loopFilmedHrr[0])
+
+    for (let s = 0; s < nSub; s++) {
+      const tMid = g0 + (s + 0.5) * subDt
+      const bpm = ehrSamples.length > 0 ? interpOuraBpm(ehrSamples, tMid) : 154
+      const hrr = Math.max(0.12, Math.min(1, (bpm - HR_REST_BPM) / (HR_MAX_BPM - HR_REST_BPM)))
+      sumBpm += bpm
+      sumHrr += hrr
+      sumRatio += Math.pow(hrr / refHrr, 1.15)
+    }
+
+    const meanBpm = sumBpm / nSub
+    const meanHrr = sumHrr / nSub
+    const intensityRatio = sumRatio / nSub
+
+    const refTgDur = loopTgDur[refLp] > 0.2 ? loopTgDur[refLp] : 2.1
+    const refCrDur = Math.max(1.5, loopCrawlDur[refLp])
+    const farTgDur = hasFarWallTurn ? Math.min(gapDur * 0.34, refTgDur) : 0
+    const remCrDur = Math.max(0, gapDur - farTgDur)
+
+    let segKj = 0
+    const driveScale = Math.pow(Math.max(0.25, intensityRatio), 0.75)
+
+    for (let g = 0; g < 10; g++) {
+      const tgScale = hasFarWallTurn && refTgDur > 0 ? farTgDur / refTgDur : 0
+      const addL =
+        intensityRatio * (tgScale * loopTgKj[refLp][g * 2] + (loopCrawlKj[refLp][g * 2] / refCrDur) * remCrDur)
+      const addR =
+        intensityRatio *
+        (tgScale * loopTgKj[refLp][g * 2 + 1] + (loopCrawlKj[refLp][g * 2 + 1] / refCrDur) * remCrDur)
+      extKj20[g * 2] += addL
+      extKj20[g * 2 + 1] += addR
+      const dPair = addL + addR
+      segKj += dPair
+
+      // Accumulate Oura-HR-scaled fiber recruitment in the unfilmed 5.5..18 m zone
+      const baseAL = loopCrawlAct20[refLp * 20 + g * 2] * driveScale * 1.22
+      const baseAR = loopCrawlAct20[refLp * 20 + g * 2 + 1] * driveScale * 1.22
+      const meta = MUSCLE_GROUPS_V5[g]
+      const rec = evaluateFiberRecruitment(meta, baseAL, baseAR, 'approach_crawl')
+      const rSum = rec.recruitedI + rec.recruitedIIa + rec.recruitedIIx
+      if (rSum > 1e-6 && dPair > 0) {
+        fiberWork[g][0] += dPair * (rec.recruitedI / rSum)
+        fiberWork[g][1] += dPair * (rec.recruitedIIa / rSum)
+        fiberWork[g][2] += dPair * (rec.recruitedIIx / rSum)
+      }
+    }
+
+    unfilmedSegments.push({
+      index: unfilmedSegments.length,
+      kind,
+      afterLoop,
+      startS: g0,
+      endS: g1,
+      durationS: gapDur,
+      meanBpm: Math.round(meanBpm),
+      hrrFrac: meanHrr,
+      estKj: segKj,
+    })
+  }
+
+  if (chapters.length > 0) {
+    // 1) Initial warm-up swim before first camera entry [0 .. ch_1.sourceStartS]
+    if (chapters[0].sourceStartS > 2.0) {
+      integrateUnfilmedGap('warmup', 0, chapters[0].loop, 0, chapters[0].sourceStartS, true)
+    }
+    // 2) All 42 unfilmed 5.5..18 m round-trip segments between filmed near-wall clips
+    for (let idx = 0; idx < chapters.length - 1; idx++) {
+      const cur = chapters[idx]
+      const nxt = chapters[idx + 1]
+      integrateUnfilmedGap('far_pool', cur.loop, cur.loop, cur.sourceEndSExact, nxt.sourceStartS, true)
+    }
+    // 3) Cool-down tail after final filmed passage [ch_43.sourceEndSExact .. ouraSessionDurationS]
+    const lastCh = chapters[chapters.length - 1]
+    if (ouraSessionDurationS - lastCh.sourceEndSExact > 2.0) {
+      integrateUnfilmedGap('cooldown', lastCh.loop, lastCh.loop, lastCh.sourceEndSExact, ouraSessionDurationS, false)
+    }
+  }
 
   const groups: MuscleGroupSessionStimulusV5[] = []
   const byGroup = {} as Record<MuscleGroupIdV5, MuscleGroupSessionStimulusV5>
+  let filmedTotalKj = 0
+  let ouraExtendedTotalKj = 0
   let totalSessionKj = 0
   let maxGroupKj = 1e-4
 
   for (let g = 0; g < MUSCLE_GROUPS_V5.length; g++) {
     const meta = MUSCLE_GROUPS_V5[g]
-    const kjL = 2.0 * kjTurnGlide20[g * 2] + crawlScale * kjCrawl20[g * 2]
-    const kjR = 2.0 * kjTurnGlide20[g * 2 + 1] + crawlScale * kjCrawl20[g * 2 + 1]
+    const fL = filmedKj20[g * 2]
+    const fR = filmedKj20[g * 2 + 1]
+    const eL = extKj20[g * 2]
+    const eR = extKj20[g * 2 + 1]
+    const kjL = fL + eL
+    const kjR = fR + eR
     const kjTot = kjL + kjR
+
+    filmedTotalKj += fL + fR
+    ouraExtendedTotalKj += eL + eR
     totalSessionKj += kjTot
     if (kjTot > maxGroupKj) maxGroupKj = kjTot
 
@@ -1793,6 +2206,10 @@ export function computeMuscleStimulusSummary(
     const equivReps = Math.max(1, Math.round((kjTot * 1000) / meta.gymEquiv.joulesPerRep))
     const entry: MuscleGroupSessionStimulusV5 = {
       id: meta.id,
+      filmedKjL: fL,
+      filmedKjR: fR,
+      ouraExtendedKjL: eL,
+      ouraExtendedKjR: eR,
       sessionKjL: kjL,
       sessionKjR: kjR,
       sessionKjTotal: kjTot,
@@ -1803,5 +2220,56 @@ export function computeMuscleStimulusSummary(
     byGroup[meta.id] = entry
   }
 
-  return { byGroup, groups, totalSessionKj, maxGroupKj }
+  const meanFilmedCrawlPowerW = globalCrawlDurS > 0.5 ? globalCrawlWorkJ / globalCrawlDurS : 62
+
+  return {
+    byGroup,
+    groups,
+    filmedTotalKj,
+    ouraExtendedTotalKj,
+    totalSessionKj,
+    maxGroupKj,
+    unfilmedSegments,
+    loopCrawlAct20,
+    loopFilmedHrr,
+    meanFilmedCrawlPowerW,
+  }
+}
+
+/**
+ * Synthesize live Oura-HR-extended bilateral muscle activations & mechanical power when the swimmer
+ * is outside the 0..5.5 m camera frame (swimming in the unfilmed 5.5..18 m pool zone).
+ */
+export function estimateOffscreenOuraState(
+  summary: MuscleStimulusSummaryV5,
+  loop: number,
+  sessionTimeS: number,
+  liveBpm: number | null,
+  liveCadenceSpm: number,
+  outMuscles20?: Float32Array,
+): { muscles20: Float32Array; estPowerW: number } {
+  const out = outMuscles20 ?? new Float32Array(20)
+  const nLoops = summary.loopFilmedHrr.length - 1
+  const lp = loop >= 1 && loop <= nLoops ? loop : 0
+  const bpm = liveBpm ?? 154
+  const hrr = Math.max(0.15, Math.min(1, (bpm - HR_REST_BPM) / (HR_MAX_BPM - HR_REST_BPM)))
+  const refHrr = Math.max(0.22, summary.loopFilmedHrr[lp] || summary.loopFilmedHrr[0] || 0.72)
+  const ratio = hrr / refHrr
+  const actScale = Math.max(0.35, Math.min(1.35, Math.pow(ratio, 0.85)))
+  const omega = ((liveCadenceSpm || 67) / 60) * Math.PI * 2
+  const phi = sessionTimeS * omega
+
+  for (let g = 0; g < 10; g++) {
+    const baseL = summary.loopCrawlAct20[lp * 20 + g * 2] || summary.loopCrawlAct20[g * 2]
+    const baseR = summary.loopCrawlAct20[lp * 20 + g * 2 + 1] || summary.loopCrawlAct20[g * 2 + 1]
+    // Alternating left/right freestyle stroke & 2/4-beat kick modulation anchored to Oura cadence
+    const freqMult = g >= 6 ? 2 : 1
+    const modL = g === 5 ? 1 + 0.18 * Math.sin(phi) : Math.max(0.22, 1 + 0.68 * Math.sin(freqMult * phi))
+    const modR = g === 5 ? 1 - 0.18 * Math.sin(phi) : Math.max(0.22, 1 - 0.68 * Math.sin(freqMult * phi))
+    out[g * 2] = Math.max(0.05, Math.min(0.96, baseL * actScale * modL))
+    out[g * 2 + 1] = Math.max(0.05, Math.min(0.96, baseR * actScale * modR))
+  }
+
+  const estPowerW = Math.round(summary.meanFilmedCrawlPowerW * Math.pow(ratio, 1.15))
+  return { muscles20: out, estPowerW }
 }

@@ -19,17 +19,22 @@ import {
 } from './sessionData'
 import {
   FALLBACK_CHAPTERS_V5,
+  POOL_LENGTH_M,
+  TOTAL_SWIM_DISTANCE_M,
   buildFallbackSwm5FromLegacyLoops,
+  computeCardiacVolumeSummary,
   computeMuscleStimulusSummary,
   createEmptySwm5Sample,
   decodeSwm5,
+  estimateOffscreenOuraState,
   findChapterAtMediaTime,
+  interpOuraCadenceSpm,
   mediaTimeToSessionTime,
   sampleSwm5AtMediaTime,
   sessionTimeToMediaTime,
   type ChapterV5,
   type ChaptersV5Manifest,
-  type MuscleGroupIdV5,
+  type SpotlightTargetIdV5,
   type Swm5Sample,
   type Swm5Stream,
 } from './sessionV5'
@@ -73,9 +78,9 @@ export default function SwimmingSession() {
   const [fallbackLoopNum, setFallbackLoopNum] = useState(1)
   const pendingFallbackOffsetRef = useRef<number | null>(null)
 
-  // Bidirectional 3D <-> MuscleStrip spotlight state
-  const [highlightedMuscle, setHighlightedMuscle] = useState<MuscleGroupIdV5 | null>(null)
-  const [lockedMuscle, setLockedMuscle] = useState<MuscleGroupIdV5 | null>(null)
+  // Bidirectional 3D <-> MuscleStrip spotlight state (10 skeletal groups + 'heart')
+  const [highlightedMuscle, setHighlightedMuscle] = useState<SpotlightTargetIdV5 | null>(null)
+  const [lockedMuscle, setLockedMuscle] = useState<SpotlightTargetIdV5 | null>(null)
 
   // Scrubber hover tooltip state
   const [hoverInfo, setHoverInfo] = useState<{ xPct: number; chapter: ChapterV5; mediaT: number } | null>(null)
@@ -143,10 +148,17 @@ export default function SwimmingSession() {
     [mediaTime, chapters],
   )
 
-  const activeSessionS = chaptersManifest.totalSessionDurationS || 1501.883
   const muscleStimulusSummary = useMemo(
-    () => (swm5Stream ? computeMuscleStimulusSummary(swm5Stream, activeSessionS) : null),
-    [swm5Stream, activeSessionS],
+    () =>
+      swm5Stream
+        ? computeMuscleStimulusSummary(swm5Stream, chapters, session.series.heartRateEhr, ouraDurationS)
+        : null,
+    [swm5Stream, chapters, session.series.heartRateEhr, ouraDurationS],
+  )
+
+  const cardiacSummary = useMemo(
+    () => computeCardiacVolumeSummary(session.series.heartRateEhr, ouraDurationS),
+    [session.series.heartRateEhr, ouraDurationS],
   )
 
   useEffect(() => {
@@ -405,7 +417,7 @@ export default function SwimmingSession() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeChapter, chapters, mediaTime, seekToMediaTime, togglePlay])
 
-  const handleHighlightMuscle = useCallback((id: MuscleGroupIdV5 | null, locked = false) => {
+  const handleHighlightMuscle = useCallback((id: SpotlightTargetIdV5 | null, locked = false) => {
     if (locked) {
       setLockedMuscle(id)
       setHighlightedMuscle(id)
@@ -441,8 +453,23 @@ export default function SwimmingSession() {
     return activeChapter.meanHr ? Math.round(activeChapter.meanHr) : null
   }, [session.series.heartRateEhr, sessionTimeS, activeChapter.meanHr])
 
+  const currentCadenceSpm = useMemo(
+    () => interpOuraCadenceSpm(session.series.heartRateEhr, sessionTimeS),
+    [session.series.heartRateEhr, sessionTimeS],
+  )
+
   const isSwimmerPresent = Boolean(uiSample?.present)
   const currentPowerW = isSwimmerPresent && uiSample ? Math.round(uiSample.powerW) : null
+  const offscreenPowerW = useMemo(() => {
+    if (isSwimmerPresent || !muscleStimulusSummary) return null
+    return estimateOffscreenOuraState(
+      muscleStimulusSummary,
+      activeChapter.loop,
+      sessionTimeS,
+      currentBpm,
+      currentCadenceSpm,
+    ).estPowerW
+  }, [isSwimmerPresent, muscleStimulusSummary, activeChapter.loop, sessionTimeS, currentBpm, currentCadenceSpm])
   const currentPhase = uiSample?.phase ?? 'approach_crawl'
 
   // Unified Session Timeline SVG geometry (HR curve + 43 chapter split bands)
@@ -536,7 +563,7 @@ export default function SwimmingSession() {
 
             <div className={`swim-v5-video-chip${!isSwimmerPresent ? ' is-absent' : ''}`} aria-live="polite">
               <b>L{activeChapter.loop}</b>
-              <span>{isSwimmerPresent ? PHASE_LABELS[currentPhase] : 'Out of frame'}</span>
+              <span>{isSwimmerPresent ? PHASE_LABELS[currentPhase] : `5.5–${POOL_LENGTH_M} m pool (Oura HR est.)`}</span>
             </div>
 
             <button
@@ -556,6 +583,7 @@ export default function SwimmingSession() {
               sample={uiSample}
               getLiveSample={getLiveSubframeSample}
               isPlaying={isPlaying}
+              currentBpm={currentBpm}
               highlightedMuscle={highlightedMuscle}
               onHighlightMuscle={handleHighlightMuscle}
             />
@@ -663,7 +691,13 @@ export default function SwimmingSession() {
               </>
             )}
             <span>·</span>
-            <span>{currentPowerW !== null ? `${currentPowerW} W` : '— W'}</span>
+            <span>
+              {currentPowerW !== null
+                ? `${currentPowerW} W`
+                : offscreenPowerW !== null
+                  ? `~${offscreenPowerW} W`
+                  : '— W'}
+            </span>
           </div>
 
           <div className="swim-v5-speeds" role="group" aria-label="Playback speed">
@@ -682,22 +716,46 @@ export default function SwimmingSession() {
         </div>
       </section>
 
-      {/* 3. BILATERAL MUSCLE RECRUITMENT, STIMULATED FIBERS & GYM EQUIVALENTS */}
+      {/* 3. CARDIAC VOLUME INTENSITY, BILATERAL MUSCLES & 18 M POOL OURA EXTENSION */}
       <MuscleStrip
         sample={uiSample}
         stimulusSummary={muscleStimulusSummary}
+        cardiacSummary={cardiacSummary}
+        currentBpm={currentBpm}
+        currentCadenceSpm={currentCadenceSpm}
+        sessionTimeS={sessionTimeS}
+        activeLoop={activeChapter.loop}
         highlightedMuscle={highlightedMuscle}
         lockedMuscle={lockedMuscle}
         onHighlightMuscle={handleHighlightMuscle}
       />
 
-      {/* 4. SINGLE SYNCHRONIZED SESSION TIMELINE (Oura HR + 43 Chapter Splits) */}
-      <section className="swim-v5-timeline" aria-label="Synchronized Oura Ring 5 heart rate and lap pace">
+      {/* 4. SINGLE SYNCHRONIZED 18 M POOL TIMELINE (0..5.5m Camera + 5.5..18m Oura HR Extension) */}
+      <section
+        className="swim-v5-timeline"
+        aria-label="Synchronized 18 m pool Oura Ring 5 heart rate, filmed turn zones, and Oura-extended far-pool segments"
+      >
         <div className="swim-v5-section-bar">
-          <span className="swim-v5-kicker">FULL SESSION · HEART RATE &amp; SPLIT PACE</span>
+          <div className="swim-v5-kicker-group">
+            <span className="swim-v5-kicker">18 M POOL SESSION · HEART RATE &amp; OURA EXTENSION</span>
+            <span className="swim-v5-tl-legend" aria-hidden="true">
+              <span>
+                <i className="is-filmed" />
+                Filmed 0–5.5 m
+              </span>
+              <span>
+                <i className="is-oura" />
+                Oura est. 5.5–18 m
+              </span>
+              <span>
+                <i className="is-hr" />
+                HR (bpm)
+              </span>
+            </span>
+          </div>
           <span className="swim-v5-session-clock">
             t = {elapsed(sessionTimeS)} / {elapsed(ouraDurationS)}
-            {activeChapter.splitS ? ` · split ${activeChapter.splitS.toFixed(1)}s` : ''}
+            {activeChapter.splitS ? ` · 36 m split ${activeChapter.splitS.toFixed(1)}s` : ''}
           </span>
         </div>
 
@@ -705,7 +763,7 @@ export default function SwimmingSession() {
           viewBox={`0 0 ${timelineGeom.W} ${timelineGeom.H}`}
           className="swim-v5-timeline-svg"
           role="img"
-          aria-label="Oura Ring 5 heart-rate trace and 43 filmed pool laps"
+          aria-label="Oura Ring 5 heart-rate trace across 43 filmed 0–5.5 m clips and unfilmed 5.5–18 m pool excursions"
           onPointerDown={e => {
             const ctm = e.currentTarget.getScreenCTM()
             if (!ctm) return
@@ -731,7 +789,44 @@ export default function SwimmingSession() {
             </g>
           ))}
 
-          {/* 43 filmed chapters + pace micro-bars */}
+          {/* Unfilmed 5.5..18 m pool segments approximated via Oura Ring 5 HR reserve */}
+          {muscleStimulusSummary?.unfilmedSegments.map(seg => {
+            const x0 = timelineGeom.xOf(seg.startS)
+            const x1 = timelineGeom.xOf(seg.endS)
+            const w = Math.max(1.5, x1 - x0)
+            const barH = 4 + Math.max(0.12, Math.min(1, seg.hrrFrac)) * 13
+            const baseY = timelineGeom.H - timelineGeom.padB
+            const segLabel =
+              seg.kind === 'warmup'
+                ? 'Initial warm-up'
+                : seg.kind === 'cooldown'
+                  ? 'Cool-down'
+                  : `Lap ${seg.afterLoop} → ${seg.afterLoop + 1} · 5.5–18 m far pool`
+            return (
+              <g key={`oura-${seg.index}`} className="swim-v5-tl-oura-gap">
+                <rect
+                  x={x0}
+                  y={timelineGeom.padT}
+                  width={w}
+                  height={timelineGeom.innerH}
+                  className="is-oura-band"
+                />
+                <rect
+                  x={x0}
+                  y={baseY - barH}
+                  width={w}
+                  height={barH}
+                  rx="1"
+                  className="is-oura-pace"
+                />
+                <title>
+                  {`${segLabel} (Oura HR est.) · ${seg.durationS.toFixed(1)}s · ${seg.meanBpm} bpm · +${seg.estKj.toFixed(1)} kJ`}
+                </title>
+              </g>
+            )
+          })}
+
+          {/* 43 filmed 0..5.5 m turn-zone chapters + pace micro-bars */}
           {chapters.map(ch => {
             const x0 = timelineGeom.xOf(ch.sourceStartS)
             const x1 = timelineGeom.xOf(ch.sourceEndSExact)
@@ -805,21 +900,27 @@ export default function SwimmingSession() {
         <summary>Session telemetry &amp; model</summary>
         <div className="swim-v5-details-grid">
           <div>
-            <span>Video montage</span>
-            <strong>{elapsed(totalMontageS)} · 15 fps · 960×682</strong>
+            <span>Pool geometry</span>
+            <strong>
+              {POOL_LENGTH_M} m pool · 43 round-trips ({TOTAL_SWIM_DISTANCE_M.toLocaleString('en-US')} m)
+            </strong>
           </div>
           <div>
-            <span>Pool session</span>
-            <strong>{elapsed(ouraDurationS)} · 43 laps (2,150 m)</strong>
+            <span>Camera + Oura coverage</span>
+            <strong>
+              0–5.5 m video ({elapsed(totalMontageS)}) + 5.5–18 m Oura ({elapsed(ouraDurationS - totalMontageS)})
+            </strong>
           </div>
           <div>
-            <span>Biometric sensor</span>
-            <strong>{session.ringModel} · water 31.1 °C</strong>
+            <span>Biometric &amp; cardiac</span>
+            <strong>
+              {session.ringModel} · {cardiacSummary.totalBeats.toLocaleString('en-US')} beats · water 31.1 °C
+            </strong>
           </div>
           <div>
             <span>3D biomechanical model</span>
             <strong>
-              {swm5Stream ? `${swm5Stream.header.nFrames.toLocaleString('en-US')} frames` : 'Loading'} · 21 SO(3) joints · 20 muscles
+              {swm5Stream ? `${swm5Stream.header.nFrames.toLocaleString('en-US')} frames` : 'Loading'} · 21 SO(3) joints · 20 muscles + heart
             </strong>
           </div>
         </div>

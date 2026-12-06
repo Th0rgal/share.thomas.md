@@ -4,9 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import {
   MUSCLE_GROUPS_V5,
+  POOL_LENGTH_M,
   STD_SEG_FALLBACK,
   evaluateFiberRecruitment,
+  evaluateLiveCardiacState,
   type MuscleGroupIdV5,
+  type SpotlightTargetIdV5,
   type Swm5Sample,
   muscleThermalRgba,
 } from './sessionV5'
@@ -18,10 +21,12 @@ export interface SwimmerWebGLProps {
   getLiveSample?: () => Swm5Sample | null
   /** Whether continuous video is currently playing. */
   isPlaying: boolean
-  /** Currently spotlighted muscle group (synced bidirectionally with MuscleStrip). */
-  highlightedMuscle: MuscleGroupIdV5 | null
-  /** Callback when user hovers or clicks a 3D muscle mesh. */
-  onHighlightMuscle: (id: MuscleGroupIdV5 | null, locked?: boolean) => void
+  /** Live Oura Ring 5 optical heart rate (bpm) driving 3D cardiac myocardium pulse & intensity. */
+  currentBpm?: number | null
+  /** Currently spotlighted skeletal muscle group or 'heart' (synced bidirectionally with MuscleStrip). */
+  highlightedMuscle: SpotlightTargetIdV5 | null
+  /** Callback when user hovers or clicks a 3D muscle or cardiac mesh. */
+  onHighlightMuscle: (id: SpotlightTargetIdV5 | null, locked?: boolean) => void
 }
 
 const DEFAULT_ORBIT = {
@@ -320,24 +325,27 @@ export default function SwimmerWebGL({
   sample,
   getLiveSample,
   isPlaying,
+  currentBpm,
   highlightedMuscle,
   onHighlightMuscle,
 }: SwimmerWebGLProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const latestSampleRef = useRef<Swm5Sample | null>(sample)
   const getLiveSampleRef = useRef(getLiveSample)
-  const highlightedRef = useRef<MuscleGroupIdV5 | null>(highlightedMuscle)
-  const hoveredRef = useRef<MuscleGroupIdV5 | null>(null)
+  const currentBpmRef = useRef<number>(currentBpm ?? 155)
+  const highlightedRef = useRef<SpotlightTargetIdV5 | null>(highlightedMuscle)
+  const hoveredRef = useRef<SpotlightTargetIdV5 | null>(null)
   const lockedRef = useRef<boolean>(false)
   const onHighlightRef = useRef(onHighlightMuscle)
   const isPlayingRef = useRef(isPlaying)
   const needsRenderRef = useRef(true)
 
-  const [hoveredMuscle, setHoveredMuscle] = useState<MuscleGroupIdV5 | null>(null)
+  const [hoveredMuscle, setHoveredMuscle] = useState<SpotlightTargetIdV5 | null>(null)
   const [isDragging, setIsDragging] = useState(false)
 
   latestSampleRef.current = sample
   getLiveSampleRef.current = getLiveSample
+  currentBpmRef.current = currentBpm ?? 155
   highlightedRef.current = highlightedMuscle
   onHighlightRef.current = onHighlightMuscle
   isPlayingRef.current = isPlaying
@@ -848,6 +856,16 @@ export default function SwimmerWebGL({
     headNode.add(neckShell)
 
     // Thoracic ribcage basket + translucent torso shell on thoraxNode (origin = p_sh_mid, ribcage extends -X)
+    const ribCageMat = new THREE.MeshStandardMaterial({
+      color: isDark ? 0x5c616b : 0xd5d2c9,
+      roughness: 0.58,
+      metalness: 0.06,
+      transparent: true,
+      opacity: isDark ? 0.36 : 0.42,
+      depthWrite: false,
+    })
+    disposables.push(ribCageMat)
+
     const ribBasketGeom = trackGeom(
       createSculptedBellyGeometry({
         uSteps: 16,
@@ -859,7 +877,7 @@ export default function SwimmerWebGL({
         ],
       }),
     )
-    const ribCoreBone = new THREE.Mesh(ribBasketGeom, boneMat)
+    const ribCoreBone = new THREE.Mesh(ribBasketGeom, ribCageMat)
     ribCoreBone.scale.set(0.94, 0.84, 0.88)
     ribCoreBone.renderOrder = 1
     thoraxNode.add(ribCoreBone)
@@ -1295,6 +1313,41 @@ export default function SwimmerWebGL({
         }),
     )
 
+    // (11) 3D Anatomical Heart (Cardiac Myocardium) inside translucent ribcage (left mediastinum -> apex cordis)
+    const heartGeom = trackGeom(
+      createSculptedBellyGeometry({
+        uSteps: 24,
+        vSteps: 22,
+        spine: u => [-0.068 - u * 0.104, 0.016 + u * 0.028, -0.006 - u * 0.032],
+        radii: u => {
+          const ventFullness = Math.exp(-Math.pow((u - 0.38) / 0.34, 2))
+          const atrialBase = 0.35 * Math.exp(-Math.pow((u - 0.14) / 0.14, 2))
+          return [
+            0.012 + 0.025 * (ventFullness + atrialBase) * (1 - 0.32 * u),
+            0.014 + 0.029 * (ventFullness + atrialBase) * (1 - 0.28 * u),
+          ]
+        },
+        lobeMod: (u, th) => {
+          // Anterior/posterior interventricular sulcus dividing left and right ventricles
+          const ivSulcus = 1 - 0.11 * Math.exp(-Math.pow(Math.sin(th - 0.35), 2) / 0.12) * Math.sin(Math.PI * u)
+          return ivSulcus
+        },
+      }),
+    )
+    const { mat: heartMat, uniforms: heartUniforms } = createAnatomicalMuscleMaterial({
+      tendonProx: 0.15, // fibrous valve ring & aortic/pulmonary root
+      tendonDist: 0.02, // muscular left-ventricular apex
+      pennation: 0.58,  // helical myocardial fiber sheets
+      striationFreq: 18,
+      isDark,
+    })
+    disposables.push(heartMat)
+    const heartMesh = new THREE.Mesh(heartGeom, heartMat)
+    heartMesh.renderOrder = 3
+    heartMesh.userData = { groupId: 'heart' as SpotlightTargetIdV5 }
+    thoraxNode.add(heartMesh)
+    raycastTargets.push(heartMesh)
+
     // ========================================================================
     // 5. ORBIT, ZOOM, RESET & RAYCAST INTERACTION (PointerEvents + Wheel)
     // ========================================================================
@@ -1313,7 +1366,7 @@ export default function SwimmerWebGL({
     const raycaster = new THREE.Raycaster()
     const ndc = new THREE.Vector2()
 
-    const pickMuscleAtClient = (clientX: number, clientY: number): MuscleGroupIdV5 | null => {
+    const pickMuscleAtClient = (clientX: number, clientY: number): SpotlightTargetIdV5 | null => {
       const rect = renderer.domElement.getBoundingClientRect()
       if (rect.width < 4 || rect.height < 4) return null
       ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
@@ -1321,7 +1374,7 @@ export default function SwimmerWebGL({
       raycaster.setFromCamera(ndc, camera)
       const hits = raycaster.intersectObjects(raycastTargets, false)
       if (!hits.length) return null
-      return (hits[0].object.userData?.groupId as MuscleGroupIdV5 | undefined) ?? null
+      return (hits[0].object.userData?.groupId as SpotlightTargetIdV5 | undefined) ?? null
     }
 
     const dom = renderer.domElement
@@ -1466,10 +1519,12 @@ export default function SwimmerWebGL({
       floorMarkMat.color.setHex(isDark ? 0x2f4354 : 0x8aa2b5)
       floorMarkMat.opacity = isDark ? 0.46 : 0.42
       boneMat.color.setHex(isDark ? 0x5c616b : 0xd5d2c9)
+      ribCageMat.color.setHex(isDark ? 0x5c616b : 0xd5d2c9)
       shellMat.color.setHex(isDark ? 0x8a96a6 : 0x6b7685)
       shellMat.opacity = isDark ? 0.11 : 0.12
       capMat.color.setHex(isDark ? 0x2b3038 : 0x47505e)
       goggleLensMat.color.setHex(isDark ? 0x162430 : 0x2a3b4c)
+      heartUniforms.uTendonColor.value.setHex(isDark ? 0x9aa4b2 : 0xdad5ca)
       for (let i = 0; i < muscleMeshes.length; i++) {
         muscleMeshes[i].uniforms.uTendonColor.value.setHex(isDark ? 0x9aa4b2 : 0xdad5ca)
       }
@@ -1494,9 +1549,10 @@ export default function SwimmerWebGL({
 
     const applySampleToRig = (
       s: Swm5Sample,
-      activeSpotlight: MuscleGroupIdV5 | null,
+      activeSpotlight: SpotlightTargetIdV5 | null,
       dtSec: number,
       fadeAlpha: number,
+      wallClockSec: number,
     ) => {
       const p = s.points3d
       const q = s.quatsXyzw
@@ -1619,7 +1675,8 @@ export default function SwimmerWebGL({
         if (isSpot && !isMine) {
           mat.color.setRGB(isDark ? 0.24 : 0.62, isDark ? 0.27 : 0.65, isDark ? 0.31 : 0.70)
           mat.emissive.setRGB(0, 0, 0)
-          mat.opacity = 0.24 * fadeAlpha * occMult
+          mat.opacity = 0.22 * fadeAlpha * occMult
+          mat.depthWrite = false
           entry.mesh.renderOrder = 2
         } else {
           tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
@@ -1634,6 +1691,7 @@ export default function SwimmerWebGL({
           const glow = isMine ? 0.26 : Math.max(0, (act - 0.40) * 0.26 * (1 - 0.7 * unc))
           mat.emissive.copy(tmpColor).multiplyScalar(glow * fadeAlpha)
           mat.opacity = (isMine ? 0.99 : alpha) * fadeAlpha * occMult
+          mat.depthWrite = true
           entry.mesh.renderOrder = isMine ? 3 : 2
         }
 
@@ -1641,6 +1699,37 @@ export default function SwimmerWebGL({
         const bulge = 1 + 0.14 * act
         entry.mesh.scale.set(1, entry.baseScaleY * bulge, entry.baseScaleZ * bulge)
       }
+
+      // Update 3D Anatomical Heart (pulsing at live Oura BPM & shaded by %HRR intensity)
+      const cardiac = evaluateLiveCardiacState(currentBpmRef.current)
+      const isSpotAny = activeSpotlight !== null
+      const isHeartSpot = activeSpotlight === 'heart'
+      ribCageMat.opacity = (isHeartSpot ? 0.14 : isDark ? 0.36 : 0.42) * fadeAlpha
+      const beatClock = isPlayingRef.current ? s.mediaTime : wallClockSec
+      const beatPhase = (((beatClock * cardiac.bpm) / 60) % 1 + 1) % 1
+      const systole =
+        Math.exp(-Math.pow((beatPhase - 0.16) / 0.10, 2)) +
+        0.30 * Math.exp(-Math.pow((beatPhase - 0.42) / 0.12, 2))
+      const heartAct = Math.max(0.32, Math.min(1, 0.28 + 0.72 * cardiac.hrrFrac))
+      heartUniforms.uActivation.value = heartAct
+      if (isSpotAny && !isHeartSpot) {
+        heartMat.color.setRGB(isDark ? 0.26 : 0.60, isDark ? 0.25 : 0.60, isDark ? 0.28 : 0.64)
+        heartMat.emissive.setRGB(0, 0, 0)
+        heartMat.opacity = 0.20 * fadeAlpha * occMult
+        heartMat.depthWrite = false
+        heartMesh.renderOrder = 2
+      } else {
+        const hCol = muscleThermalRgba(Math.min(1, heartAct + 0.10 * systole), 0, isDark)
+        tmpColor.setRGB(hCol.r / 255, hCol.g / 255, hCol.b / 255, THREE.SRGBColorSpace)
+        heartMat.color.copy(tmpColor)
+        const heartGlow = (isHeartSpot ? 0.34 : 0.16) + 0.14 * systole
+        heartMat.emissive.copy(tmpColor).multiplyScalar(heartGlow * fadeAlpha)
+        heartMat.opacity = (isHeartSpot ? 0.99 : 0.88) * fadeAlpha * occMult
+        heartMat.depthWrite = true
+        heartMesh.renderOrder = isHeartSpot ? 4 : 3
+      }
+      const beatScale = 1 + 0.068 * systole
+      heartMesh.scale.set(1 - 0.025 * systole, beatScale, beatScale)
 
       // Frame-rate-invariant camera follow EMA (tau = 0.12s), resetting cleanly on chapter cuts
       const scenePelvisX = pelX
@@ -1703,7 +1792,10 @@ export default function SwimmerWebGL({
       gridArray[laneOff + 9] = waterRight; gridArray[laneOff + 10] = 0.001; gridArray[laneOff + 11] = zMax
       gridPosAttr.needsUpdate = true
 
-      // Update 96 world-indexed FINA anti-wave lane floats (0..5.0m turn-zone amber, 5m/15m collars, 0.5m bands)
+      // Update 96 world-indexed FINA anti-wave lane floats for 18.0 m pool ([0..5m] & [13..18m] turn zones, 5m/13m collars)
+      const farZoneStartM = POOL_LENGTH_M - 5.0 // 13.0 m in an 18.0 m pool
+      const farCollarIdx = Math.round(farZoneStartM / 0.125) - 1 // kIdx = 103
+      const clampedPoolRight = Math.min(POOL_LENGTH_M, waterRight)
       floatMat.opacity = (isDark ? 0.76 : 0.82) * fadeAlpha
       cRopeZone.setHex(isDark ? 0x9e6b14 : 0xb37400)
       cRopeCollar.setHex(isDark ? 0xf4f4f5 : 0x111318)
@@ -1720,12 +1812,19 @@ export default function SwimmerWebGL({
             (fx - (smoothedPelvisX - 2.9)) / 0.45,
             (smoothedPelvisX + 2.9 - fx) / 0.45,
           )
-          const sc = fx <= waterRight && endFade > 0.02 ? endFade : 0
+          const sc = fx <= clampedPoolRight && endFade > 0.02 ? endFade : 0
           tmpFloatMat4.makeScale(sc > 0 ? 1 : 0, sc, sc)
           tmpFloatMat4.setPosition(fx, 0.002, zRope)
           laneRopes.setMatrixAt(floatInst, tmpFloatMat4)
-          const isCollar = kIdx === 39 || kIdx === 119
-          const rCol = isCollar ? cRopeCollar : fx < 5.0 ? cRopeZone : Math.floor(fx * 2) % 2 === 0 ? cRopeAltA : cRopeAltB
+          const isCollar = kIdx === 39 || kIdx === farCollarIdx
+          const inTurnZone = fx < 5.0 || fx > farZoneStartM
+          const rCol = isCollar
+            ? cRopeCollar
+            : inTurnZone
+              ? cRopeZone
+              : Math.floor(fx * 2) % 2 === 0
+                ? cRopeAltA
+                : cRopeAltB
           laneRopes.setColorAt(floatInst, rCol)
           floatInst++
         }
@@ -1757,7 +1856,7 @@ export default function SwimmerWebGL({
     let rafId = 0
     let lastRenderedMediaTime = -1
     let lastRenderedPresent: boolean | null = null
-    let lastSpotlight: MuscleGroupIdV5 | null = null
+    let lastSpotlight: SpotlightTargetIdV5 | null = null
     let lastTickPerf = performance.now()
     let presenceFade = 0 // linear 0..1 ramped over 130ms in / 200ms out
 
@@ -1770,6 +1869,7 @@ export default function SwimmerWebGL({
       const curSample = liveSample ?? latestSampleRef.current
       const isPresent = Boolean(curSample?.present)
       const activeSpot = isPresent ? (highlightedRef.current ?? hoveredRef.current ?? null) : null
+      const heartPulseActive = isPresent && activeSpot === 'heart'
 
       // Smooth C^2 presence fade (130ms fade-in, 200ms fade-out; snap immediately when paused!)
       const targetFade = isPresent ? 1 : 0
@@ -1795,7 +1895,7 @@ export default function SwimmerWebGL({
           setHoveredMuscle(null)
         }
       }
-      if (activeSpot !== lastSpotlight || isFading) {
+      if (activeSpot !== lastSpotlight || isFading || heartPulseActive) {
         needsRenderRef.current = true
         lastSpotlight = activeSpot
       }
@@ -1819,11 +1919,12 @@ export default function SwimmerWebGL({
       goggleLensMat.opacity = fadeAlpha
 
       if (showSwimmer && curSample && isPresent) {
-        applySampleToRig(curSample, activeSpot, dtSec, fadeAlpha)
+        applySampleToRig(curSample, activeSpot, dtSec, fadeAlpha, nowPerf * 0.001)
       } else {
         for (let b = 0; b < 8; b++) breachUniforms[b].w = 0
         if (showSwimmer) {
           // Fading out: smoothly attenuate existing muscle opacities without moving pose or camera
+          heartMat.opacity = Math.min(heartMat.opacity, fadeAlpha)
           for (let i = 0; i < muscleMeshes.length; i++) {
             const mat = muscleMeshes[i].mesh.material
             mat.opacity = Math.min(mat.opacity, fadeAlpha)
@@ -1863,8 +1964,12 @@ export default function SwimmerWebGL({
 
   const isPresent = Boolean(sample?.present)
   const activeSpotId = isPresent ? (highlightedMuscle ?? hoveredMuscle) : null
-  const spotMeta = activeSpotId ? MUSCLE_GROUPS_V5.find(m => m.id === activeSpotId) : undefined
-  const spotIdx = activeSpotId ? MUSCLE_GROUPS_V5.findIndex(m => m.id === activeSpotId) : -1
+  const isHeartHud = activeSpotId === 'heart'
+  const liveCardiacHud = isHeartHud ? evaluateLiveCardiacState(currentBpm) : null
+  const spotMeta =
+    activeSpotId && activeSpotId !== 'heart' ? MUSCLE_GROUPS_V5.find(m => m.id === activeSpotId) : undefined
+  const spotIdx =
+    activeSpotId && activeSpotId !== 'heart' ? MUSCLE_GROUPS_V5.findIndex(m => m.id === activeSpotId) : -1
   const spotL = spotIdx >= 0 && sample ? Math.round((sample.muscles20[spotIdx * 2] ?? 0) * 100) : 0
   const spotR = spotIdx >= 0 && sample ? Math.round((sample.muscles20[spotIdx * 2 + 1] ?? 0) * 100) : 0
   const spotUnc =
@@ -1886,11 +1991,20 @@ export default function SwimmerWebGL({
       ref={containerRef}
       className={`swim-v5-webgl${isDragging ? ' is-dragging' : ''}`}
       role="img"
-      aria-label="Interactive 3D anatomical WebGL2 model (drag to orbit, scroll to zoom, double-click to reset)"
+      aria-label="Interactive 3D anatomical WebGL2 model in 18 m pool (drag to orbit, scroll to zoom, double-click to reset)"
     >
       {!isPresent && sample && (
         <div className="swim-v5-webgl-hud is-absent">
-          <span>Out of frame</span>
+          <span>Off-screen · 5.5–18 m pool (Oura HR est.)</span>
+        </div>
+      )}
+      {isPresent && isHeartHud && liveCardiacHud && (
+        <div className="swim-v5-webgl-hud">
+          <span>Heart · Cardiac myocardium</span>
+          <b>
+            {liveCardiacHud.bpm} bpm · {liveCardiacHud.hrrPct}% HRR
+          </b>
+          <i className={`swim-v5-hud-fiber is-${liveCardiacHud.zoneClass}`}>{liveCardiacHud.zoneShort}</i>
         </div>
       )}
       {isPresent && spotMeta && sample && (
