@@ -362,6 +362,28 @@ export default function SwimmerWebGL({
     waterGrid.renderOrder = 5
     waterGroup.add(waterGrid)
 
+    // 2a-ii. World-Anchored Segmented FINA Anti-Wave Lane Ropes at z = +-1.00 m (1 draw call, 96 instances, 0 allocs/frame)
+    const N_FLOATS_PER_SIDE = 48 // 48 * 0.125m = 6.0m moving window indexed in world X
+    const floatGeom = new THREE.CylinderGeometry(0.026, 0.026, 0.104, 10, 1)
+    floatGeom.rotateZ(Math.PI / 2)
+    const floatMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.62,
+      metalness: 0.04,
+      transparent: true,
+      opacity: isDark ? 0.78 : 0.84,
+    })
+    const laneRopes = new THREE.InstancedMesh(floatGeom, floatMat, N_FLOATS_PER_SIDE * 2)
+    laneRopes.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    laneRopes.frustumCulled = false
+    laneRopes.renderOrder = 5
+    waterGroup.add(laneRopes)
+    const tmpFloatMat4 = new THREE.Matrix4()
+    const cRopeZone = new THREE.Color()
+    const cRopeCollar = new THREE.Color()
+    const cRopeAltA = new THREE.Color()
+    const cRopeAltB = new THREE.Color()
+
     // 2b. World-Anchored 3D Pool Turn Bulkhead Wall at x = 0 (with FINA T-mark & overflow coping)
     const wallGroup = new THREE.Group()
     scene.add(wallGroup)
@@ -432,6 +454,33 @@ export default function SwimmerWebGL({
     wallLines.renderOrder = 3
     wallGroup.add(wallLines)
 
+    // 2c. World-Anchored 3D Pool-Floor FINA Center Lane T-Line at y = -1.50 m (z = 0)
+    const floorGroup = new THREE.Group()
+    scene.add(floorGroup)
+
+    const floorMarkMat = new THREE.MeshBasicMaterial({
+      color: isDark ? 0x2f4354 : 0x8aa2b5,
+      transparent: true,
+      opacity: isDark ? 0.46 : 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    // 1.00 m x 0.24 m FINA floor T-crossbar at x = 2.00 m (world-fixed turn cue!)
+    const floorTCrossGeom = new THREE.PlaneGeometry(0.24, 1.00)
+    floorTCrossGeom.rotateX(-Math.PI / 2)
+    const floorTCrossMesh = new THREE.Mesh(floorTCrossGeom, floorMarkMat)
+    floorTCrossMesh.position.set(2.00, -1.50, 0)
+    floorTCrossMesh.renderOrder = 1
+    floorGroup.add(floorTCrossMesh)
+
+    // 0.24 m wide longitudinal center stripe extending x >= 2.00 m under the swimmer
+    const floorStripeGeom = new THREE.PlaneGeometry(1.0, 0.24)
+    floorStripeGeom.rotateX(-Math.PI / 2)
+    const floorStripeMesh = new THREE.Mesh(floorStripeGeom, floorMarkMat)
+    floorStripeMesh.position.set(4.5, -1.50, 0)
+    floorStripeMesh.renderOrder = 1
+    floorGroup.add(floorStripeMesh)
+
     // 3. Swimmer Root in Right-Handed Three.js Scene Frame via exact M = diag(1, -1, 1) conjugation:
     //    (+X right/away from wall, +Y_scene = -Y_solver UP out of water, +Z_scene = +Z_solver TOWARD pool-deck camera!)
     //    Every bone rotation R_3 = M @ R_s @ M has det(R_3) = +1 (zero L/R mirroring, exact outward normals!).
@@ -472,9 +521,11 @@ export default function SwimmerWebGL({
     const depthTintLight = new THREE.Color(0x88a8bf)
 
     const disposables: { dispose: () => void }[] = [
-      waterGeom, waterMat, gridGeom, gridMat, boneMat, shellMat, capMat, goggleLensMat,
+      waterGeom, waterMat, gridGeom, gridMat, floatGeom, floatMat, laneRopes,
+      boneMat, shellMat, capMat, goggleLensMat,
       wallSlabGeom, wallCopingGeom, wallSlabMat, wallMarkMat,
       tCrossHorizGeom, tCrossVertGeom, wallLineGeom, wallLineMat,
+      floorMarkMat, floorTCrossGeom, floorStripeGeom,
     ]
     const trackGeom = <T extends THREE.BufferGeometry>(g: T): T => {
       disposables.push(g)
@@ -1133,6 +1184,8 @@ export default function SwimmerWebGL({
       wallSlabMat.color.setHex(isDark ? 0x1e242b : 0xdde4ec)
       wallMarkMat.color.setHex(isDark ? 0x465c70 : 0x677e94)
       wallLineMat.color.setHex(isDark ? 0x364958 : 0x95aab9)
+      floorMarkMat.color.setHex(isDark ? 0x2f4354 : 0x8aa2b5)
+      floorMarkMat.opacity = isDark ? 0.46 : 0.42
       boneMat.color.setHex(isDark ? 0x5c616b : 0xd5d2c9)
       shellMat.color.setHex(isDark ? 0x8a96a6 : 0x6b7685)
       shellMat.opacity = isDark ? 0.11 : 0.12
@@ -1323,7 +1376,7 @@ export default function SwimmerWebGL({
       const waterLeft = Math.max(0, smoothedPelvisX - 2.8)
       const waterRight = smoothedPelvisX + 2.8
       const waterSpan = Math.max(0.4, waterRight - waterLeft)
-      waterMesh.position.set(0.5 * (waterLeft + waterRight), 0, smoothedPelvisZ)
+      waterMesh.position.set(0.5 * (waterLeft + waterRight), 0, 0)
       waterMesh.scale.set(waterSpan / 5.6, 1, 1)
       waterMat.uniforms.uCenterX.value = smoothedPelvisX
       waterMat.uniforms.uCenterZ.value = smoothedPelvisZ
@@ -1342,8 +1395,8 @@ export default function SwimmerWebGL({
       }
 
       const baseTickX = Math.floor((smoothedPelvisX - 2.5) * 2) * 0.5
-      const zMin = smoothedPelvisZ - 0.95
-      const zMax = smoothedPelvisZ + 0.95
+      const zMin = -1.0
+      const zMax = 1.0
       for (let i = 0; i < N_GRID_TICKS; i++) {
         const tx = baseTickX + i * 0.5
         const o = i * 6
@@ -1363,15 +1416,54 @@ export default function SwimmerWebGL({
       gridArray[laneOff + 9] = waterRight; gridArray[laneOff + 10] = 0.001; gridArray[laneOff + 11] = zMax
       gridPosAttr.needsUpdate = true
 
-      // Smooth architectural distance fade for x = 0 turn bulkhead when swimmer is far mid-pool
+      // Update 96 world-indexed FINA anti-wave lane floats (0..5.0m turn-zone amber, 5m/15m collars, 0.5m bands)
+      floatMat.opacity = (isDark ? 0.76 : 0.82) * fadeAlpha
+      cRopeZone.setHex(isDark ? 0x9e6b14 : 0xb37400)
+      cRopeCollar.setHex(isDark ? 0xf4f4f5 : 0x111318)
+      cRopeAltA.setHex(isDark ? 0x26282e : 0xdce0e6)
+      cRopeAltB.setHex(isDark ? 0x4b5563 : 0x8892a2)
+      const kFloatStart = Math.max(0, Math.floor((smoothedPelvisX - 2.9) / 0.125))
+      let floatInst = 0
+      for (const zRope of [-1.0, 1.0]) {
+        for (let i = 0; i < N_FLOATS_PER_SIDE; i++) {
+          const kIdx = kFloatStart + i
+          const fx = (kIdx + 0.5) * 0.125
+          const endFade = Math.min(
+            1,
+            (fx - (smoothedPelvisX - 2.9)) / 0.45,
+            (smoothedPelvisX + 2.9 - fx) / 0.45,
+          )
+          const sc = fx <= waterRight && endFade > 0.02 ? endFade : 0
+          tmpFloatMat4.makeScale(sc > 0 ? 1 : 0, sc, sc)
+          tmpFloatMat4.setPosition(fx, 0.002, zRope)
+          laneRopes.setMatrixAt(floatInst, tmpFloatMat4)
+          const isCollar = kIdx === 39 || kIdx === 119
+          const rCol = isCollar ? cRopeCollar : fx < 5.0 ? cRopeZone : Math.floor(fx * 2) % 2 === 0 ? cRopeAltA : cRopeAltB
+          laneRopes.setColorAt(floatInst, rCol)
+          floatInst++
+        }
+      }
+      laneRopes.instanceMatrix.needsUpdate = true
+      if (laneRopes.instanceColor) laneRopes.instanceColor.needsUpdate = true
+
+      // Smooth architectural distance fade for x = 0 turn bulkhead & world-fixed FINA floor T-line (z = 0)
       const wallAlpha = Math.max(0, Math.min(1, (3.8 - smoothedPelvisX) / 1.35))
       wallGroup.visible = wallAlpha > 0.005
       if (wallGroup.visible) {
-        wallGroup.position.z = smoothedPelvisZ * 0.35
+        wallGroup.position.z = 0
         wallSlabMat.opacity = (isDark ? 0.88 : 0.92) * wallAlpha
         wallMarkMat.opacity = 0.72 * wallAlpha
         wallLineMat.opacity = (isDark ? 0.42 : 0.48) * wallAlpha
       }
+      const stripeLeft = Math.max(2.00, smoothedPelvisX - 2.6)
+      const stripeRight = Math.max(stripeLeft + 0.05, smoothedPelvisX + 2.6)
+      floorStripeMesh.visible = smoothedPelvisX + 2.6 > 2.02
+      if (floorStripeMesh.visible) {
+        const sLen = stripeRight - stripeLeft
+        floorStripeMesh.position.set(0.5 * (stripeLeft + stripeRight), -1.50, 0)
+        floorStripeMesh.scale.set(sLen, 1, 1)
+      }
+      floorTCrossMesh.visible = Math.abs(smoothedPelvisX - 2.0) < 3.2
     }
 
     // 7. Render Loop (60-120Hz when playing/fading/interacting, 0% idle GPU when paused & still)
