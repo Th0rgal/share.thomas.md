@@ -71,7 +71,7 @@ function createSculptedBellyGeometry(opts: {
     // Pinched tendon caps at u=0 and u=1 so mesh is strictly closed & watertight
     if (iu === 0 || iu === uSteps) {
       for (let iv = 0; iv <= vSteps; iv++) {
-        verts.push(cx, cy, cz)
+        verts.push(cx, -cy, cz)
       }
       continue
     }
@@ -121,7 +121,7 @@ function createSculptedBellyGeometry(opts: {
       const dz = Math.sin(theta) * rz * tendonEnv * mod
       verts.push(
         cx + byX * dy + bzX * dz,
-        cy + byY * dy + bzY * dz,
+        -(cy + byY * dy + bzY * dz),
         cz + byZ * dy + bzZ * dz,
       )
     }
@@ -134,8 +134,8 @@ function createSculptedBellyGeometry(opts: {
       const b = (iu + 1) * ring + iv
       const c = (iu + 1) * ring + (iv + 1)
       const d = iu * ring + (iv + 1)
-      indices.push(a, b, d)
-      indices.push(b, c, d)
+      indices.push(a, d, b)
+      indices.push(b, d, c)
     }
   }
 
@@ -176,7 +176,7 @@ function createSculptedFanGeometry(opts: {
       const px = edgeSquash ? pos[0] + normal[0] * h : base[0]
       const py = edgeSquash ? pos[1] + normal[1] * h : base[1]
       const pz = edgeSquash ? pos[2] + normal[2] * h : base[2]
-      verts.push(px, py, pz)
+      verts.push(px, -py, pz)
     }
   }
 
@@ -187,8 +187,8 @@ function createSculptedFanGeometry(opts: {
       const b = (iu + 1) * stride + ir
       const c = (iu + 1) * stride + (ir + 1)
       const d = iu * stride + (ir + 1)
-      indices.push(a, b, d)
-      indices.push(b, c, d)
+      indices.push(a, d, b)
+      indices.push(b, d, c)
     }
   }
 
@@ -305,10 +305,10 @@ export default function SwimmerWebGL({
     waterGrid.renderOrder = 5
     waterGroup.add(waterGrid)
 
-    // 3. Swimmer Root in exact Solver World Frame via proper SO(3) Rx(pi)
-    // (+X right/away from wall, +Y down into water, +Z swimmer right when facing +X prone)
+    // 3. Swimmer Root in Right-Handed Three.js Scene Frame via exact M = diag(1, -1, 1) conjugation:
+    //    (+X right/away from wall, +Y_scene = -Y_solver UP out of water, +Z_scene = +Z_solver TOWARD pool-deck camera!)
+    //    Every bone rotation R_3 = M @ R_s @ M has det(R_3) = +1 (zero L/R mirroring, exact outward normals!).
     const swimmerWorld = new THREE.Group()
-    swimmerWorld.rotation.x = Math.PI
     scene.add(swimmerWorld)
 
     // Shared materials for skeleton & translucent subcutaneous envelope
@@ -480,29 +480,29 @@ export default function SwimmerWebGL({
     // Anatomical Cranium + Swim Cap + Subtle Torso Ribcage & Pelvis Skeleton
     const skullGeom = trackGeom(new THREE.SphereGeometry(1, 20, 16))
     const skullMesh = new THREE.Mesh(skullGeom, boneMat)
-    skullMesh.position.set(STD_SEG_FALLBACK.sh_to_head, 0.008, 0)
+    skullMesh.position.set(STD_SEG_FALLBACK.sh_to_head, -0.008, 0)
     skullMesh.scale.set(0.106, 0.092, 0.078)
     skullMesh.renderOrder = 1
     headNode.add(skullMesh)
 
-    const capGeom = trackGeom(new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62))
+    const capGeom = trackGeom(new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56))
     const capMesh = new THREE.Mesh(capGeom, capMat)
-    capMesh.position.set(STD_SEG_FALLBACK.sh_to_head + 0.006, -0.004, 0)
-    capMesh.rotation.z = Math.PI * 0.42
+    capMesh.position.set(STD_SEG_FALLBACK.sh_to_head + 0.006, 0.005, 0)
+    capMesh.rotation.z = -Math.PI * 0.22
     capMesh.scale.set(0.109, 0.096, 0.081)
     capMesh.renderOrder = 2
     headNode.add(capMesh)
 
     const headShell = new THREE.Mesh(skullGeom, shellMat)
-    headShell.position.set(STD_SEG_FALLBACK.sh_to_head, 0.012, 0)
+    headShell.position.set(STD_SEG_FALLBACK.sh_to_head, -0.012, 0)
     headShell.scale.set(0.114, 0.100, 0.084)
     headShell.renderOrder = 4
     headNode.add(headShell)
 
     // Cervical neck cylinder inside headNode (0 -> sh_to_head * 0.62)
     const neckBone = new THREE.Mesh(unitCylGeom, boneMat)
-    neckBone.position.set(0.068, -0.006, 0)
-    neckBone.rotation.z = Math.PI / 2
+    neckBone.position.set(0.068, 0.006, 0)
+    neckBone.rotation.z = -Math.PI / 2
     neckBone.scale.set(0.016, 0.135, 0.016)
     neckBone.renderOrder = 1
     headNode.add(neckBone)
@@ -996,17 +996,18 @@ export default function SwimmerWebGL({
       const p = s.points3d
       const q = s.quatsXyzw
 
-      // Pelvis & shoulder midpoints in solver coordinates
+      // Exact M = diag(1, -1, 1) world & SO(3) conjugation:
+      //   p_scene = (x_s, -y_s, +z_s),  q_scene = (-qx, +qy, -qz, +qw) (det = +1, zero L/R mirroring!)
       const pelX = 0.5 * (p[33] + p[36])
-      const pelY = 0.5 * (p[34] + p[37])
+      const pelY = -0.5 * (p[34] + p[37])
       const pelZ = 0.5 * (p[35] + p[38])
 
       const shX = 0.5 * (p[15] + p[18])
-      const shY = 0.5 * (p[16] + p[19])
+      const shY = -0.5 * (p[16] + p[19])
       const shZ = 0.5 * (p[17] + p[20])
 
-      qPelvis.set(q[0], q[1], q[2], q[3])
-      qThorax.set(q[4], q[5], q[6], q[7])
+      qPelvis.set(-q[0], q[1], -q[2], q[3])
+      qThorax.set(-q[4], q[5], -q[6], q[7])
       qMid.slerpQuaternions(qPelvis, qThorax, 0.5)
 
       pelvisNode.position.set(pelX, pelY, pelZ)
@@ -1026,56 +1027,56 @@ export default function SwimmerWebGL({
 
       // Head node at shoulder midpoint
       headNode.position.set(shX, shY, shZ)
-      headNode.quaternion.set(q[8], q[9], q[10], q[11])
+      headNode.quaternion.set(-q[8], q[9], -q[10], q[11])
 
-      // Limb bone nodes (quaternions directly from SWM5!)
-      uaLNode.position.set(p[15], p[16], p[17])
-      uaLNode.quaternion.set(q[12], q[13], q[14], q[15])
+      // Limb bone nodes (exact M @ R @ M quaternions!)
+      uaLNode.position.set(p[15], -p[16], p[17])
+      uaLNode.quaternion.set(-q[12], q[13], -q[14], q[15])
 
-      faLNode.position.set(p[21], p[22], p[23])
-      faLNode.quaternion.set(q[16], q[17], q[18], q[19])
+      faLNode.position.set(p[21], -p[22], p[23])
+      faLNode.quaternion.set(-q[16], q[17], -q[18], q[19])
 
-      uaRNode.position.set(p[18], p[19], p[20])
-      uaRNode.quaternion.set(q[20], q[21], q[22], q[23])
+      uaRNode.position.set(p[18], -p[19], p[20])
+      uaRNode.quaternion.set(-q[20], q[21], -q[22], q[23])
 
-      faRNode.position.set(p[24], p[25], p[26])
-      faRNode.quaternion.set(q[24], q[25], q[26], q[27])
+      faRNode.position.set(p[24], -p[25], p[26])
+      faRNode.quaternion.set(-q[24], q[25], -q[26], q[27])
 
-      thLNode.position.set(p[33], p[34], p[35])
-      thLNode.quaternion.set(q[28], q[29], q[30], q[31])
+      thLNode.position.set(p[33], -p[34], p[35])
+      thLNode.quaternion.set(-q[28], q[29], -q[30], q[31])
 
-      shkLNode.position.set(p[39], p[40], p[41])
-      shkLNode.quaternion.set(q[32], q[33], q[34], q[35])
+      shkLNode.position.set(p[39], -p[40], p[41])
+      shkLNode.quaternion.set(-q[32], q[33], -q[34], q[35])
 
-      ftLNode.position.set(p[45], p[46], p[47])
-      ftLNode.quaternion.set(q[36], q[37], q[38], q[39])
+      ftLNode.position.set(p[45], -p[46], p[47])
+      ftLNode.quaternion.set(-q[36], q[37], -q[38], q[39])
 
-      thRNode.position.set(p[36], p[37], p[38])
-      thRNode.quaternion.set(q[40], q[41], q[42], q[43])
+      thRNode.position.set(p[36], -p[37], p[38])
+      thRNode.quaternion.set(-q[40], q[41], -q[42], q[43])
 
-      shkRNode.position.set(p[42], p[43], p[44])
-      shkRNode.quaternion.set(q[44], q[45], q[46], q[47])
+      shkRNode.position.set(p[42], -p[43], p[44])
+      shkRNode.quaternion.set(-q[44], q[45], -q[46], q[47])
 
-      ftRNode.position.set(p[48], p[49], p[50])
-      ftRNode.quaternion.set(q[48], q[49], q[50], q[51])
+      ftRNode.position.set(p[48], -p[49], p[50])
+      ftRNode.quaternion.set(-q[48], q[49], -q[50], q[51])
 
       // Hands anchored at wrists (9, 10) with R_fa orientation
-      handBoneL.position.set(p[27], p[28], p[29])
+      handBoneL.position.set(p[27], -p[28], p[29])
       handBoneL.quaternion.copy(faLNode.quaternion)
       handShellL.position.copy(handBoneL.position)
       handShellL.quaternion.copy(faLNode.quaternion)
 
-      handBoneR.position.set(p[30], p[31], p[32])
+      handBoneR.position.set(p[30], -p[31], p[32])
       handBoneR.quaternion.copy(faRNode.quaternion)
       handShellR.position.copy(handBoneR.position)
       handShellR.quaternion.copy(faRNode.quaternion)
 
-      // Endpoint-locked bone shafts (limb skin shells are parented directly to bone nodes!)
+      // Endpoint-locked bone shafts
       for (const seg of endpointLimbs) {
         const a3 = seg.jA * 3
         const b3 = seg.jB * 3
-        tmpVecA.set(p[a3], p[a3 + 1], p[a3 + 2])
-        tmpVecB.set(p[b3], p[b3 + 1], p[b3 + 2])
+        tmpVecA.set(p[a3], -p[a3 + 1], p[a3 + 2])
+        tmpVecB.set(p[b3], -p[b3 + 1], p[b3 + 2])
         tmpMid.addVectors(tmpVecA, tmpVecB).multiplyScalar(0.5)
         tmpDir.subVectors(tmpVecB, tmpVecA)
         const len = Math.max(1e-4, tmpDir.length())
@@ -1090,15 +1091,15 @@ export default function SwimmerWebGL({
       // Condyle spheres
       for (let i = 0; i < condyleJoints.length; i++) {
         const j3 = condyleJoints[i].idx * 3
-        condyleMeshes[i].position.set(p[j3], p[j3 + 1], p[j3 + 2])
+        condyleMeshes[i].position.set(p[j3], -p[j3 + 1], p[j3 + 2])
       }
 
-      // Vertebral discs along curved spine
+      // Vertebral discs along curved spine (+0.022 dorsal arch in +Y_scene)
       for (let i = 0; i < vertebraeMeshes.length; i++) {
         const t = (i + 0.5) / vertebraeMeshes.length
         vertebraeMeshes[i].position.set(
           pelX + spineDx * t,
-          pelY + spineDy * t - 0.022 * Math.sin(Math.PI * t),
+          pelY + spineDy * t + 0.022 * Math.sin(Math.PI * t),
           pelZ + spineDz * t,
         )
         vertebraeMeshes[i].quaternion.slerpQuaternions(qPelvis, qThorax, t)
@@ -1137,7 +1138,7 @@ export default function SwimmerWebGL({
 
       // Frame-rate-invariant camera follow EMA (tau = 0.12s), resetting cleanly on chapter cuts
       const scenePelvisX = pelX
-      const scenePelvisZ = -pelZ
+      const scenePelvisZ = pelZ
       const segCut = lastSegmentId !== -1 && s.segmentId !== lastSegmentId
       lastSegmentId = s.segmentId
       if (!initializedTarget || segCut || Math.abs(scenePelvisX - smoothedPelvisX) > 1.2) {
