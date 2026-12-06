@@ -456,15 +456,23 @@ export default function SwimmerWebGL({
       side: THREE.FrontSide,
     })
 
-    // CapMat for minimalist swim cap & goggles silhouette on head
+    // CapMat & GoggleLensMat for minimalist swim cap & goggles silhouette on head
     const capMat = new THREE.MeshStandardMaterial({
       color: isDark ? 0x2b3038 : 0x47505e,
       roughness: 0.45,
       metalness: 0.08,
     })
+    const goggleLensMat = new THREE.MeshPhysicalMaterial({
+      color: isDark ? 0x162430 : 0x2a3b4c,
+      roughness: 0.18,
+      metalness: 0.15,
+      clearcoat: 0.65,
+    })
+    const depthTintDark = new THREE.Color(0x1b3344)
+    const depthTintLight = new THREE.Color(0x88a8bf)
 
     const disposables: { dispose: () => void }[] = [
-      waterGeom, waterMat, gridGeom, gridMat, boneMat, shellMat, capMat,
+      waterGeom, waterMat, gridGeom, gridMat, boneMat, shellMat, capMat, goggleLensMat,
       wallSlabGeom, wallCopingGeom, wallSlabMat, wallMarkMat,
       tCrossHorizGeom, tCrossVertGeom, wallLineGeom, wallLineMat,
     ]
@@ -564,11 +572,16 @@ export default function SwimmerWebGL({
     const handBoneR = new THREE.Mesh(handGeom, boneMat)
     const handShellL = new THREE.Mesh(handGeom, shellMat)
     const handShellR = new THREE.Mesh(handGeom, shellMat)
+    handBoneL.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
+    handBoneR.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
+    handShellL.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
+    handShellR.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
     handShellL.scale.set(1.02, 1.18, 1.08)
     handShellR.scale.set(1.02, 1.18, 1.08)
     handShellL.renderOrder = 4
     handShellR.renderOrder = 4
-    swimmerWorld.add(handBoneL, handBoneR, handShellL, handShellR)
+    faLNode.add(handBoneL, handShellL)
+    faRNode.add(handBoneR, handShellR)
 
     const footGeom = trackGeom(
       createSculptedBellyGeometry({
@@ -621,6 +634,29 @@ export default function SwimmerWebGL({
     capMesh.scale.set(0.109, 0.096, 0.081)
     capMesh.renderOrder = 2
     headNode.add(capMesh)
+
+    // Minimalist low-profile racing goggles (makes 1-in-3 bilateral head-turn breaths crisp & legible!)
+    const goggleLensL = new THREE.Mesh(skullGeom, goggleLensMat)
+    goggleLensL.position.set(STD_SEG_FALLBACK.sh_to_head + 0.033, -0.056, -0.032)
+    goggleLensL.scale.set(0.016, 0.014, 0.022)
+    goggleLensL.renderOrder = 3
+    const goggleLensR = new THREE.Mesh(skullGeom, goggleLensMat)
+    goggleLensR.position.set(STD_SEG_FALLBACK.sh_to_head + 0.033, -0.056, 0.032)
+    goggleLensR.scale.set(0.016, 0.014, 0.022)
+    goggleLensR.renderOrder = 3
+    const goggleBridge = new THREE.Mesh(unitCylGeom, capMat)
+    goggleBridge.position.set(STD_SEG_FALLBACK.sh_to_head + 0.042, -0.056, 0)
+    goggleBridge.rotation.x = Math.PI / 2
+    goggleBridge.scale.set(0.004, 0.026, 0.004)
+    goggleBridge.renderOrder = 3
+    const strapGeom = trackGeom(new THREE.TorusGeometry(1, 0.032, 8, 24))
+    const goggleStrap = new THREE.Mesh(strapGeom, capMat)
+    goggleStrap.position.set(STD_SEG_FALLBACK.sh_to_head + 0.002, -0.018, 0)
+    goggleStrap.rotation.x = Math.PI / 2
+    goggleStrap.rotation.y = 0.34
+    goggleStrap.scale.set(0.108, 0.082, 0.095)
+    goggleStrap.renderOrder = 3
+    headNode.add(goggleLensL, goggleLensR, goggleBridge, goggleStrap)
 
     const headShell = new THREE.Mesh(skullGeom, shellMat)
     headShell.position.set(STD_SEG_FALLBACK.sh_to_head, -0.012, 0)
@@ -1101,6 +1137,7 @@ export default function SwimmerWebGL({
       shellMat.color.setHex(isDark ? 0x8a96a6 : 0x6b7685)
       shellMat.opacity = isDark ? 0.11 : 0.12
       capMat.color.setHex(isDark ? 0x2b3038 : 0x47505e)
+      goggleLensMat.color.setHex(isDark ? 0x162430 : 0x2a3b4c)
       needsRenderRef.current = true
     }
     const themeObs = new MutationObserver(syncTheme)
@@ -1193,17 +1230,6 @@ export default function SwimmerWebGL({
       ftRNode.position.set(p[48], -p[49], p[50])
       ftRNode.quaternion.set(-q[48], q[49], -q[50], q[51])
 
-      // Hands anchored at wrists (9, 10) with R_fa orientation
-      handBoneL.position.set(p[27], -p[28], p[29])
-      handBoneL.quaternion.copy(faLNode.quaternion)
-      handShellL.position.copy(handBoneL.position)
-      handShellL.quaternion.copy(faLNode.quaternion)
-
-      handBoneR.position.set(p[30], -p[31], p[32])
-      handBoneR.quaternion.copy(faRNode.quaternion)
-      handShellR.position.copy(handBoneR.position)
-      handShellR.quaternion.copy(faRNode.quaternion)
-
       // Endpoint-locked bone shafts
       for (const seg of endpointLimbs) {
         const a3 = seg.jA * 3
@@ -1257,6 +1283,13 @@ export default function SwimmerWebGL({
           entry.mesh.renderOrder = 2
         } else {
           tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
+          // Subtle physical underwater depth absorption on submerged parent nodes (leaves aerial recovery crisp!)
+          const parentY = entry.mesh.parent ? entry.mesh.parent.position.y : 0
+          const subDepth = Math.max(0, -parentY - 0.04)
+          if (subDepth > 0) {
+            const fogW = Math.min(0.18, 1 - Math.exp(-0.55 * subDepth))
+            tmpColor.lerp(isDark ? depthTintDark : depthTintLight, fogW)
+          }
           mat.color.copy(tmpColor)
           const glow = isMine ? 0.26 : Math.max(0, (act - 0.42) * 0.24 * (1 - 0.7 * unc))
           mat.emissive.copy(tmpColor).multiplyScalar(glow * fadeAlpha)
@@ -1403,6 +1436,8 @@ export default function SwimmerWebGL({
       boneMat.opacity = fadeAlpha
       capMat.transparent = fadeAlpha < 0.995
       capMat.opacity = fadeAlpha
+      goggleLensMat.transparent = fadeAlpha < 0.995
+      goggleLensMat.opacity = fadeAlpha
 
       if (showSwimmer && curSample && isPresent) {
         applySampleToRig(curSample, activeSpot, dtSec, fadeAlpha)
