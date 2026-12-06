@@ -269,32 +269,88 @@ export default function SwimmerWebGL({
     fillLight.position.set(-1.2, 1.5, 2.4)
     scene.add(fillLight)
 
-    // 2. Waterline plane at y = 0 (exact solver water surface!)
+    // 2. Waterline plane at y = 0 (Schlick Fresnel sheen + surface-breach meniscus/wake rings, clipped at x >= 0)
     const waterGroup = new THREE.Group()
     scene.add(waterGroup)
 
+    const breachUniforms = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0))
+    const waterBaseDark = new THREE.Color(0x1b2e3a)
+    const waterBaseLight = new THREE.Color(0xc8dae6)
+    const waterRimDark = new THREE.Color(0x527a96)
+    const waterRimLight = new THREE.Color(0x7ba1bd)
+
     const waterGeom = new THREE.PlaneGeometry(5.6, 2.2)
     waterGeom.rotateX(-Math.PI / 2)
-    const waterMat = new THREE.MeshBasicMaterial({
-      color: isDark ? 0x1d313d : 0xc5d7e3,
+    const waterMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: isDark ? 0.22 : 0.28,
       depthWrite: false,
       side: THREE.DoubleSide,
+      uniforms: {
+        uBaseColor: { value: (isDark ? waterBaseDark : waterBaseLight).clone() },
+        uRimColor: { value: (isDark ? waterRimDark : waterRimLight).clone() },
+        uBaseOpacity: { value: isDark ? 0.22 : 0.28 },
+        uCenterX: { value: 2.0 },
+        uCenterZ: { value: 0.0 },
+        uTime: { value: 0.0 },
+        uBreach: { value: breachUniforms },
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vWorldPos = worldPos.xyz;
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uBaseColor;
+        uniform vec3 uRimColor;
+        uniform float uBaseOpacity;
+        uniform float uCenterX;
+        uniform float uCenterZ;
+        uniform float uTime;
+        uniform vec4 uBreach[8];
+        varying vec3 vWorldPos;
+        void main() {
+          if (vWorldPos.x < -0.002) discard;
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          float ndotv = abs(V.y);
+          float fresnel = 0.06 + 0.56 * pow(clamp(1.0 - ndotv, 0.0, 1.0), 3.5);
+
+          float ringSum = 0.0;
+          for (int i = 0; i < 8; i++) {
+            float w = uBreach[i].w;
+            if (w > 0.005) {
+              float d = length(vWorldPos.xz - uBreach[i].xz);
+              float men = exp(-22.0 * d);
+              float rip = exp(-7.2 * d) * pow(0.5 + 0.5 * cos(26.0 * d - 4.5 * uTime), 2.0);
+              ringSum += w * (0.66 * men + 0.34 * rip);
+            }
+          }
+          ringSum = clamp(ringSum, 0.0, 1.15);
+
+          float zFade = 1.0 - smoothstep(0.80, 1.09, abs(vWorldPos.z - uCenterZ));
+          float xRightFade = 1.0 - smoothstep(2.15, 2.78, vWorldPos.x - uCenterX);
+          float xLeftSoft = 1.0 - smoothstep(2.15, 2.78, uCenterX - vWorldPos.x);
+          float xLeftFade = mix(xLeftSoft, 1.0, smoothstep(3.1, 2.3, uCenterX));
+
+          vec3 col = mix(uBaseColor, uRimColor, clamp(fresnel + 0.45 * ringSum, 0.0, 1.0));
+          float alpha = (uBaseOpacity * (0.80 + 0.55 * fresnel) + 0.22 * ringSum) * zFade * xRightFade * xLeftFade;
+          gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.66));
+        }
+      `,
     })
     const waterMesh = new THREE.Mesh(waterGeom, waterMat)
     waterMesh.renderOrder = 5
     waterGroup.add(waterMesh)
 
-    // Subtle 0.5m lane tick hairlines on y = 0
-    const gridVerts: number[] = []
-    for (let x = -2.5; x <= 2.501; x += 0.5) {
-      gridVerts.push(x, 0.001, -0.95, x, 0.001, 0.95)
-    }
-    gridVerts.push(-2.8, 0.001, -0.95, 2.8, 0.001, -0.95)
-    gridVerts.push(-2.8, 0.001, 0.95, 2.8, 0.001, 0.95)
+    // World-anchored 0.5m lane tick hairlines on y = 0 (strictly clipped to x >= 0!)
+    const N_GRID_TICKS = 12
+    const gridArray = new Float32Array((N_GRID_TICKS + 2) * 2 * 3)
+    const gridPosAttr = new THREE.BufferAttribute(gridArray, 3)
+    gridPosAttr.setUsage(THREE.DynamicDrawUsage)
     const gridGeom = new THREE.BufferGeometry()
-    gridGeom.setAttribute('position', new THREE.Float32BufferAttribute(gridVerts, 3))
+    gridGeom.setAttribute('position', gridPosAttr)
     const gridMat = new THREE.LineBasicMaterial({
       color: isDark ? 0x355063 : 0x8ea7b8,
       transparent: true,
@@ -302,8 +358,79 @@ export default function SwimmerWebGL({
       depthWrite: false,
     })
     const waterGrid = new THREE.LineSegments(gridGeom, gridMat)
+    waterGrid.frustumCulled = false
     waterGrid.renderOrder = 5
     waterGroup.add(waterGrid)
+
+    // 2b. World-Anchored 3D Pool Turn Bulkhead Wall at x = 0 (with FINA T-mark & overflow coping)
+    const wallGroup = new THREE.Group()
+    scene.add(wallGroup)
+
+    const wallSlabGeom = new THREE.BoxGeometry(0.14, 1.72, 2.20)
+    const wallSlabMat = new THREE.MeshStandardMaterial({
+      color: isDark ? 0x1e242b : 0xdde4ec,
+      roughness: 0.72,
+      metalness: 0.04,
+      transparent: true,
+      opacity: isDark ? 0.88 : 0.92,
+    })
+    const wallSlabMesh = new THREE.Mesh(wallSlabGeom, wallSlabMat)
+    wallSlabMesh.position.set(-0.072, -0.68, 0)
+    wallSlabMesh.renderOrder = 1
+    wallGroup.add(wallSlabMesh)
+
+    const wallCopingGeom = new THREE.BoxGeometry(0.18, 0.042, 2.22)
+    const wallCopingMesh = new THREE.Mesh(wallCopingGeom, wallSlabMat)
+    wallCopingMesh.position.set(-0.082, 0.165, 0)
+    wallCopingMesh.renderOrder = 1
+    wallGroup.add(wallCopingMesh)
+
+    // FINA Target Cross ("T"-mark) on submerged wall face x = 0.001
+    const wallMarkMat = new THREE.MeshBasicMaterial({
+      color: isDark ? 0x465c70 : 0x677e94,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    const tCrossHorizGeom = new THREE.PlaneGeometry(0.50, 0.056)
+    tCrossHorizGeom.rotateY(Math.PI / 2)
+    const tCrossHorizMesh = new THREE.Mesh(tCrossHorizGeom, wallMarkMat)
+    tCrossHorizMesh.position.set(0.001, -0.28, 0)
+    tCrossHorizMesh.renderOrder = 2
+    wallGroup.add(tCrossHorizMesh)
+
+    const tCrossVertGeom = new THREE.PlaneGeometry(0.056, 0.72)
+    tCrossVertGeom.rotateY(Math.PI / 2)
+    const tCrossVertMesh = new THREE.Mesh(tCrossVertGeom, wallMarkMat)
+    tCrossVertMesh.position.set(0.001, -0.64, 0)
+    tCrossVertMesh.renderOrder = 2
+    wallGroup.add(tCrossVertMesh)
+
+    // Architectural tile & overflow gutter hairlines on x = 0.002
+    const wallLineVerts: number[] = [
+      0.002, 0.0, -1.10, 0.002, 0.0, 1.10,       // Waterline gutter lip
+      0.002, 0.18, -1.10, 0.002, 0.18, 1.10,     // Deck coping top edge
+      0.002, -1.52, -1.10, 0.002, 0.18, -1.10,   // Near/far vertical frame hairlines
+      0.002, -1.52, 1.10, 0.002, 0.18, 1.10,
+    ]
+    for (let yTile = -0.25; yTile >= -1.26; yTile -= 0.25) {
+      wallLineVerts.push(0.002, yTile, -1.08, 0.002, yTile, 1.08)
+    }
+    for (let zTile = -0.75; zTile <= 0.76; zTile += 0.50) {
+      wallLineVerts.push(0.002, -1.50, zTile, 0.002, 0.16, zTile)
+    }
+    const wallLineGeom = new THREE.BufferGeometry()
+    wallLineGeom.setAttribute('position', new THREE.Float32BufferAttribute(wallLineVerts, 3))
+    const wallLineMat = new THREE.LineBasicMaterial({
+      color: isDark ? 0x364958 : 0x95aab9,
+      transparent: true,
+      opacity: isDark ? 0.42 : 0.48,
+      depthWrite: false,
+    })
+    const wallLines = new THREE.LineSegments(wallLineGeom, wallLineMat)
+    wallLines.renderOrder = 3
+    wallGroup.add(wallLines)
 
     // 3. Swimmer Root in Right-Handed Three.js Scene Frame via exact M = diag(1, -1, 1) conjugation:
     //    (+X right/away from wall, +Y_scene = -Y_solver UP out of water, +Z_scene = +Z_solver TOWARD pool-deck camera!)
@@ -338,6 +465,8 @@ export default function SwimmerWebGL({
 
     const disposables: { dispose: () => void }[] = [
       waterGeom, waterMat, gridGeom, gridMat, boneMat, shellMat, capMat,
+      wallSlabGeom, wallCopingGeom, wallSlabMat, wallMarkMat,
+      tCrossHorizGeom, tCrossVertGeom, wallLineGeom, wallLineMat,
     ]
     const trackGeom = <T extends THREE.BufferGeometry>(g: T): T => {
       disposables.push(g)
@@ -961,9 +1090,13 @@ export default function SwimmerWebGL({
       scene.background = isDark ? bgDark : bgLight
       hemiLight.intensity = isDark ? 1.05 : 1.25
       keyLight.intensity = isDark ? 1.35 : 1.15
-      waterMat.color.setHex(isDark ? 0x1d313d : 0xc5d7e3)
-      waterMat.opacity = isDark ? 0.22 : 0.28
+      waterMat.uniforms.uBaseColor.value.copy(isDark ? waterBaseDark : waterBaseLight)
+      waterMat.uniforms.uRimColor.value.copy(isDark ? waterRimDark : waterRimLight)
+      waterMat.uniforms.uBaseOpacity.value = isDark ? 0.22 : 0.28
       gridMat.color.setHex(isDark ? 0x355063 : 0x8ea7b8)
+      wallSlabMat.color.setHex(isDark ? 0x1e242b : 0xdde4ec)
+      wallMarkMat.color.setHex(isDark ? 0x465c70 : 0x677e94)
+      wallLineMat.color.setHex(isDark ? 0x364958 : 0x95aab9)
       boneMat.color.setHex(isDark ? 0x5c616b : 0xd5d2c9)
       shellMat.color.setHex(isDark ? 0x8a96a6 : 0x6b7685)
       shellMat.opacity = isDark ? 0.11 : 0.12
@@ -1152,10 +1285,60 @@ export default function SwimmerWebGL({
       }
 
       camTarget.set(smoothedPelvisX, -0.04, smoothedPelvisZ)
-      waterMesh.position.set(smoothedPelvisX, 0, smoothedPelvisZ)
-      // World-anchored grid ticks: slide modulo 0.5m so forward velocity through water is visible!
-      const modX = ((smoothedPelvisX % 0.5) + 0.5) % 0.5
-      waterGrid.position.set(smoothedPelvisX - modX, 0, smoothedPelvisZ)
+
+      // Clip water plane & world-anchored 0.5m grid ticks cleanly at the x = 0 pool bulkhead wall!
+      const waterLeft = Math.max(0, smoothedPelvisX - 2.8)
+      const waterRight = smoothedPelvisX + 2.8
+      const waterSpan = Math.max(0.4, waterRight - waterLeft)
+      waterMesh.position.set(0.5 * (waterLeft + waterRight), 0, smoothedPelvisZ)
+      waterMesh.scale.set(waterSpan / 5.6, 1, 1)
+      waterMat.uniforms.uCenterX.value = smoothedPelvisX
+      waterMat.uniforms.uCenterZ.value = smoothedPelvisZ
+      waterMat.uniforms.uTime.value = s.mediaTime
+
+      // Surface-breach meniscus & wake rings (8 anatomical breach probes, zero per-frame allocations)
+      const breachJoints = [0, 7, 8, 9, 10, 17, 18, 19]
+      for (let b = 0; b < 8; b++) {
+        const j3 = breachJoints[b] * 3
+        const bx = Math.max(0.02, p[j3])
+        const by = -p[j3 + 1]
+        const bz = p[j3 + 2]
+        const distSurf = Math.abs(by)
+        const bw = distSurf < 0.135 ? fadeAlpha * (1 - distSurf / 0.135) * (1 - distSurf / 0.135) : 0
+        breachUniforms[b].set(bx, 0, bz, bw)
+      }
+
+      const baseTickX = Math.floor((smoothedPelvisX - 2.5) * 2) * 0.5
+      const zMin = smoothedPelvisZ - 0.95
+      const zMax = smoothedPelvisZ + 0.95
+      for (let i = 0; i < N_GRID_TICKS; i++) {
+        const tx = baseTickX + i * 0.5
+        const o = i * 6
+        if (tx >= -0.001 && tx <= waterRight) {
+          const cx = Math.max(0.003, tx)
+          gridArray[o] = cx; gridArray[o + 1] = 0.001; gridArray[o + 2] = zMin
+          gridArray[o + 3] = cx; gridArray[o + 4] = 0.001; gridArray[o + 5] = zMax
+        } else {
+          gridArray[o] = 0; gridArray[o + 1] = 0; gridArray[o + 2] = 0
+          gridArray[o + 3] = 0; gridArray[o + 4] = 0; gridArray[o + 5] = 0
+        }
+      }
+      const laneOff = N_GRID_TICKS * 6
+      gridArray[laneOff] = waterLeft; gridArray[laneOff + 1] = 0.001; gridArray[laneOff + 2] = zMin
+      gridArray[laneOff + 3] = waterRight; gridArray[laneOff + 4] = 0.001; gridArray[laneOff + 5] = zMin
+      gridArray[laneOff + 6] = waterLeft; gridArray[laneOff + 7] = 0.001; gridArray[laneOff + 8] = zMax
+      gridArray[laneOff + 9] = waterRight; gridArray[laneOff + 10] = 0.001; gridArray[laneOff + 11] = zMax
+      gridPosAttr.needsUpdate = true
+
+      // Smooth architectural distance fade for x = 0 turn bulkhead when swimmer is far mid-pool
+      const wallAlpha = Math.max(0, Math.min(1, (3.8 - smoothedPelvisX) / 1.35))
+      wallGroup.visible = wallAlpha > 0.005
+      if (wallGroup.visible) {
+        wallGroup.position.z = smoothedPelvisZ * 0.35
+        wallSlabMat.opacity = (isDark ? 0.88 : 0.92) * wallAlpha
+        wallMarkMat.opacity = 0.72 * wallAlpha
+        wallLineMat.opacity = (isDark ? 0.42 : 0.48) * wallAlpha
+      }
     }
 
     // 7. Render Loop (60-120Hz when playing/fading/interacting, 0% idle GPU when paused & still)
@@ -1223,11 +1406,14 @@ export default function SwimmerWebGL({
 
       if (showSwimmer && curSample && isPresent) {
         applySampleToRig(curSample, activeSpot, dtSec, fadeAlpha)
-      } else if (showSwimmer) {
-        // Fading out: smoothly attenuate existing muscle opacities without moving pose or camera
-        for (let i = 0; i < muscleMeshes.length; i++) {
-          const mat = muscleMeshes[i].mesh.material
-          mat.opacity = Math.min(mat.opacity, fadeAlpha)
+      } else {
+        for (let b = 0; b < 8; b++) breachUniforms[b].w = 0
+        if (showSwimmer) {
+          // Fading out: smoothly attenuate existing muscle opacities without moving pose or camera
+          for (let i = 0; i < muscleMeshes.length; i++) {
+            const mat = muscleMeshes[i].mesh.material
+            mat.opacity = Math.min(mat.opacity, fadeAlpha)
+          }
         }
       }
 
