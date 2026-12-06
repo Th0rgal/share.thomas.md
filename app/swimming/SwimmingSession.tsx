@@ -20,6 +20,7 @@ import {
 import {
   FALLBACK_CHAPTERS_V5,
   buildFallbackSwm5FromLegacyLoops,
+  computeMuscleVolumeTimeline,
   createEmptySwm5Sample,
   decodeSwm5,
   findChapterAtMediaTime,
@@ -140,6 +141,11 @@ export default function SwimmingSession() {
   const activeChapter = useMemo(
     () => findChapterAtMediaTime(mediaTime, chapters),
     [mediaTime, chapters],
+  )
+
+  const muscleVolumeTimeline = useMemo(
+    () => (swm5Stream ? computeMuscleVolumeTimeline(swm5Stream, totalMontageS) : null),
+    [swm5Stream, totalMontageS],
   )
 
   useEffect(() => {
@@ -675,9 +681,11 @@ export default function SwimmingSession() {
         </div>
       </section>
 
-      {/* 3. COMPACT 10-ROW BILATERAL MUSCLE LIST */}
+      {/* 3. COMPACT 10-ROW BILATERAL MUSCLE VOLUME & ACTIVATION STRIP */}
       <MuscleStrip
         sample={uiSample}
+        volumeTimeline={muscleVolumeTimeline}
+        mediaTime={mediaTime}
         highlightedMuscle={highlightedMuscle}
         lockedMuscle={lockedMuscle}
         onHighlightMuscle={handleHighlightMuscle}

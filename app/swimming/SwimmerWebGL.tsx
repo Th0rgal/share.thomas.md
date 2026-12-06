@@ -71,7 +71,7 @@ function createSculptedBellyGeometry(opts: {
     // Pinched tendon caps at u=0 and u=1 so mesh is strictly closed & watertight
     if (iu === 0 || iu === uSteps) {
       for (let iv = 0; iv <= vSteps; iv++) {
-        verts.push(cx, cy, cz)
+        verts.push(cx, -cy, cz)
       }
       continue
     }
@@ -121,7 +121,7 @@ function createSculptedBellyGeometry(opts: {
       const dz = Math.sin(theta) * rz * tendonEnv * mod
       verts.push(
         cx + byX * dy + bzX * dz,
-        cy + byY * dy + bzY * dz,
+        -(cy + byY * dy + bzY * dz),
         cz + byZ * dy + bzZ * dz,
       )
     }
@@ -134,8 +134,8 @@ function createSculptedBellyGeometry(opts: {
       const b = (iu + 1) * ring + iv
       const c = (iu + 1) * ring + (iv + 1)
       const d = iu * ring + (iv + 1)
-      indices.push(a, b, d)
-      indices.push(b, c, d)
+      indices.push(a, d, b)
+      indices.push(b, d, c)
     }
   }
 
@@ -176,7 +176,7 @@ function createSculptedFanGeometry(opts: {
       const px = edgeSquash ? pos[0] + normal[0] * h : base[0]
       const py = edgeSquash ? pos[1] + normal[1] * h : base[1]
       const pz = edgeSquash ? pos[2] + normal[2] * h : base[2]
-      verts.push(px, py, pz)
+      verts.push(px, -py, pz)
     }
   }
 
@@ -187,8 +187,8 @@ function createSculptedFanGeometry(opts: {
       const b = (iu + 1) * stride + ir
       const c = (iu + 1) * stride + (ir + 1)
       const d = iu * stride + (ir + 1)
-      indices.push(a, b, d)
-      indices.push(b, c, d)
+      indices.push(a, d, b)
+      indices.push(b, d, c)
     }
   }
 
@@ -269,32 +269,88 @@ export default function SwimmerWebGL({
     fillLight.position.set(-1.2, 1.5, 2.4)
     scene.add(fillLight)
 
-    // 2. Waterline plane at y = 0 (exact solver water surface!)
+    // 2. Waterline plane at y = 0 (Schlick Fresnel sheen + surface-breach meniscus/wake rings, clipped at x >= 0)
     const waterGroup = new THREE.Group()
     scene.add(waterGroup)
 
+    const breachUniforms = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0))
+    const waterBaseDark = new THREE.Color(0x1b2e3a)
+    const waterBaseLight = new THREE.Color(0xc8dae6)
+    const waterRimDark = new THREE.Color(0x527a96)
+    const waterRimLight = new THREE.Color(0x7ba1bd)
+
     const waterGeom = new THREE.PlaneGeometry(5.6, 2.2)
     waterGeom.rotateX(-Math.PI / 2)
-    const waterMat = new THREE.MeshBasicMaterial({
-      color: isDark ? 0x1d313d : 0xc5d7e3,
+    const waterMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: isDark ? 0.22 : 0.28,
       depthWrite: false,
       side: THREE.DoubleSide,
+      uniforms: {
+        uBaseColor: { value: (isDark ? waterBaseDark : waterBaseLight).clone() },
+        uRimColor: { value: (isDark ? waterRimDark : waterRimLight).clone() },
+        uBaseOpacity: { value: isDark ? 0.22 : 0.28 },
+        uCenterX: { value: 2.0 },
+        uCenterZ: { value: 0.0 },
+        uTime: { value: 0.0 },
+        uBreach: { value: breachUniforms },
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vWorldPos = worldPos.xyz;
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uBaseColor;
+        uniform vec3 uRimColor;
+        uniform float uBaseOpacity;
+        uniform float uCenterX;
+        uniform float uCenterZ;
+        uniform float uTime;
+        uniform vec4 uBreach[8];
+        varying vec3 vWorldPos;
+        void main() {
+          if (vWorldPos.x < -0.002) discard;
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          float ndotv = abs(V.y);
+          float fresnel = 0.06 + 0.56 * pow(clamp(1.0 - ndotv, 0.0, 1.0), 3.5);
+
+          float ringSum = 0.0;
+          for (int i = 0; i < 8; i++) {
+            float w = uBreach[i].w;
+            if (w > 0.005) {
+              float d = length(vWorldPos.xz - uBreach[i].xz);
+              float men = exp(-22.0 * d);
+              float rip = exp(-7.2 * d) * pow(0.5 + 0.5 * cos(26.0 * d - 4.5 * uTime), 2.0);
+              ringSum += w * (0.66 * men + 0.34 * rip);
+            }
+          }
+          ringSum = clamp(ringSum, 0.0, 1.15);
+
+          float zFade = 1.0 - smoothstep(0.80, 1.09, abs(vWorldPos.z - uCenterZ));
+          float xRightFade = 1.0 - smoothstep(2.15, 2.78, vWorldPos.x - uCenterX);
+          float xLeftSoft = 1.0 - smoothstep(2.15, 2.78, uCenterX - vWorldPos.x);
+          float xLeftFade = mix(xLeftSoft, 1.0, smoothstep(3.1, 2.3, uCenterX));
+
+          vec3 col = mix(uBaseColor, uRimColor, clamp(fresnel + 0.45 * ringSum, 0.0, 1.0));
+          float alpha = (uBaseOpacity * (0.80 + 0.55 * fresnel) + 0.22 * ringSum) * zFade * xRightFade * xLeftFade;
+          gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.66));
+        }
+      `,
     })
     const waterMesh = new THREE.Mesh(waterGeom, waterMat)
     waterMesh.renderOrder = 5
     waterGroup.add(waterMesh)
 
-    // Subtle 0.5m lane tick hairlines on y = 0
-    const gridVerts: number[] = []
-    for (let x = -2.5; x <= 2.501; x += 0.5) {
-      gridVerts.push(x, 0.001, -0.95, x, 0.001, 0.95)
-    }
-    gridVerts.push(-2.8, 0.001, -0.95, 2.8, 0.001, -0.95)
-    gridVerts.push(-2.8, 0.001, 0.95, 2.8, 0.001, 0.95)
+    // World-anchored 0.5m lane tick hairlines on y = 0 (strictly clipped to x >= 0!)
+    const N_GRID_TICKS = 12
+    const gridArray = new Float32Array((N_GRID_TICKS + 2) * 2 * 3)
+    const gridPosAttr = new THREE.BufferAttribute(gridArray, 3)
+    gridPosAttr.setUsage(THREE.DynamicDrawUsage)
     const gridGeom = new THREE.BufferGeometry()
-    gridGeom.setAttribute('position', new THREE.Float32BufferAttribute(gridVerts, 3))
+    gridGeom.setAttribute('position', gridPosAttr)
     const gridMat = new THREE.LineBasicMaterial({
       color: isDark ? 0x355063 : 0x8ea7b8,
       transparent: true,
@@ -302,13 +358,84 @@ export default function SwimmerWebGL({
       depthWrite: false,
     })
     const waterGrid = new THREE.LineSegments(gridGeom, gridMat)
+    waterGrid.frustumCulled = false
     waterGrid.renderOrder = 5
     waterGroup.add(waterGrid)
 
-    // 3. Swimmer Root in exact Solver World Frame via proper SO(3) Rx(pi)
-    // (+X right/away from wall, +Y down into water, +Z swimmer right when facing +X prone)
+    // 2b. World-Anchored 3D Pool Turn Bulkhead Wall at x = 0 (with FINA T-mark & overflow coping)
+    const wallGroup = new THREE.Group()
+    scene.add(wallGroup)
+
+    const wallSlabGeom = new THREE.BoxGeometry(0.14, 1.72, 2.20)
+    const wallSlabMat = new THREE.MeshStandardMaterial({
+      color: isDark ? 0x1e242b : 0xdde4ec,
+      roughness: 0.72,
+      metalness: 0.04,
+      transparent: true,
+      opacity: isDark ? 0.88 : 0.92,
+    })
+    const wallSlabMesh = new THREE.Mesh(wallSlabGeom, wallSlabMat)
+    wallSlabMesh.position.set(-0.072, -0.68, 0)
+    wallSlabMesh.renderOrder = 1
+    wallGroup.add(wallSlabMesh)
+
+    const wallCopingGeom = new THREE.BoxGeometry(0.18, 0.042, 2.22)
+    const wallCopingMesh = new THREE.Mesh(wallCopingGeom, wallSlabMat)
+    wallCopingMesh.position.set(-0.082, 0.165, 0)
+    wallCopingMesh.renderOrder = 1
+    wallGroup.add(wallCopingMesh)
+
+    // FINA Target Cross ("T"-mark) on submerged wall face x = 0.001
+    const wallMarkMat = new THREE.MeshBasicMaterial({
+      color: isDark ? 0x465c70 : 0x677e94,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    const tCrossHorizGeom = new THREE.PlaneGeometry(0.50, 0.056)
+    tCrossHorizGeom.rotateY(Math.PI / 2)
+    const tCrossHorizMesh = new THREE.Mesh(tCrossHorizGeom, wallMarkMat)
+    tCrossHorizMesh.position.set(0.001, -0.28, 0)
+    tCrossHorizMesh.renderOrder = 2
+    wallGroup.add(tCrossHorizMesh)
+
+    const tCrossVertGeom = new THREE.PlaneGeometry(0.056, 0.72)
+    tCrossVertGeom.rotateY(Math.PI / 2)
+    const tCrossVertMesh = new THREE.Mesh(tCrossVertGeom, wallMarkMat)
+    tCrossVertMesh.position.set(0.001, -0.64, 0)
+    tCrossVertMesh.renderOrder = 2
+    wallGroup.add(tCrossVertMesh)
+
+    // Architectural tile & overflow gutter hairlines on x = 0.002
+    const wallLineVerts: number[] = [
+      0.002, 0.0, -1.10, 0.002, 0.0, 1.10,       // Waterline gutter lip
+      0.002, 0.18, -1.10, 0.002, 0.18, 1.10,     // Deck coping top edge
+      0.002, -1.52, -1.10, 0.002, 0.18, -1.10,   // Near/far vertical frame hairlines
+      0.002, -1.52, 1.10, 0.002, 0.18, 1.10,
+    ]
+    for (let yTile = -0.25; yTile >= -1.26; yTile -= 0.25) {
+      wallLineVerts.push(0.002, yTile, -1.08, 0.002, yTile, 1.08)
+    }
+    for (let zTile = -0.75; zTile <= 0.76; zTile += 0.50) {
+      wallLineVerts.push(0.002, -1.50, zTile, 0.002, 0.16, zTile)
+    }
+    const wallLineGeom = new THREE.BufferGeometry()
+    wallLineGeom.setAttribute('position', new THREE.Float32BufferAttribute(wallLineVerts, 3))
+    const wallLineMat = new THREE.LineBasicMaterial({
+      color: isDark ? 0x364958 : 0x95aab9,
+      transparent: true,
+      opacity: isDark ? 0.42 : 0.48,
+      depthWrite: false,
+    })
+    const wallLines = new THREE.LineSegments(wallLineGeom, wallLineMat)
+    wallLines.renderOrder = 3
+    wallGroup.add(wallLines)
+
+    // 3. Swimmer Root in Right-Handed Three.js Scene Frame via exact M = diag(1, -1, 1) conjugation:
+    //    (+X right/away from wall, +Y_scene = -Y_solver UP out of water, +Z_scene = +Z_solver TOWARD pool-deck camera!)
+    //    Every bone rotation R_3 = M @ R_s @ M has det(R_3) = +1 (zero L/R mirroring, exact outward normals!).
     const swimmerWorld = new THREE.Group()
-    swimmerWorld.rotation.x = Math.PI
     scene.add(swimmerWorld)
 
     // Shared materials for skeleton & translucent subcutaneous envelope
@@ -329,15 +456,25 @@ export default function SwimmerWebGL({
       side: THREE.FrontSide,
     })
 
-    // CapMat for minimalist swim cap & goggles silhouette on head
+    // CapMat & GoggleLensMat for minimalist swim cap & goggles silhouette on head
     const capMat = new THREE.MeshStandardMaterial({
       color: isDark ? 0x2b3038 : 0x47505e,
       roughness: 0.45,
       metalness: 0.08,
     })
+    const goggleLensMat = new THREE.MeshPhysicalMaterial({
+      color: isDark ? 0x162430 : 0x2a3b4c,
+      roughness: 0.18,
+      metalness: 0.15,
+      clearcoat: 0.65,
+    })
+    const depthTintDark = new THREE.Color(0x1b3344)
+    const depthTintLight = new THREE.Color(0x88a8bf)
 
     const disposables: { dispose: () => void }[] = [
-      waterGeom, waterMat, gridGeom, gridMat, boneMat, shellMat, capMat,
+      waterGeom, waterMat, gridGeom, gridMat, boneMat, shellMat, capMat, goggleLensMat,
+      wallSlabGeom, wallCopingGeom, wallSlabMat, wallMarkMat,
+      tCrossHorizGeom, tCrossVertGeom, wallLineGeom, wallLineMat,
     ]
     const trackGeom = <T extends THREE.BufferGeometry>(g: T): T => {
       disposables.push(g)
@@ -435,11 +572,16 @@ export default function SwimmerWebGL({
     const handBoneR = new THREE.Mesh(handGeom, boneMat)
     const handShellL = new THREE.Mesh(handGeom, shellMat)
     const handShellR = new THREE.Mesh(handGeom, shellMat)
+    handBoneL.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
+    handBoneR.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
+    handShellL.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
+    handShellR.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
     handShellL.scale.set(1.02, 1.18, 1.08)
     handShellR.scale.set(1.02, 1.18, 1.08)
     handShellL.renderOrder = 4
     handShellR.renderOrder = 4
-    swimmerWorld.add(handBoneL, handBoneR, handShellL, handShellR)
+    faLNode.add(handBoneL, handShellL)
+    faRNode.add(handBoneR, handShellR)
 
     const footGeom = trackGeom(
       createSculptedBellyGeometry({
@@ -480,29 +622,52 @@ export default function SwimmerWebGL({
     // Anatomical Cranium + Swim Cap + Subtle Torso Ribcage & Pelvis Skeleton
     const skullGeom = trackGeom(new THREE.SphereGeometry(1, 20, 16))
     const skullMesh = new THREE.Mesh(skullGeom, boneMat)
-    skullMesh.position.set(STD_SEG_FALLBACK.sh_to_head, 0.008, 0)
+    skullMesh.position.set(STD_SEG_FALLBACK.sh_to_head, -0.008, 0)
     skullMesh.scale.set(0.106, 0.092, 0.078)
     skullMesh.renderOrder = 1
     headNode.add(skullMesh)
 
-    const capGeom = trackGeom(new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62))
+    const capGeom = trackGeom(new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56))
     const capMesh = new THREE.Mesh(capGeom, capMat)
-    capMesh.position.set(STD_SEG_FALLBACK.sh_to_head + 0.006, -0.004, 0)
-    capMesh.rotation.z = Math.PI * 0.42
+    capMesh.position.set(STD_SEG_FALLBACK.sh_to_head + 0.006, 0.005, 0)
+    capMesh.rotation.z = -Math.PI * 0.22
     capMesh.scale.set(0.109, 0.096, 0.081)
     capMesh.renderOrder = 2
     headNode.add(capMesh)
 
+    // Minimalist low-profile racing goggles (makes 1-in-3 bilateral head-turn breaths crisp & legible!)
+    const goggleLensL = new THREE.Mesh(skullGeom, goggleLensMat)
+    goggleLensL.position.set(STD_SEG_FALLBACK.sh_to_head + 0.033, -0.056, -0.032)
+    goggleLensL.scale.set(0.016, 0.014, 0.022)
+    goggleLensL.renderOrder = 3
+    const goggleLensR = new THREE.Mesh(skullGeom, goggleLensMat)
+    goggleLensR.position.set(STD_SEG_FALLBACK.sh_to_head + 0.033, -0.056, 0.032)
+    goggleLensR.scale.set(0.016, 0.014, 0.022)
+    goggleLensR.renderOrder = 3
+    const goggleBridge = new THREE.Mesh(unitCylGeom, capMat)
+    goggleBridge.position.set(STD_SEG_FALLBACK.sh_to_head + 0.042, -0.056, 0)
+    goggleBridge.rotation.x = Math.PI / 2
+    goggleBridge.scale.set(0.004, 0.026, 0.004)
+    goggleBridge.renderOrder = 3
+    const strapGeom = trackGeom(new THREE.TorusGeometry(1, 0.032, 8, 24))
+    const goggleStrap = new THREE.Mesh(strapGeom, capMat)
+    goggleStrap.position.set(STD_SEG_FALLBACK.sh_to_head + 0.002, -0.018, 0)
+    goggleStrap.rotation.x = Math.PI / 2
+    goggleStrap.rotation.y = 0.34
+    goggleStrap.scale.set(0.108, 0.082, 0.095)
+    goggleStrap.renderOrder = 3
+    headNode.add(goggleLensL, goggleLensR, goggleBridge, goggleStrap)
+
     const headShell = new THREE.Mesh(skullGeom, shellMat)
-    headShell.position.set(STD_SEG_FALLBACK.sh_to_head, 0.012, 0)
+    headShell.position.set(STD_SEG_FALLBACK.sh_to_head, -0.012, 0)
     headShell.scale.set(0.114, 0.100, 0.084)
     headShell.renderOrder = 4
     headNode.add(headShell)
 
     // Cervical neck cylinder inside headNode (0 -> sh_to_head * 0.62)
     const neckBone = new THREE.Mesh(unitCylGeom, boneMat)
-    neckBone.position.set(0.068, -0.006, 0)
-    neckBone.rotation.z = Math.PI / 2
+    neckBone.position.set(0.068, 0.006, 0)
+    neckBone.rotation.z = -Math.PI / 2
     neckBone.scale.set(0.016, 0.135, 0.016)
     neckBone.renderOrder = 1
     headNode.add(neckBone)
@@ -961,13 +1126,18 @@ export default function SwimmerWebGL({
       scene.background = isDark ? bgDark : bgLight
       hemiLight.intensity = isDark ? 1.05 : 1.25
       keyLight.intensity = isDark ? 1.35 : 1.15
-      waterMat.color.setHex(isDark ? 0x1d313d : 0xc5d7e3)
-      waterMat.opacity = isDark ? 0.22 : 0.28
+      waterMat.uniforms.uBaseColor.value.copy(isDark ? waterBaseDark : waterBaseLight)
+      waterMat.uniforms.uRimColor.value.copy(isDark ? waterRimDark : waterRimLight)
+      waterMat.uniforms.uBaseOpacity.value = isDark ? 0.22 : 0.28
       gridMat.color.setHex(isDark ? 0x355063 : 0x8ea7b8)
+      wallSlabMat.color.setHex(isDark ? 0x1e242b : 0xdde4ec)
+      wallMarkMat.color.setHex(isDark ? 0x465c70 : 0x677e94)
+      wallLineMat.color.setHex(isDark ? 0x364958 : 0x95aab9)
       boneMat.color.setHex(isDark ? 0x5c616b : 0xd5d2c9)
       shellMat.color.setHex(isDark ? 0x8a96a6 : 0x6b7685)
       shellMat.opacity = isDark ? 0.11 : 0.12
       capMat.color.setHex(isDark ? 0x2b3038 : 0x47505e)
+      goggleLensMat.color.setHex(isDark ? 0x162430 : 0x2a3b4c)
       needsRenderRef.current = true
     }
     const themeObs = new MutationObserver(syncTheme)
@@ -996,17 +1166,18 @@ export default function SwimmerWebGL({
       const p = s.points3d
       const q = s.quatsXyzw
 
-      // Pelvis & shoulder midpoints in solver coordinates
+      // Exact M = diag(1, -1, 1) world & SO(3) conjugation:
+      //   p_scene = (x_s, -y_s, +z_s),  q_scene = (-qx, +qy, -qz, +qw) (det = +1, zero L/R mirroring!)
       const pelX = 0.5 * (p[33] + p[36])
-      const pelY = 0.5 * (p[34] + p[37])
+      const pelY = -0.5 * (p[34] + p[37])
       const pelZ = 0.5 * (p[35] + p[38])
 
       const shX = 0.5 * (p[15] + p[18])
-      const shY = 0.5 * (p[16] + p[19])
+      const shY = -0.5 * (p[16] + p[19])
       const shZ = 0.5 * (p[17] + p[20])
 
-      qPelvis.set(q[0], q[1], q[2], q[3])
-      qThorax.set(q[4], q[5], q[6], q[7])
+      qPelvis.set(-q[0], q[1], -q[2], q[3])
+      qThorax.set(-q[4], q[5], -q[6], q[7])
       qMid.slerpQuaternions(qPelvis, qThorax, 0.5)
 
       pelvisNode.position.set(pelX, pelY, pelZ)
@@ -1026,56 +1197,45 @@ export default function SwimmerWebGL({
 
       // Head node at shoulder midpoint
       headNode.position.set(shX, shY, shZ)
-      headNode.quaternion.set(q[8], q[9], q[10], q[11])
+      headNode.quaternion.set(-q[8], q[9], -q[10], q[11])
 
-      // Limb bone nodes (quaternions directly from SWM5!)
-      uaLNode.position.set(p[15], p[16], p[17])
-      uaLNode.quaternion.set(q[12], q[13], q[14], q[15])
+      // Limb bone nodes (exact M @ R @ M quaternions!)
+      uaLNode.position.set(p[15], -p[16], p[17])
+      uaLNode.quaternion.set(-q[12], q[13], -q[14], q[15])
 
-      faLNode.position.set(p[21], p[22], p[23])
-      faLNode.quaternion.set(q[16], q[17], q[18], q[19])
+      faLNode.position.set(p[21], -p[22], p[23])
+      faLNode.quaternion.set(-q[16], q[17], -q[18], q[19])
 
-      uaRNode.position.set(p[18], p[19], p[20])
-      uaRNode.quaternion.set(q[20], q[21], q[22], q[23])
+      uaRNode.position.set(p[18], -p[19], p[20])
+      uaRNode.quaternion.set(-q[20], q[21], -q[22], q[23])
 
-      faRNode.position.set(p[24], p[25], p[26])
-      faRNode.quaternion.set(q[24], q[25], q[26], q[27])
+      faRNode.position.set(p[24], -p[25], p[26])
+      faRNode.quaternion.set(-q[24], q[25], -q[26], q[27])
 
-      thLNode.position.set(p[33], p[34], p[35])
-      thLNode.quaternion.set(q[28], q[29], q[30], q[31])
+      thLNode.position.set(p[33], -p[34], p[35])
+      thLNode.quaternion.set(-q[28], q[29], -q[30], q[31])
 
-      shkLNode.position.set(p[39], p[40], p[41])
-      shkLNode.quaternion.set(q[32], q[33], q[34], q[35])
+      shkLNode.position.set(p[39], -p[40], p[41])
+      shkLNode.quaternion.set(-q[32], q[33], -q[34], q[35])
 
-      ftLNode.position.set(p[45], p[46], p[47])
-      ftLNode.quaternion.set(q[36], q[37], q[38], q[39])
+      ftLNode.position.set(p[45], -p[46], p[47])
+      ftLNode.quaternion.set(-q[36], q[37], -q[38], q[39])
 
-      thRNode.position.set(p[36], p[37], p[38])
-      thRNode.quaternion.set(q[40], q[41], q[42], q[43])
+      thRNode.position.set(p[36], -p[37], p[38])
+      thRNode.quaternion.set(-q[40], q[41], -q[42], q[43])
 
-      shkRNode.position.set(p[42], p[43], p[44])
-      shkRNode.quaternion.set(q[44], q[45], q[46], q[47])
+      shkRNode.position.set(p[42], -p[43], p[44])
+      shkRNode.quaternion.set(-q[44], q[45], -q[46], q[47])
 
-      ftRNode.position.set(p[48], p[49], p[50])
-      ftRNode.quaternion.set(q[48], q[49], q[50], q[51])
+      ftRNode.position.set(p[48], -p[49], p[50])
+      ftRNode.quaternion.set(-q[48], q[49], -q[50], q[51])
 
-      // Hands anchored at wrists (9, 10) with R_fa orientation
-      handBoneL.position.set(p[27], p[28], p[29])
-      handBoneL.quaternion.copy(faLNode.quaternion)
-      handShellL.position.copy(handBoneL.position)
-      handShellL.quaternion.copy(faLNode.quaternion)
-
-      handBoneR.position.set(p[30], p[31], p[32])
-      handBoneR.quaternion.copy(faRNode.quaternion)
-      handShellR.position.copy(handBoneR.position)
-      handShellR.quaternion.copy(faRNode.quaternion)
-
-      // Endpoint-locked bone shafts (limb skin shells are parented directly to bone nodes!)
+      // Endpoint-locked bone shafts
       for (const seg of endpointLimbs) {
         const a3 = seg.jA * 3
         const b3 = seg.jB * 3
-        tmpVecA.set(p[a3], p[a3 + 1], p[a3 + 2])
-        tmpVecB.set(p[b3], p[b3 + 1], p[b3 + 2])
+        tmpVecA.set(p[a3], -p[a3 + 1], p[a3 + 2])
+        tmpVecB.set(p[b3], -p[b3 + 1], p[b3 + 2])
         tmpMid.addVectors(tmpVecA, tmpVecB).multiplyScalar(0.5)
         tmpDir.subVectors(tmpVecB, tmpVecA)
         const len = Math.max(1e-4, tmpDir.length())
@@ -1090,15 +1250,15 @@ export default function SwimmerWebGL({
       // Condyle spheres
       for (let i = 0; i < condyleJoints.length; i++) {
         const j3 = condyleJoints[i].idx * 3
-        condyleMeshes[i].position.set(p[j3], p[j3 + 1], p[j3 + 2])
+        condyleMeshes[i].position.set(p[j3], -p[j3 + 1], p[j3 + 2])
       }
 
-      // Vertebral discs along curved spine
+      // Vertebral discs along curved spine (+0.022 dorsal arch in +Y_scene)
       for (let i = 0; i < vertebraeMeshes.length; i++) {
         const t = (i + 0.5) / vertebraeMeshes.length
         vertebraeMeshes[i].position.set(
           pelX + spineDx * t,
-          pelY + spineDy * t - 0.022 * Math.sin(Math.PI * t),
+          pelY + spineDy * t + 0.022 * Math.sin(Math.PI * t),
           pelZ + spineDz * t,
         )
         vertebraeMeshes[i].quaternion.slerpQuaternions(qPelvis, qThorax, t)
@@ -1123,6 +1283,13 @@ export default function SwimmerWebGL({
           entry.mesh.renderOrder = 2
         } else {
           tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
+          // Subtle physical underwater depth absorption on submerged parent nodes (leaves aerial recovery crisp!)
+          const parentY = entry.mesh.parent ? entry.mesh.parent.position.y : 0
+          const subDepth = Math.max(0, -parentY - 0.04)
+          if (subDepth > 0) {
+            const fogW = Math.min(0.18, 1 - Math.exp(-0.55 * subDepth))
+            tmpColor.lerp(isDark ? depthTintDark : depthTintLight, fogW)
+          }
           mat.color.copy(tmpColor)
           const glow = isMine ? 0.26 : Math.max(0, (act - 0.42) * 0.24 * (1 - 0.7 * unc))
           mat.emissive.copy(tmpColor).multiplyScalar(glow * fadeAlpha)
@@ -1137,7 +1304,7 @@ export default function SwimmerWebGL({
 
       // Frame-rate-invariant camera follow EMA (tau = 0.12s), resetting cleanly on chapter cuts
       const scenePelvisX = pelX
-      const scenePelvisZ = -pelZ
+      const scenePelvisZ = pelZ
       const segCut = lastSegmentId !== -1 && s.segmentId !== lastSegmentId
       lastSegmentId = s.segmentId
       if (!initializedTarget || segCut || Math.abs(scenePelvisX - smoothedPelvisX) > 1.2) {
@@ -1151,10 +1318,60 @@ export default function SwimmerWebGL({
       }
 
       camTarget.set(smoothedPelvisX, -0.04, smoothedPelvisZ)
-      waterMesh.position.set(smoothedPelvisX, 0, smoothedPelvisZ)
-      // World-anchored grid ticks: slide modulo 0.5m so forward velocity through water is visible!
-      const modX = ((smoothedPelvisX % 0.5) + 0.5) % 0.5
-      waterGrid.position.set(smoothedPelvisX - modX, 0, smoothedPelvisZ)
+
+      // Clip water plane & world-anchored 0.5m grid ticks cleanly at the x = 0 pool bulkhead wall!
+      const waterLeft = Math.max(0, smoothedPelvisX - 2.8)
+      const waterRight = smoothedPelvisX + 2.8
+      const waterSpan = Math.max(0.4, waterRight - waterLeft)
+      waterMesh.position.set(0.5 * (waterLeft + waterRight), 0, smoothedPelvisZ)
+      waterMesh.scale.set(waterSpan / 5.6, 1, 1)
+      waterMat.uniforms.uCenterX.value = smoothedPelvisX
+      waterMat.uniforms.uCenterZ.value = smoothedPelvisZ
+      waterMat.uniforms.uTime.value = s.mediaTime
+
+      // Surface-breach meniscus & wake rings (8 anatomical breach probes, zero per-frame allocations)
+      const breachJoints = [0, 7, 8, 9, 10, 17, 18, 19]
+      for (let b = 0; b < 8; b++) {
+        const j3 = breachJoints[b] * 3
+        const bx = Math.max(0.02, p[j3])
+        const by = -p[j3 + 1]
+        const bz = p[j3 + 2]
+        const distSurf = Math.abs(by)
+        const bw = distSurf < 0.135 ? fadeAlpha * (1 - distSurf / 0.135) * (1 - distSurf / 0.135) : 0
+        breachUniforms[b].set(bx, 0, bz, bw)
+      }
+
+      const baseTickX = Math.floor((smoothedPelvisX - 2.5) * 2) * 0.5
+      const zMin = smoothedPelvisZ - 0.95
+      const zMax = smoothedPelvisZ + 0.95
+      for (let i = 0; i < N_GRID_TICKS; i++) {
+        const tx = baseTickX + i * 0.5
+        const o = i * 6
+        if (tx >= -0.001 && tx <= waterRight) {
+          const cx = Math.max(0.003, tx)
+          gridArray[o] = cx; gridArray[o + 1] = 0.001; gridArray[o + 2] = zMin
+          gridArray[o + 3] = cx; gridArray[o + 4] = 0.001; gridArray[o + 5] = zMax
+        } else {
+          gridArray[o] = 0; gridArray[o + 1] = 0; gridArray[o + 2] = 0
+          gridArray[o + 3] = 0; gridArray[o + 4] = 0; gridArray[o + 5] = 0
+        }
+      }
+      const laneOff = N_GRID_TICKS * 6
+      gridArray[laneOff] = waterLeft; gridArray[laneOff + 1] = 0.001; gridArray[laneOff + 2] = zMin
+      gridArray[laneOff + 3] = waterRight; gridArray[laneOff + 4] = 0.001; gridArray[laneOff + 5] = zMin
+      gridArray[laneOff + 6] = waterLeft; gridArray[laneOff + 7] = 0.001; gridArray[laneOff + 8] = zMax
+      gridArray[laneOff + 9] = waterRight; gridArray[laneOff + 10] = 0.001; gridArray[laneOff + 11] = zMax
+      gridPosAttr.needsUpdate = true
+
+      // Smooth architectural distance fade for x = 0 turn bulkhead when swimmer is far mid-pool
+      const wallAlpha = Math.max(0, Math.min(1, (3.8 - smoothedPelvisX) / 1.35))
+      wallGroup.visible = wallAlpha > 0.005
+      if (wallGroup.visible) {
+        wallGroup.position.z = smoothedPelvisZ * 0.35
+        wallSlabMat.opacity = (isDark ? 0.88 : 0.92) * wallAlpha
+        wallMarkMat.opacity = 0.72 * wallAlpha
+        wallLineMat.opacity = (isDark ? 0.42 : 0.48) * wallAlpha
+      }
     }
 
     // 7. Render Loop (60-120Hz when playing/fading/interacting, 0% idle GPU when paused & still)
@@ -1219,14 +1436,19 @@ export default function SwimmerWebGL({
       boneMat.opacity = fadeAlpha
       capMat.transparent = fadeAlpha < 0.995
       capMat.opacity = fadeAlpha
+      goggleLensMat.transparent = fadeAlpha < 0.995
+      goggleLensMat.opacity = fadeAlpha
 
       if (showSwimmer && curSample && isPresent) {
         applySampleToRig(curSample, activeSpot, dtSec, fadeAlpha)
-      } else if (showSwimmer) {
-        // Fading out: smoothly attenuate existing muscle opacities without moving pose or camera
-        for (let i = 0; i < muscleMeshes.length; i++) {
-          const mat = muscleMeshes[i].mesh.material
-          mat.opacity = Math.min(mat.opacity, fadeAlpha)
+      } else {
+        for (let b = 0; b < 8; b++) breachUniforms[b].w = 0
+        if (showSwimmer) {
+          // Fading out: smoothly attenuate existing muscle opacities without moving pose or camera
+          for (let i = 0; i < muscleMeshes.length; i++) {
+            const mat = muscleMeshes[i].mesh.material
+            mat.opacity = Math.min(mat.opacity, fadeAlpha)
+          }
         }
       }
 
