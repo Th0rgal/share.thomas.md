@@ -57,16 +57,16 @@ export type MuscleMeta = {
 }
 
 export const MUSCLE_META: MuscleMeta[] = [
-  { id: 'latissimus_dorsi', label: 'Grand dorsal', shortLabel: 'Dorsaux', zone: 'bras_dos', lrIdx: [0, 1], role: 'Traction sous-marine principale' },
-  { id: 'pectoralis_major', label: 'Grand pectoral', shortLabel: 'Pectoraux', zone: 'bras_dos', lrIdx: [2, 3], role: 'Prise d’appui & balayage interne' },
-  { id: 'deltoids', label: 'Deltoïdes', shortLabel: 'Épaules', zone: 'bras_dos', lrIdx: [4, 5], role: 'Retour aérien coude haut' },
-  { id: 'triceps', label: 'Triceps brachial', shortLabel: 'Triceps', zone: 'bras_dos', lrIdx: [6, 7], role: 'Extension finale de poussée' },
-  { id: 'biceps', label: 'Biceps brachial', shortLabel: 'Biceps', zone: 'bras_dos', lrIdx: [8, 9], role: 'Maintien du coude haut en appui' },
-  { id: 'obliques_core', label: 'Obliques & gainage', shortLabel: 'Obliques', zone: 'tronc', lrIdx: [10, 11], role: 'Roulis thoraco-lombaire alterné' },
-  { id: 'rectus_abdominis', label: 'Abdos & rachis', shortLabel: 'Abdos/Dos', zone: 'tronc', lrIdx: [12, 13], role: 'Enroulement culbute & ondulation', inferred: true },
-  { id: 'quadriceps', label: 'Quadriceps', shortLabel: 'Quadriceps', zone: 'jambes', lrIdx: [14, 15], role: 'Poussée murale & battement descendant' },
-  { id: 'glutes_hamstrings', label: 'Fessiers & ischios', shortLabel: 'Fessiers', zone: 'jambes', lrIdx: [16, 17], role: 'Battement montant & gainage bassin' },
-  { id: 'calves', label: 'Mollets', shortLabel: 'Mollets', zone: 'jambes', lrIdx: [18, 19], role: 'Fouetté cheville & impulsion murale', inferred: true },
+  { id: 'latissimus_dorsi', label: 'Latissimus dorsi', shortLabel: 'Lats', zone: 'bras_dos', lrIdx: [0, 1], role: 'Primary underwater pull' },
+  { id: 'pectoralis_major', label: 'Pectoralis major', shortLabel: 'Pecs', zone: 'bras_dos', lrIdx: [2, 3], role: 'High-elbow catch & insweep' },
+  { id: 'deltoids', label: 'Deltoids', shortLabel: 'Deltoids', zone: 'bras_dos', lrIdx: [4, 5], role: 'High-elbow aerial recovery' },
+  { id: 'triceps', label: 'Triceps brachii', shortLabel: 'Triceps', zone: 'bras_dos', lrIdx: [6, 7], role: 'Late-pull finish extension' },
+  { id: 'biceps', label: 'Biceps brachii', shortLabel: 'Biceps', zone: 'bras_dos', lrIdx: [8, 9], role: 'EVF elbow catch anchor' },
+  { id: 'obliques_core', label: 'Core & obliques', shortLabel: 'Obliques', zone: 'tronc', lrIdx: [10, 11], role: 'Alternating thoracolumbar body roll' },
+  { id: 'rectus_abdominis', label: 'Rectus abdominis', shortLabel: 'Abs', zone: 'tronc', lrIdx: [12, 13], role: 'Flip-turn tuck & dolphin undulation', inferred: true },
+  { id: 'quadriceps', label: 'Quadriceps', shortLabel: 'Quads', zone: 'jambes', lrIdx: [14, 15], role: 'Wall push-off & propulsive downbeat' },
+  { id: 'glutes_hamstrings', label: 'Glutes & hamstrings', shortLabel: 'Glutes', zone: 'jambes', lrIdx: [16, 17], role: 'Upbeat hip extension & pelvic trim' },
+  { id: 'calves', label: 'Calves', shortLabel: 'Calves', zone: 'jambes', lrIdx: [18, 19], role: 'Ankle whip & wall plantarflexion', inferred: true },
 ]
 
 export type LoopSummary = {
@@ -197,10 +197,10 @@ export const COCO_BONES: [number, number][] = [
 ]
 
 export const PHASE_LABELS: Record<LoopPhase, string> = {
-  approach_crawl: 'Approche crawl',
-  flip_turn: 'Virage au mur',
-  underwater_glide: 'Coulée sous-marine',
-  breakout_exit: 'Reprise de nage',
+  approach_crawl: 'Freestyle approach',
+  flip_turn: 'Flip turn',
+  underwater_glide: 'Streamline glide',
+  breakout_exit: 'Breakout stroke',
 }
 
 export const PHASE_COLORS: Record<LoopPhase, string> = {
@@ -409,7 +409,7 @@ export function mapPointToVideo(
 /** Parse either a rich SwimmingSessionData JSON or a legacy minimal export_session.py JSON. */
 export function parseImportedSession(input: unknown, fallback: SwimmingSessionData): SwimmingSessionData {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new Error('Un objet JSON est attendu.')
+    throw new Error('Expected a JSON object.')
   }
   const obj = input as Record<string, unknown>
   if (Array.isArray(obj.loops) && obj.posesByLoop && typeof obj.posesByLoop === 'object') {
@@ -429,5 +429,5 @@ export function parseImportedSession(input: unknown, fallback: SwimmingSessionDa
       },
     }
   }
-  throw new Error('Format JSON non reconnu (attendu : export de séance natation).')
+  throw new Error('Unrecognized JSON format (expected swimming session export).')
 }

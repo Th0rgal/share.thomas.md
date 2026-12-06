@@ -265,6 +265,28 @@ html.dark .swimming,
   color: var(--sw-fg-muted);
 }
 
+.swim-v5-hud-fiber {
+  font-style: normal;
+  font-family: var(--sw-font-mono);
+  font-size: 0.63rem;
+  padding: 0.08rem 0.36rem;
+  border-radius: 5px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-surface-hover);
+}
+
+.swim-v5-hud-fiber.is-typeI {
+  color: var(--sw-green);
+}
+
+.swim-v5-hud-fiber.is-typeIIa {
+  color: var(--sw-blue);
+}
+
+.swim-v5-hud-fiber.is-typeIIx {
+  color: var(--sw-amber);
+}
+
 .swim-v5-webgl-scale {
   position: absolute;
   bottom: 0.55rem;
@@ -473,18 +495,18 @@ html.dark .swimming,
   color: var(--sw-fg-strong);
 }
 
-/* Compact 10-Row Bilateral Muscle Strip */
+/* Compact 10-Row Bilateral Muscle Recruitment, Fiber Types & Gym Equivalents */
 .swim-v5-muscles {
   background: var(--sw-surface);
   border: 1px solid var(--sw-border);
   border-radius: 12px;
-  padding: 0.7rem 0.85rem 0.8rem;
+  padding: 0.72rem 0.85rem 0.82rem;
 }
 
 .swim-v5-mgrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.3rem 0.85rem;
+  gap: 0.36rem 0.85rem;
 }
 
 .swim-v5-mrow {
@@ -492,9 +514,9 @@ html.dark .swimming,
   width: 100%;
   text-align: left;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 0.32rem 0.45rem;
+  border: 1px solid var(--sw-border);
+  border-radius: 9px;
+  padding: 0.42rem 0.56rem;
   color: inherit;
   font: inherit;
   cursor: pointer;
@@ -510,27 +532,60 @@ html.dark .swimming,
   border-color: var(--sw-blue);
 }
 
-.swim-v5-mrow.is-absent {
-  opacity: 0.48;
-  cursor: default;
-}
-
-.swim-v5-mrow.is-absent:hover {
-  background: transparent;
+.swim-v5-mrow.is-idle-pose .swim-v5-mbars {
+  opacity: 0.45;
 }
 
 .swim-v5-mrow-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.22rem;
+  gap: 0.45rem;
+  margin-bottom: 0.28rem;
+}
+
+.swim-v5-mtitle {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+  min-width: 0;
 }
 
 .swim-v5-mname {
-  font-size: 0.76rem;
-  font-weight: 500;
+  font-size: 0.77rem;
+  font-weight: 600;
   color: var(--sw-fg-strong);
+  letter-spacing: -0.01em;
+}
+
+.swim-v5-fiber-pill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--sw-font-mono);
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  padding: 0.07rem 0.34rem;
+  border-radius: 5px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-bg);
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
+}
+
+.swim-v5-fiber-pill.is-typeI {
+  color: var(--sw-green);
+  border-color: color-mix(in srgb, var(--sw-green) 36%, var(--sw-border));
+}
+
+.swim-v5-fiber-pill.is-typeIIa {
+  color: var(--sw-blue);
+  border-color: color-mix(in srgb, var(--sw-blue) 38%, var(--sw-border));
+}
+
+.swim-v5-fiber-pill.is-typeIIx {
+  color: var(--sw-amber);
+  border-color: color-mix(in srgb, var(--sw-amber) 44%, var(--sw-border));
 }
 
 .swim-v5-mvals {
@@ -550,25 +605,39 @@ html.dark .swimming,
 
 .swim-v5-mvals em {
   font-style: normal;
-  font-size: 0.63rem;
+  font-size: 0.62rem;
   color: var(--sw-fg-subtle);
 }
 
 .swim-v5-mbars {
   display: grid;
   gap: 2px;
+  margin-bottom: 0.3rem;
 }
 
 .swim-v5-mtrack {
   position: relative;
-  height: 4px;
+  height: 4.5px;
   border-radius: 999px;
   background: var(--sw-bg);
   border: 1px solid var(--sw-border);
   overflow: hidden;
 }
 
+.swim-v5-mtick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--sw-fg-subtle);
+  opacity: 0.32;
+  z-index: 2;
+  pointer-events: none;
+}
+
 .swim-v5-mfill {
+  position: relative;
+  z-index: 1;
   height: 100%;
   border-radius: 999px;
   transition: width 70ms linear;
@@ -580,147 +649,106 @@ html.dark .swimming,
   bottom: 0;
   background: currentColor;
   opacity: 0.16;
+  z-index: 2;
   pointer-events: none;
+}
+
+.swim-v5-mrow-sub {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.swim-v5-mrole {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.655rem;
+  color: var(--sw-fg-muted);
+  line-height: 1.25;
+}
+
+.swim-v5-mfiber-split {
+  font-family: var(--sw-font-mono);
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--sw-fg-subtle);
+}
+
+.swim-v5-mgym {
+  font-family: var(--sw-font-mono);
+  font-size: 0.67rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
+}
+
+.swim-v5-mgym b {
+  font-weight: 600;
+  color: var(--sw-fg-strong);
+}
+
+.swim-v5-mgym em {
+  font-style: normal;
+  font-size: 0.61rem;
+  color: var(--sw-fg-subtle);
 }
 
 .swim-v5-kicker-group {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.55rem;
+  gap: 0.6rem;
 }
 
 .swim-v5-vol-total {
   font-family: var(--sw-font-mono);
-  font-size: 0.69rem;
+  font-size: 0.68rem;
   font-variant-numeric: tabular-nums;
   color: var(--sw-fg-muted);
 }
 
-.swim-v5-vol-legend {
+.swim-v5-fiber-legend {
   display: inline-flex;
   align-items: center;
-  gap: 0.28rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   font-family: var(--sw-font-mono);
-  font-size: 0.64rem;
-  color: var(--sw-fg-subtle);
+  font-size: 0.63rem;
+  color: var(--sw-fg-muted);
 }
 
-.swim-v5-vol-legend i {
+.swim-v5-fiber-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+}
+
+.swim-v5-fiber-legend i {
   display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
 }
 
-.swim-v5-vol-legend i.is-left {
+.swim-v5-fiber-legend i.is-typeI {
+  background: var(--sw-green);
+}
+
+.swim-v5-fiber-legend i.is-typeIIa {
   background: var(--sw-blue);
 }
 
-.swim-v5-vol-legend i.is-right {
+.swim-v5-fiber-legend i.is-typeIIx {
   background: var(--sw-amber);
-  margin-left: 0.22rem;
 }
 
 .swim-v5-section-actions {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-}
-
-.swim-v5-mode-toggle {
-  display: inline-flex;
-  border: 1px solid var(--sw-border);
-  border-radius: 7px;
-  overflow: hidden;
-  background: var(--sw-bg);
-}
-
-.swim-v5-mode-toggle button {
-  appearance: none;
-  border: 0;
-  border-right: 1px solid var(--sw-border);
-  background: transparent;
-  color: var(--sw-fg-muted);
-  font-family: var(--sw-font-ui);
-  font-size: 0.67rem;
-  padding: 0.16rem 0.48rem;
-  cursor: pointer;
-}
-
-.swim-v5-mode-toggle button:last-child {
-  border-right: 0;
-}
-
-.swim-v5-mode-toggle button:hover {
-  color: var(--sw-fg-strong);
-}
-
-.swim-v5-mode-toggle button.is-active {
-  background: var(--sw-surface-hover);
-  color: var(--sw-fg-strong);
-  font-weight: 600;
-}
-
-.swim-v5-vol-viz {
-  display: grid;
-  gap: 4px;
-}
-
-.swim-v5-mfill.is-vol-left {
-  background: var(--sw-blue);
-}
-
-.swim-v5-mfill.is-vol-right {
-  background: var(--sw-amber);
-}
-
-.swim-v5-vol-spark {
-  width: 100%;
-  height: 22px;
-  display: block;
-  overflow: visible;
-}
-
-.swim-v5-spark-ghost {
-  stroke: var(--sw-border);
-  stroke-width: 1;
-  stroke-dasharray: 2 2;
-  opacity: 0.75;
-}
-
-.swim-v5-spark-area-l {
-  fill: var(--sw-blue);
-  opacity: 0.11;
-}
-
-.swim-v5-spark-area-r {
-  fill: var(--sw-amber);
-  opacity: 0.11;
-}
-
-.swim-v5-spark-line-l {
-  stroke: var(--sw-blue);
-  stroke-width: 1.35;
-}
-
-.swim-v5-spark-line-r {
-  stroke: var(--sw-amber);
-  stroke-width: 1.35;
-}
-
-.swim-v5-spark-cursor {
-  stroke: var(--sw-fg-strong);
-  stroke-width: 1;
-  opacity: 0.45;
-}
-
-.swim-v5-spark-dot-l {
-  fill: var(--sw-blue);
-}
-
-.swim-v5-spark-dot-r {
-  fill: var(--sw-amber);
+  gap: 0.45rem;
 }
 
 /* Unified Session Timeline (Oura HR + 43 Chapter Pace Strip) */

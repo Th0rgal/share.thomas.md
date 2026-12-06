@@ -63,27 +63,222 @@ export type MuscleGroupIdV5 =
   | 'hamstrings'
   | 'calves'
 
+export type FiberClassV5 = 'typeI' | 'typeIIa' | 'typeIIx'
+
+export interface MuscleFiberMixV5 {
+  /** Slow Oxidative (SO) fatigue-resistant endurance motor units (0..1). */
+  typeI: number
+  /** Fast Oxidative-Glycolytic (FOG) sustained aerobic-power motor units (0..1). */
+  typeIIa: number
+  /** Fast Glycolytic (FG) high-threshold explosive anaerobic motor units (0..1). */
+  typeIIx: number
+}
+
+export interface GymExerciseSpecV5 {
+  /** Most relevant targeted gym exercise matching the swimming joint torque vector. */
+  exercise: string
+  /** Short plural noun for compact chip display (e.g. "dumbbell curls"). */
+  unitPlural: string
+  /** Standard reference load used for mechanical work-per-rep calibration. */
+  loadLabel: string
+  /** External mechanical work (Joules) per full bilateral gym repetition (F_load * ROM * moverShare). */
+  joulesPerRep: number
+}
+
 export interface MuscleGroupMetaV5 {
   id: MuscleGroupIdV5
   label: string
   shortLabel: string
+  movementRole: string
   leftChannel: MuscleChannelNameV5
   rightChannel: MuscleChannelNameV5
   defaultIdx: [number, number]
+  fiberMix: MuscleFiberMixV5
+  gymEquiv: GymExerciseSpecV5
 }
 
+/**
+ * Canonical 10 bilateral muscle groups in English, paired with published human fiber-type
+ * histochemistry (Johnson et al. 1973; Gollnick et al.) and mechanical-work-calibrated gym equivalents.
+ */
 export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
-  { id: 'lats', label: 'Grand dorsal', shortLabel: 'Dorsaux', leftChannel: 'lats_L', rightChannel: 'lats_R', defaultIdx: [0, 1] },
-  { id: 'pecs', label: 'Grand pectoral', shortLabel: 'Pectoraux', leftChannel: 'pecs_L', rightChannel: 'pecs_R', defaultIdx: [2, 3] },
-  { id: 'deltoids', label: 'Deltoïdes', shortLabel: 'Deltoïdes', leftChannel: 'deltoids_L', rightChannel: 'deltoids_R', defaultIdx: [4, 5] },
-  { id: 'biceps', label: 'Biceps brachial', shortLabel: 'Biceps', leftChannel: 'biceps_L', rightChannel: 'biceps_R', defaultIdx: [6, 7] },
-  { id: 'triceps', label: 'Triceps brachial', shortLabel: 'Triceps', leftChannel: 'triceps_L', rightChannel: 'triceps_R', defaultIdx: [8, 9] },
-  { id: 'core', label: 'Gainage & obliques', shortLabel: 'Gainage', leftChannel: 'core_L', rightChannel: 'core_R', defaultIdx: [10, 11] },
-  { id: 'glutes', label: 'Grand fessier', shortLabel: 'Fessiers', leftChannel: 'glutes_L', rightChannel: 'glutes_R', defaultIdx: [12, 13] },
-  { id: 'quads', label: 'Quadriceps', shortLabel: 'Quadriceps', leftChannel: 'quads_L', rightChannel: 'quads_R', defaultIdx: [14, 15] },
-  { id: 'hamstrings', label: 'Ischio-jambiers', shortLabel: 'Ischios', leftChannel: 'hamstrings_L', rightChannel: 'hamstrings_R', defaultIdx: [16, 17] },
-  { id: 'calves', label: 'Mollets', shortLabel: 'Mollets', leftChannel: 'calves_L', rightChannel: 'calves_R', defaultIdx: [18, 19] },
+  {
+    id: 'lats',
+    label: 'Latissimus dorsi',
+    shortLabel: 'Lats',
+    movementRole: 'EVF underwater pull',
+    leftChannel: 'lats_L',
+    rightChannel: 'lats_R',
+    defaultIdx: [0, 1],
+    fiberMix: { typeI: 0.50, typeIIa: 0.36, typeIIx: 0.14 },
+    gymEquiv: { exercise: 'Lat pulldown', unitPlural: 'lat pulldowns', loadLabel: '45 kg', joulesPerRep: 195 },
+  },
+  {
+    id: 'pecs',
+    label: 'Pectoralis major',
+    shortLabel: 'Pecs',
+    movementRole: 'EVF catch & insweep',
+    leftChannel: 'pecs_L',
+    rightChannel: 'pecs_R',
+    defaultIdx: [2, 3],
+    fiberMix: { typeI: 0.43, typeIIa: 0.40, typeIIx: 0.17 },
+    gymEquiv: { exercise: 'Cable chest fly', unitPlural: 'cable flyes', loadLabel: '2×12 kg', joulesPerRep: 165 },
+  },
+  {
+    id: 'deltoids',
+    label: 'Deltoids',
+    shortLabel: 'Deltoids',
+    movementRole: 'High-elbow recovery',
+    leftChannel: 'deltoids_L',
+    rightChannel: 'deltoids_R',
+    defaultIdx: [4, 5],
+    fiberMix: { typeI: 0.53, typeIIa: 0.34, typeIIx: 0.13 },
+    gymEquiv: { exercise: 'Dumbbell lateral raise', unitPlural: 'lateral raises', loadLabel: '2×8 kg', joulesPerRep: 82 },
+  },
+  {
+    id: 'biceps',
+    label: 'Biceps brachii',
+    shortLabel: 'Biceps',
+    movementRole: 'EVF elbow catch anchor',
+    leftChannel: 'biceps_L',
+    rightChannel: 'biceps_R',
+    defaultIdx: [6, 7],
+    fiberMix: { typeI: 0.46, typeIIa: 0.38, typeIIx: 0.16 },
+    gymEquiv: { exercise: 'Dumbbell curl', unitPlural: 'dumbbell curls', loadLabel: '2×12 kg', joulesPerRep: 118 },
+  },
+  {
+    id: 'triceps',
+    label: 'Triceps brachii',
+    shortLabel: 'Triceps',
+    movementRole: 'Finish elbow extension',
+    leftChannel: 'triceps_L',
+    rightChannel: 'triceps_R',
+    defaultIdx: [8, 9],
+    fiberMix: { typeI: 0.35, typeIIa: 0.43, typeIIx: 0.22 },
+    gymEquiv: { exercise: 'Cable rope pushdown', unitPlural: 'rope pushdowns', loadLabel: '28 kg', joulesPerRep: 115 },
+  },
+  {
+    id: 'core',
+    label: 'Core & obliques',
+    shortLabel: 'Core',
+    movementRole: 'Body roll & turn tuck',
+    leftChannel: 'core_L',
+    rightChannel: 'core_R',
+    defaultIdx: [10, 11],
+    fiberMix: { typeI: 0.58, typeIIa: 0.31, typeIIx: 0.11 },
+    gymEquiv: { exercise: 'Cable woodchop', unitPlural: 'cable woodchops', loadLabel: '22 kg', joulesPerRep: 130 },
+  },
+  {
+    id: 'glutes',
+    label: 'Gluteus maximus',
+    shortLabel: 'Glutes',
+    movementRole: 'Upbeat & wall extension',
+    leftChannel: 'glutes_L',
+    rightChannel: 'glutes_R',
+    defaultIdx: [12, 13],
+    fiberMix: { typeI: 0.52, typeIIa: 0.34, typeIIx: 0.14 },
+    gymEquiv: { exercise: 'Barbell hip thrust', unitPlural: 'hip thrusts', loadLabel: '60 kg', joulesPerRep: 155 },
+  },
+  {
+    id: 'quads',
+    label: 'Quadriceps',
+    shortLabel: 'Quads',
+    movementRole: 'Downbeat & wall drive',
+    leftChannel: 'quads_L',
+    rightChannel: 'quads_R',
+    defaultIdx: [14, 15],
+    fiberMix: { typeI: 0.47, typeIIa: 0.37, typeIIx: 0.16 },
+    gymEquiv: { exercise: 'Leg extension', unitPlural: 'leg extensions', loadLabel: '40 kg', joulesPerRep: 155 },
+  },
+  {
+    id: 'hamstrings',
+    label: 'Hamstrings',
+    shortLabel: 'Hamstrings',
+    movementRole: 'Upbeat sweep & trim',
+    leftChannel: 'hamstrings_L',
+    rightChannel: 'hamstrings_R',
+    defaultIdx: [16, 17],
+    fiberMix: { typeI: 0.44, typeIIa: 0.39, typeIIx: 0.17 },
+    gymEquiv: { exercise: 'Seated leg curl', unitPlural: 'leg curls', loadLabel: '35 kg', joulesPerRep: 145 },
+  },
+  {
+    id: 'calves',
+    label: 'Calves',
+    shortLabel: 'Calves',
+    movementRole: 'Ankle whip & wall push',
+    leftChannel: 'calves_L',
+    rightChannel: 'calves_R',
+    defaultIdx: [18, 19],
+    fiberMix: { typeI: 0.64, typeIIa: 0.26, typeIIx: 0.10 },
+    gymEquiv: { exercise: 'Standing calf raise', unitPlural: 'calf raises', loadLabel: '90 kg', joulesPerRep: 105 },
+  },
 ] as const
+
+export interface LiveFiberRecruitmentV5 {
+  /** Highest threshold motor-unit family currently recruited (Henneman's Size Principle). */
+  dominant: FiberClassV5
+  /** Short UI badge label, e.g. "Type I · Slow Ox.", "Type IIa · Fast Ox.", "Type IIx · Glycolytic". */
+  shortBadge: string
+  /** Full physiological description for tooltips/accessibility. */
+  detail: string
+  /** Recruited fraction within each fiber pool [0..1] normalized to total pool = 1. */
+  recruitedI: number
+  recruitedIIa: number
+  recruitedIIx: number
+}
+
+/**
+ * Evaluate instantaneous motor-unit recruitment via Henneman's Size Principle (1957):
+ * Low-threshold Type I (SO) units recruit first, followed by intermediate Type IIa (FOG)
+ * during forceful propulsive pulls/kicks, and high-threshold Type IIx (FG) during peak
+ * catch loads or ballistic wall push-offs.
+ */
+export function evaluateFiberRecruitment(
+  meta: MuscleGroupMetaV5,
+  actL: number,
+  actR: number,
+  phase: LoopPhase = 'approach_crawl',
+): LiveFiberRecruitmentV5 {
+  const peakAct = Math.max(0, Math.min(1, Math.max(actL, actR)))
+  // Dynamic shortening contractions in water lower motor-unit recruitment thresholds relative to slow isometric ramps (Desmedt & Godaux 1977; Gollnick et al.)
+  const dynamicDrive = peakAct > 0 ? Math.pow(peakAct, 0.72) : 0
+  const ballisticBoost = phase === 'flip_turn' ? 0.08 : phase === 'breakout_exit' ? 0.04 : 0
+  const drive = Math.min(1, dynamicDrive + (peakAct > 0.18 ? ballisticBoost : 0))
+
+  const { typeI, typeIIa, typeIIx } = meta.fiberMix
+  const rI = Math.min(drive, typeI)
+  const rIIa = Math.max(0, Math.min(drive - typeI, typeIIa))
+  const rIIx = Math.max(0, Math.min(drive - typeI - typeIIa, typeIIx))
+
+  if (rIIx > 0.015) {
+    return {
+      dominant: 'typeIIx',
+      shortBadge: 'Type IIx · Glycolytic',
+      detail: 'High-threshold Fast Glycolytic (IIx) + IIa + I motor units recruited for peak explosive force',
+      recruitedI: rI,
+      recruitedIIa: rIIa,
+      recruitedIIx: rIIx,
+    }
+  }
+  if (rIIa > 0.02) {
+    return {
+      dominant: 'typeIIa',
+      shortBadge: 'Type IIa · Fast Ox.',
+      detail: 'Fast Oxidative-Glycolytic (IIa) + Slow Oxidative (I) motor units recruited for sustained propulsive power',
+      recruitedI: rI,
+      recruitedIIa: rIIa,
+      recruitedIIx: 0,
+    }
+  }
+  return {
+    dominant: 'typeI',
+    shortBadge: 'Type I · Slow Ox.',
+    detail: 'Low-threshold Slow Oxidative (Type I) endurance motor units recruited for aerobic control & trim',
+    recruitedI: rI,
+    recruitedIIa: 0,
+    recruitedIIx: 0,
+  }
+}
 
 /**
  * Honest thermal activation color (slate -> amber -> coral-red) with uncertainty desaturation.
@@ -1457,4 +1652,156 @@ export function sampleMuscleVolumeAtMediaTime(
   }
   const totalKj = timeline.cumTotalKj[lo] + (timeline.cumTotalKj[hi] - timeline.cumTotalKj[lo]) * u
   return { cumKj20: res, totalKj }
+}
+
+// ============================================================================
+// 7. FULL-SESSION FIBER STIMULATION & TARGETED GYM EQUIVALENCE (NO REDUNDANT RAMP)
+// ============================================================================
+
+export interface MuscleGroupSessionStimulusV5 {
+  id: MuscleGroupIdV5
+  sessionKjL: number
+  sessionKjR: number
+  sessionKjTotal: number
+  equivReps: number
+  fiberWorkShare: MuscleFiberMixV5
+}
+
+export interface MuscleStimulusSummaryV5 {
+  byGroup: Record<MuscleGroupIdV5, MuscleGroupSessionStimulusV5>
+  groups: MuscleGroupSessionStimulusV5[]
+  totalSessionKj: number
+  maxGroupKj: number
+}
+
+/**
+ * Compute full 43-lap (2,150 m) mechanical work, Henneman motor-unit fiber-type work shares
+ * (Type I / Type IIa / Type IIx), and targeted gym-exercise repetition equivalents.
+ * Each 50 m round-trip comprises 2 wall turn+glide complexes plus mid-pool freestyle swimming.
+ */
+export function computeMuscleStimulusSummary(
+  stream: Swm5Stream,
+  totalSessionActiveS = 1501.883,
+): MuscleStimulusSummaryV5 {
+  const N = stream.header.nFrames | 0
+  const M = stream.header.nMuscles | 0
+  const ts = stream.timestampsMedia
+  const segs = stream.segmentIds
+  const phs = stream.phaseIds
+  const pW = stream.powerW
+  const mLr = stream.musclesLr
+
+  const pairIdx: [number, number][] = MUSCLE_GROUPS_V5.map(g => stream.channelPairByGroup[g.id])
+  const kjCrawl20 = new Float64Array(20)
+  const kjTurnGlide20 = new Float64Array(20)
+  const fiberWork = Array.from({ length: 10 }, () => [0, 0, 0]) // [I, IIa, IIx]
+
+  let crawlFilmedS = 0
+  let turnGlideFilmedS = 0
+
+  const prevP = new Float64Array(20)
+  const curP = new Float64Array(20)
+  const curA = new Float64Array(20)
+
+  const evalFrame = (frameIdx: number, outP: Float64Array, outA: Float64Array) => {
+    const mOff = frameIdx * M
+    let sumA = 0
+    for (let g = 0; g < 10; g++) {
+      const [lCh, rCh] = pairIdx[g]
+      const aL = lCh < M ? Math.max(0, mLr[mOff + lCh]) : 0
+      const aR = rCh < M ? Math.max(0, mLr[mOff + rCh]) : 0
+      outA[g * 2] = aL
+      outA[g * 2 + 1] = aR
+      sumA += aL + aR
+    }
+    const pw = Math.max(0, pW[frameIdx] || 0)
+    const scale = sumA > 1e-6 ? pw / sumA : 0
+    for (let c = 0; c < 20; c++) outP[c] = outA[c] * scale
+  }
+
+  if (N > 0) {
+    evalFrame(0, prevP, curA)
+    for (let i = 1; i < N; i++) {
+      evalFrame(i, curP, curA)
+      const dt = ts[i] - ts[i - 1]
+      if (segs[i] === segs[i - 1] && dt > 0 && dt <= 0.25) {
+        const phId = phs[i - 1] & 3
+        const isTurnGlide = phId === 1 || phId === 2
+        const phaseName = PHASE_ID_TO_NAME[phId] ?? 'approach_crawl'
+        const weightMult = isTurnGlide ? 2.0 : 1.0 // temporary placeholder; exact crawl scale applied below
+        void weightMult
+
+        if (isTurnGlide) turnGlideFilmedS += dt
+        else crawlFilmedS += dt
+
+        for (let g = 0; g < 10; g++) {
+          const dKjL = 0.5 * (prevP[g * 2] + curP[g * 2]) * dt * 0.001
+          const dKjR = 0.5 * (prevP[g * 2 + 1] + curP[g * 2 + 1]) * dt * 0.001
+          if (isTurnGlide) {
+            kjTurnGlide20[g * 2] += dKjL
+            kjTurnGlide20[g * 2 + 1] += dKjR
+          } else {
+            kjCrawl20[g * 2] += dKjL
+            kjCrawl20[g * 2 + 1] += dKjR
+          }
+
+          const meta = MUSCLE_GROUPS_V5[g]
+          const rec = evaluateFiberRecruitment(meta, curA[g * 2], curA[g * 2 + 1], phaseName)
+          const rSum = rec.recruitedI + rec.recruitedIIa + rec.recruitedIIx
+          const wPair = (dKjL + dKjR) * (isTurnGlide ? 2.0 : 4.2)
+          if (rSum > 1e-6 && wPair > 0) {
+            fiberWork[g][0] += wPair * (rec.recruitedI / rSum)
+            fiberWork[g][1] += wPair * (rec.recruitedIIa / rSum)
+            fiberWork[g][2] += wPair * (rec.recruitedIIx / rSum)
+          }
+        }
+      }
+      for (let c = 0; c < 20; c++) prevP[c] = curP[c]
+    }
+  }
+
+  // 43 round-trips (50 m each) = 86 pool lengths = 2x filmed wall turns + remaining mid-pool crawl duration
+  const crawlScale = Math.max(
+    1,
+    (Math.max(562.733, totalSessionActiveS) - 2.0 * turnGlideFilmedS) / Math.max(1, crawlFilmedS),
+  )
+
+  const groups: MuscleGroupSessionStimulusV5[] = []
+  const byGroup = {} as Record<MuscleGroupIdV5, MuscleGroupSessionStimulusV5>
+  let totalSessionKj = 0
+  let maxGroupKj = 1e-4
+
+  for (let g = 0; g < MUSCLE_GROUPS_V5.length; g++) {
+    const meta = MUSCLE_GROUPS_V5[g]
+    const kjL = 2.0 * kjTurnGlide20[g * 2] + crawlScale * kjCrawl20[g * 2]
+    const kjR = 2.0 * kjTurnGlide20[g * 2 + 1] + crawlScale * kjCrawl20[g * 2 + 1]
+    const kjTot = kjL + kjR
+    totalSessionKj += kjTot
+    if (kjTot > maxGroupKj) maxGroupKj = kjTot
+
+    const fw = fiberWork[g]
+    const fwSum = fw[0] + fw[1] + fw[2]
+    const fiberWorkShare: MuscleFiberMixV5 =
+      fwSum > 1e-6
+        ? {
+            typeI: fw[0] / fwSum,
+            typeIIa: fw[1] / fwSum,
+            typeIIx: fw[2] / fwSum,
+          }
+        : meta.fiberMix
+
+    const equivReps = Math.max(1, Math.round((kjTot * 1000) / meta.gymEquiv.joulesPerRep))
+    const entry: MuscleGroupSessionStimulusV5 = {
+      id: meta.id,
+      sessionKjL: kjL,
+      sessionKjR: kjR,
+      sessionKjTotal: kjTot,
+      equivReps,
+      fiberWorkShare,
+    }
+    groups.push(entry)
+    byGroup[meta.id] = entry
+  }
+
+  return { byGroup, groups, totalSessionKj, maxGroupKj }
 }
