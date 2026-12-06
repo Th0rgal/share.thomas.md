@@ -20,7 +20,7 @@ import {
 import {
   FALLBACK_CHAPTERS_V5,
   buildFallbackSwm5FromLegacyLoops,
-  computeMuscleVolumeTimeline,
+  computeMuscleStimulusSummary,
   createEmptySwm5Sample,
   decodeSwm5,
   findChapterAtMediaTime,
@@ -143,9 +143,10 @@ export default function SwimmingSession() {
     [mediaTime, chapters],
   )
 
-  const muscleVolumeTimeline = useMemo(
-    () => (swm5Stream ? computeMuscleVolumeTimeline(swm5Stream, totalMontageS) : null),
-    [swm5Stream, totalMontageS],
+  const activeSessionS = chaptersManifest.totalSessionDurationS || 1501.883
+  const muscleStimulusSummary = useMemo(
+    () => (swm5Stream ? computeMuscleStimulusSummary(swm5Stream, activeSessionS) : null),
+    [swm5Stream, activeSessionS],
   )
 
   useEffect(() => {
@@ -480,7 +481,7 @@ export default function SwimmingSession() {
   return (
     <div className="swim-v5-root">
       {/* 1. CLEAN 2-UP SPLIT STAGE (Video Left | Interactive WebGL2 3D Anatomy Right) */}
-      <section className="swim-v5-stage-card" aria-label="Vidéo continue et anatomie 3D">
+      <section className="swim-v5-stage-card" aria-label="Continuous pool footage and 3D anatomy">
         <div className="swim-v5-split">
           {/* Left: Single Continuous Pool Video */}
           <div className="swim-v5-video-pane">
@@ -534,8 +535,8 @@ export default function SwimmingSession() {
             />
 
             <div className={`swim-v5-video-chip${!isSwimmerPresent ? ' is-absent' : ''}`} aria-live="polite">
-              <b>B{activeChapter.loop}</b>
-              <span>{isSwimmerPresent ? PHASE_LABELS[currentPhase] : 'Hors champ'}</span>
+              <b>L{activeChapter.loop}</b>
+              <span>{isSwimmerPresent ? PHASE_LABELS[currentPhase] : 'Out of frame'}</span>
             </div>
 
             <button
@@ -543,9 +544,9 @@ export default function SwimmingSession() {
               className={`swim-v5-calage-btn${showCalage ? ' is-on' : ''}`}
               aria-pressed={showCalage}
               onClick={() => setShowCalage(v => !v)}
-              title="Afficher le squelette 3D projeté sur la vidéo"
+              title="Project the fitted 3D skeleton onto the pool video"
             >
-              Calage
+              Pose overlay
             </button>
           </div>
 
@@ -567,7 +568,7 @@ export default function SwimmingSession() {
             type="button"
             className="swim-v5-play-btn"
             onClick={togglePlay}
-            aria-label={isPlaying ? 'Mettre en pause' : 'Lire la vidéo'}
+            aria-label={isPlaying ? 'Pause video' : 'Play video'}
           >
             {isPlaying ? (
               <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
@@ -586,7 +587,7 @@ export default function SwimmingSession() {
             className="swim-v5-scrubber"
             role="slider"
             tabIndex={0}
-            aria-label="Progression de la vidéo continue (43 chapitres)"
+            aria-label="Continuous video timeline (43 chapters)"
             aria-valuemin={0}
             aria-valuemax={Math.round(totalMontageS)}
             aria-valuenow={Math.round(mediaTime)}
@@ -641,7 +642,7 @@ export default function SwimmingSession() {
                   left: `${Math.max(8, Math.min(92, hoverInfo.xPct)).toFixed(2)}%`,
                 }}
               >
-                B{hoverInfo.chapter.loop} ·{' '}
+                L{hoverInfo.chapter.loop} ·{' '}
                 {(hoverInfo.chapter.splitS ?? hoverInfo.chapter.sourceSpanExactS).toFixed(1)}s
                 {hoverInfo.chapter.meanHr ? ` · ${Math.round(hoverInfo.chapter.meanHr)} bpm` : ''} ·{' '}
                 {elapsed(hoverInfo.mediaT)}
@@ -650,7 +651,7 @@ export default function SwimmingSession() {
           </div>
 
           <div className="swim-v5-readout" aria-live="off">
-            <b>B{activeChapter.loop}/43</b>
+            <b>L{activeChapter.loop}/43</b>
             <span>·</span>
             <span>
               {elapsed(mediaTime)} / {elapsed(totalMontageS)}
@@ -665,7 +666,7 @@ export default function SwimmingSession() {
             <span>{currentPowerW !== null ? `${currentPowerW} W` : '— W'}</span>
           </div>
 
-          <div className="swim-v5-speeds" role="group" aria-label="Vitesse de lecture">
+          <div className="swim-v5-speeds" role="group" aria-label="Playback speed">
             {SPEEDS.map(s => (
               <button
                 key={s}
@@ -681,20 +682,19 @@ export default function SwimmingSession() {
         </div>
       </section>
 
-      {/* 3. COMPACT 10-ROW BILATERAL MUSCLE VOLUME & ACTIVATION STRIP */}
+      {/* 3. BILATERAL MUSCLE RECRUITMENT, STIMULATED FIBERS & GYM EQUIVALENTS */}
       <MuscleStrip
         sample={uiSample}
-        volumeTimeline={muscleVolumeTimeline}
-        mediaTime={mediaTime}
+        stimulusSummary={muscleStimulusSummary}
         highlightedMuscle={highlightedMuscle}
         lockedMuscle={lockedMuscle}
         onHighlightMuscle={handleHighlightMuscle}
       />
 
       {/* 4. SINGLE SYNCHRONIZED SESSION TIMELINE (Oura HR + 43 Chapter Splits) */}
-      <section className="swim-v5-timeline" aria-label="Chronologie synchronisée Oura Ring 5 et allure">
+      <section className="swim-v5-timeline" aria-label="Synchronized Oura Ring 5 heart rate and lap pace">
         <div className="swim-v5-section-bar">
-          <span className="swim-v5-kicker">SÉANCE COMPLÈTE · FRÉQUENCE CARDIAQUE &amp; ALLURE</span>
+          <span className="swim-v5-kicker">FULL SESSION · HEART RATE &amp; SPLIT PACE</span>
           <span className="swim-v5-session-clock">
             t = {elapsed(sessionTimeS)} / {elapsed(ouraDurationS)}
             {activeChapter.splitS ? ` · split ${activeChapter.splitS.toFixed(1)}s` : ''}
@@ -705,7 +705,7 @@ export default function SwimmingSession() {
           viewBox={`0 0 ${timelineGeom.W} ${timelineGeom.H}`}
           className="swim-v5-timeline-svg"
           role="img"
-          aria-label="Courbe cardiaque Oura Ring 5 et 43 passages filmés"
+          aria-label="Oura Ring 5 heart-rate trace and 43 filmed pool laps"
           onPointerDown={e => {
             const ctm = e.currentTarget.getScreenCTM()
             if (!ctm) return
@@ -768,7 +768,7 @@ export default function SwimmingSession() {
                   className={isCur ? 'is-active-pace' : 'is-pace'}
                 />
                 <title>
-                  {`B${ch.loop} · ${elapsed(ch.sourceStartS)}${ch.splitS ? ` · ${ch.splitS.toFixed(1)}s` : ''}${ch.meanHr ? ` · ${Math.round(ch.meanHr)} bpm` : ''}`}
+                  {`Lap ${ch.loop} · ${elapsed(ch.sourceStartS)}${ch.splitS ? ` · ${ch.splitS.toFixed(1)}s` : ''}${ch.meanHr ? ` · ${Math.round(ch.meanHr)} bpm` : ''}`}
                 </title>
               </g>
             )
@@ -802,24 +802,24 @@ export default function SwimmingSession() {
 
       {/* 5. COLLAPSED MINIMAL METADATA FOOTER */}
       <details className="swim-v5-details">
-        <summary>Métadonnées de séance</summary>
+        <summary>Session telemetry &amp; model</summary>
         <div className="swim-v5-details-grid">
           <div>
-            <span>Montage vidéo</span>
+            <span>Video montage</span>
             <strong>{elapsed(totalMontageS)} · 15 fps · 960×682</strong>
           </div>
           <div>
-            <span>Séance bassin</span>
-            <strong>{elapsed(ouraDurationS)} · 43 boucles</strong>
+            <span>Pool session</span>
+            <strong>{elapsed(ouraDurationS)} · 43 laps (2,150 m)</strong>
           </div>
           <div>
-            <span>Capteur biométrique</span>
-            <strong>{session.ringModel} · eau 31,1 °C</strong>
+            <span>Biometric sensor</span>
+            <strong>{session.ringModel} · water 31.1 °C</strong>
           </div>
           <div>
-            <span>Modèle 3D</span>
+            <span>3D biomechanical model</span>
             <strong>
-              {swm5Stream ? `${swm5Stream.header.nFrames} images` : 'Chargement'} · 21 articulations SO(3) · 20 muscles
+              {swm5Stream ? `${swm5Stream.header.nFrames.toLocaleString('en-US')} frames` : 'Loading'} · 21 SO(3) joints · 20 muscles
             </strong>
           </div>
         </div>

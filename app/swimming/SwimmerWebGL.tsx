@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import {
   MUSCLE_GROUPS_V5,
   STD_SEG_FALLBACK,
+  evaluateFiberRecruitment,
   type MuscleGroupIdV5,
   type Swm5Sample,
   muscleThermalRgba,
@@ -29,11 +30,24 @@ const DEFAULT_ORBIT = {
   distance: 2.82,
 }
 
+interface MuscleShaderUniforms {
+  uTendonProx: { value: number }
+  uTendonDist: { value: number }
+  uTendonColor: { value: THREE.Color }
+  uPennation: { value: number }
+  uStriationFreq: { value: number }
+  uIntersections: { value: number }
+  uActivation: { value: number }
+}
+
 interface MuscleMeshEntry {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  uniforms: MuscleShaderUniforms
   groupId: MuscleGroupIdV5
-  side: 'G' | 'D'
-  pairIndex: number   // 0..19 in sample.muscles20 / sample.unc20
+  side: 'L' | 'R'
+  pairIndex: number       // primary 0..19 channel in sample.muscles20 / sample.unc20
+  secondaryIndex?: number // optional synergistic channel for forearm/shin stabilizers
+  secondaryWeight?: number
   baseScaleY: number
   baseScaleZ: number
 }
@@ -56,9 +70,10 @@ function createSculptedBellyGeometry(opts: {
   radii: (u: number) => [number, number] // [rThicknessY, rWidthZ]
   lobeMod?: (u: number, theta: number) => number
 }): THREE.BufferGeometry {
-  const uSteps = opts.uSteps ?? 22
-  const vSteps = opts.vSteps ?? 18
+  const uSteps = opts.uSteps ?? 24
+  const vSteps = opts.vSteps ?? 20
   const verts: number[] = []
+  const uvs: number[] = []
   const indices: number[] = []
 
   // Finite-difference tangent frame along spine(u)
@@ -72,6 +87,7 @@ function createSculptedBellyGeometry(opts: {
     if (iu === 0 || iu === uSteps) {
       for (let iv = 0; iv <= vSteps; iv++) {
         verts.push(cx, -cy, cz)
+        uvs.push(u, iv / vSteps)
       }
       continue
     }
@@ -90,7 +106,7 @@ function createSculptedBellyGeometry(opts: {
     // Orthonormal cross-section basis (nY ~ local +Y, nZ ~ local +Z)
     let refY = 0
     let refX = 0
-    let refZ = 0
+    const refZ = 0
     if (Math.abs(ty) < 0.92) {
       refY = 1
     } else {
@@ -111,8 +127,8 @@ function createSculptedBellyGeometry(opts: {
     const byZ = bzX * ty - bzY * tx
 
     const [ry, rz] = opts.radii(u)
-    // Smooth tendon taper envelope
-    const tendonEnv = Math.pow(Math.sin(Math.PI * u), 0.58)
+    // Smooth myotendinous taper envelope preserving slender distal/proximal tendon shafts
+    const tendonEnv = Math.pow(Math.sin(Math.PI * u), 0.48)
 
     for (let iv = 0; iv <= vSteps; iv++) {
       const theta = (iv / vSteps) * Math.PI * 2
@@ -124,6 +140,7 @@ function createSculptedBellyGeometry(opts: {
         -(cy + byY * dy + bzY * dz),
         cz + byZ * dy + bzZ * dz,
       )
+      uvs.push(u, iv / vSteps)
     }
   }
 
@@ -141,6 +158,7 @@ function createSculptedBellyGeometry(opts: {
 
   const geom = new THREE.BufferGeometry()
   geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geom.setIndex(indices)
   geom.computeVertexNormals()
   return geom
@@ -155,15 +173,16 @@ function createSculptedFanGeometry(opts: {
   wSteps?: number // -1..+1 across fan breadth
   evalSurface: (u: number, w: number) => { pos: [number, number, number]; normal: [number, number, number]; halfThick: number }
 }): THREE.BufferGeometry {
-  const uSteps = opts.uSteps ?? 16
-  const wSteps = opts.wSteps ?? 14
+  const uSteps = opts.uSteps ?? 18
+  const wSteps = opts.wSteps ?? 16
   const vRing = wSteps * 2 // closed cross-section loop around fan breadth (top surface + bottom surface)
   const verts: number[] = []
+  const uvs: number[] = []
   const indices: number[] = []
 
   for (let iu = 0; iu <= uSteps; iu++) {
     const u = iu / uSteps
-    const endTaper = iu === 0 || iu === uSteps ? 0 : Math.pow(Math.sin(Math.PI * u), 0.45)
+    const endTaper = iu === 0 || iu === uSteps ? 0 : Math.pow(Math.sin(Math.PI * u), 0.42)
 
     for (let ir = 0; ir <= vRing; ir++) {
       const angle = (ir / vRing) * Math.PI * 2
@@ -177,6 +196,7 @@ function createSculptedFanGeometry(opts: {
       const py = edgeSquash ? pos[1] + normal[1] * h : base[1]
       const pz = edgeSquash ? pos[2] + normal[2] * h : base[2]
       verts.push(px, -py, pz)
+      uvs.push(u, (w + 1) * 0.5)
     }
   }
 
@@ -194,9 +214,106 @@ function createSculptedFanGeometry(opts: {
 
   const geom = new THREE.BufferGeometry()
   geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geom.setIndex(indices)
   geom.computeVertexNormals()
   return geom
+}
+
+/**
+ * Procedural GLSL myofibrillar fascicle striation & collagenous aponeurosis/tendon material:
+ * - Smoothly transitions origin/insertion ends into satin pearlescent collagen tendon
+ * - Sculpts anisotropic parallel, pennate, or fan fascicle bundles along the muscle belly
+ * - Zero texture fetches, zero extra draw calls, 100% compatible with PBR lights & depth fog.
+ */
+function createAnatomicalMuscleMaterial(opts: {
+  tendonProx: number
+  tendonDist: number
+  pennation: number
+  striationFreq: number
+  intersections?: number
+  isDark: boolean
+}): { mat: THREE.MeshStandardMaterial; uniforms: MuscleShaderUniforms } {
+  const uniforms: MuscleShaderUniforms = {
+    uTendonProx: { value: opts.tendonProx },
+    uTendonDist: { value: opts.tendonDist },
+    uTendonColor: { value: new THREE.Color(opts.isDark ? 0x9aa4b2 : 0xdad5ca) },
+    uPennation: { value: opts.pennation },
+    uStriationFreq: { value: opts.striationFreq },
+    uIntersections: { value: opts.intersections ?? 0 },
+    uActivation: { value: 0 },
+  }
+
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x586272,
+    roughness: 0.44,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: true,
+    depthTest: true,
+  })
+
+  mat.customProgramCacheKey = () => 'swim-v5-anatomical-muscle-v1'
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms)
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec2 vMuscleUv;`,
+      )
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+        vMuscleUv = uv;`,
+      )
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec2 vMuscleUv;
+        uniform float uTendonProx;
+        uniform float uTendonDist;
+        uniform vec3 uTendonColor;
+        uniform float uPennation;
+        uniform float uStriationFreq;
+        uniform float uIntersections;
+        uniform float uActivation;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float mU = clamp(vMuscleUv.x, 0.0, 1.0);
+        float mV = vMuscleUv.y;
+        float proxT = uTendonProx > 0.001 ? (1.0 - smoothstep(uTendonProx * 0.28, uTendonProx, mU)) : 0.0;
+        float distT = uTendonDist > 0.001 ? smoothstep(1.0 - uTendonDist, 1.0 - uTendonDist * 0.25, mU) : 0.0;
+        float tendonMask = clamp(max(proxT, distT), 0.0, 1.0);
+        if (uIntersections > 0.5) {
+          float rectusMedial = 1.0 - smoothstep(0.42, 0.58, mV);
+          float lineaAlba = 1.0 - smoothstep(0.04, 0.13, mV);
+          float insc = pow(max(0.0, cos((mU - 0.16) * 3.14159265 * 3.6)), 14.0) * step(0.16, mU) * step(mU, 0.86);
+          tendonMask = clamp(max(tendonMask, max(lineaAlba * 0.72, insc * rectusMedial * 0.58)), 0.0, 1.0);
+        }
+        float fasciclePhase = mV * 6.2831853 * uStriationFreq + uPennation * abs(mV - 0.5) * mU * 20.0;
+        float fascicleWave = 0.64 * sin(fasciclePhase) + 0.36 * sin(fasciclePhase * 2.0 + 0.85);
+        float bellyShade = 1.0 + (0.135 + 0.085 * uActivation) * fascicleWave * (1.0 - 0.78 * tendonMask);
+        vec3 bellyRgb = diffuseColor.rgb * bellyShade;
+        vec3 collagenRgb = uTendonColor * (0.93 + 0.07 * sin(mV * 6.2831853 * 14.0));
+        diffuseColor.rgb = mix(bellyRgb, collagenRgb, tendonMask * 0.88);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        float rProx = uTendonProx > 0.001 ? (1.0 - smoothstep(uTendonProx * 0.28, uTendonProx, vMuscleUv.x)) : 0.0;
+        float rDist = uTendonDist > 0.001 ? smoothstep(1.0 - uTendonDist, 1.0 - uTendonDist * 0.25, vMuscleUv.x) : 0.0;
+        float rTendon = clamp(max(rProx, rDist), 0.0, 1.0);
+        roughnessFactor = clamp(mix(roughnessFactor - 0.09 * uActivation, 0.32, rTendon), 0.18, 0.85);`,
+      )
+  }
+
+  return { mat, uniforms }
 }
 
 export default function SwimmerWebGL({
@@ -791,22 +908,45 @@ export default function SwimmerWebGL({
       pairBaseIdx: number, // 0, 2, 4, ..., 18
       parentL: THREE.Object3D,
       parentR: THREE.Object3D,
+      shaderCfg: {
+        tendonProx: number
+        tendonDist: number
+        pennation: number
+        striationFreq: number
+        intersections?: number
+        secondaryBaseIdx?: number
+        secondaryWeight?: number
+      },
       buildSideGeom: (sideSign: -1 | 1) => THREE.BufferGeometry,
     ) => {
-      const sides: readonly [{ side: 'G'; sign: -1; parent: THREE.Object3D; idx: number }, { side: 'D'; sign: 1; parent: THREE.Object3D; idx: number }] = [
-        { side: 'G', sign: -1, parent: parentL, idx: pairBaseIdx },
-        { side: 'D', sign: 1, parent: parentR, idx: pairBaseIdx + 1 },
+      const sides: readonly [
+        { side: 'L'; sign: -1; parent: THREE.Object3D; idx: number; secIdx?: number },
+        { side: 'R'; sign: 1; parent: THREE.Object3D; idx: number; secIdx?: number },
+      ] = [
+        {
+          side: 'L',
+          sign: -1,
+          parent: parentL,
+          idx: pairBaseIdx,
+          secIdx: shaderCfg.secondaryBaseIdx !== undefined ? shaderCfg.secondaryBaseIdx : undefined,
+        },
+        {
+          side: 'R',
+          sign: 1,
+          parent: parentR,
+          idx: pairBaseIdx + 1,
+          secIdx: shaderCfg.secondaryBaseIdx !== undefined ? shaderCfg.secondaryBaseIdx + 1 : undefined,
+        },
       ]
       for (const s of sides) {
         const geom = trackGeom(buildSideGeom(s.sign))
-        const mat = new THREE.MeshStandardMaterial({
-          color: 0x586272,
-          roughness: 0.46,
-          metalness: 0.05,
-          transparent: true,
-          opacity: 0.94,
-          depthWrite: true,
-          depthTest: true,
+        const { mat, uniforms } = createAnatomicalMuscleMaterial({
+          tendonProx: shaderCfg.tendonProx,
+          tendonDist: shaderCfg.tendonDist,
+          pennation: shaderCfg.pennation,
+          striationFreq: shaderCfg.striationFreq,
+          intersections: shaderCfg.intersections,
+          isDark,
         })
         disposables.push(mat)
         const mesh = new THREE.Mesh(geom, mat)
@@ -815,9 +955,12 @@ export default function SwimmerWebGL({
         s.parent.add(mesh)
         muscleMeshes.push({
           mesh,
+          uniforms,
           groupId,
           side: s.side,
           pairIndex: s.idx,
+          secondaryIndex: s.secIdx,
+          secondaryWeight: shaderCfg.secondaryWeight,
           baseScaleY: 1,
           baseScaleZ: 1,
         })
@@ -825,195 +968,331 @@ export default function SwimmerWebGL({
       }
     }
 
-    // (1) Grand dorsal (lats_L / lats_R) — broad dorsal fan wrapping posterior-lateral ribcage to axilla
-    registerMusclePair('lats', 0, thoraxNode, thoraxNode, s =>
-      createSculptedFanGeometry({
-        uSteps: 18,
-        wSteps: 14,
-        evalSurface: (u, w) => {
-          // u=0: thoracolumbar fascia origin (-X); u=1: axillary/humeral insertion (+X, lateral Z)
-          const x = -0.31 + u * 0.29 + w * 0.035 * (1 - u)
-          const zSpan = (1 - 0.72 * u) * 0.068
-          const zCenter = s * (0.048 + 0.125 * Math.pow(u, 0.82))
-          const z = zCenter + s * w * zSpan
-          // Wrap smoothly around dorsal-lateral ribcage contour
-          const latWrap = Math.min(1, Math.abs(z) / 0.165)
-          const y = -0.076 + 0.052 * Math.pow(latWrap, 1.7)
-          const nx = -0.08
-          const ny = -Math.cos(latWrap * 0.95)
-          const nz = s * Math.sin(latWrap * 0.95)
-          const nLen = Math.hypot(nx, ny, nz) || 1
-          const striation = 1 + 0.06 * Math.cos(w * Math.PI * 3)
-          const halfThick = (0.011 + 0.008 * Math.sin(Math.PI * u)) * (1 - 0.55 * w * w) * striation
-          return { pos: [x, y, z], normal: [nx / nLen, ny / nLen, nz / nLen], halfThick }
-        },
-      }),
+    // (1) Latissimus dorsi & Teres major — thoracolumbar fascia origin sweeping into thick axillary fold
+    registerMusclePair(
+      'lats',
+      0,
+      thoraxNode,
+      thoraxNode,
+      { tendonProx: 0.24, tendonDist: 0.14, pennation: 0.22, striationFreq: 18 },
+      s =>
+        createSculptedFanGeometry({
+          uSteps: 20,
+          wSteps: 16,
+          evalSurface: (u, w) => {
+            const x = -0.315 + u * 0.30 + w * 0.038 * (1 - u)
+            const zSpan = (1 - 0.70 * u) * 0.072
+            const zCenter = s * (0.044 + 0.132 * Math.pow(u, 0.80))
+            const z = zCenter + s * w * zSpan
+            const latWrap = Math.min(1, Math.abs(z) / 0.168)
+            const y = -0.078 + 0.055 * Math.pow(latWrap, 1.65)
+            const nx = -0.08
+            const ny = -Math.cos(latWrap * 0.95)
+            const nz = s * Math.sin(latWrap * 0.95)
+            const nLen = Math.hypot(nx, ny, nz) || 1
+            // Distinct superior teres-major ridge + radiating lat fascicles
+            const teresRidge = 1 + 0.14 * Math.exp(-Math.pow((w - 0.58) / 0.28, 2)) * u
+            const striation = (1 + 0.06 * Math.cos(w * Math.PI * 4)) * teresRidge
+            const halfThick = (0.011 + 0.010 * Math.sin(Math.PI * Math.pow(u, 0.85))) * (1 - 0.52 * w * w) * striation
+            return { pos: [x, y, z], normal: [nx / nLen, ny / nLen, nz / nLen], halfThick }
+          },
+        }),
     )
 
-    // (2) Grand pectoral (pecs_L / pecs_R) — clavicular + sternocostal fan across anterior chest to humerus
-    registerMusclePair('pecs', 2, thoraxNode, thoraxNode, s =>
-      createSculptedFanGeometry({
-        uSteps: 16,
-        wSteps: 14,
-        evalSurface: (u, w) => {
-          // u=0: sternal border; u=1: lateral humeral crest
-          const xCenter = -0.105 + 0.082 * u
-          const xBreadth = (1 - 0.68 * u) * 0.072
-          const x = xCenter + w * xBreadth
-          const z = s * (0.022 + u * 0.158)
-          const latCurve = Math.min(1, Math.abs(z) / 0.175)
-          const y = 0.074 - 0.034 * Math.pow(latCurve, 1.65)
-          const ny = Math.cos(latCurve * 0.7)
-          const nz = s * Math.sin(latCurve * 0.7)
-          const striation = 1 + 0.05 * Math.cos(w * Math.PI * 2.5)
-          const halfThick = (0.015 + 0.007 * Math.sin(Math.PI * (0.15 + 0.75 * u))) * (1 - 0.52 * w * w) * striation
-          return { pos: [x, y, z], normal: [0.05, ny, nz], halfThick }
-        },
-      }),
+    // (2) Pectoralis major — distinct clavicular & sternocostal heads converging to humeral crest tendon
+    registerMusclePair(
+      'pecs',
+      2,
+      thoraxNode,
+      thoraxNode,
+      { tendonProx: 0.09, tendonDist: 0.17, pennation: 0.26, striationFreq: 16 },
+      s =>
+        createSculptedFanGeometry({
+          uSteps: 18,
+          wSteps: 16,
+          evalSurface: (u, w) => {
+            const xCenter = -0.106 + 0.084 * u
+            const xBreadth = (1 - 0.68 * u) * 0.076
+            const x = xCenter + w * xBreadth
+            const z = s * (0.018 + u * 0.164)
+            const latCurve = Math.min(1, Math.abs(z) / 0.178)
+            const y = 0.076 - 0.035 * Math.pow(latCurve, 1.62)
+            const ny = Math.cos(latCurve * 0.72)
+            const nz = s * Math.sin(latCurve * 0.72)
+            // Clavicular-sternocostal sulcus at w ~ +0.28
+            const cleft = 1 - 0.14 * Math.exp(-Math.pow((w - 0.28) / 0.16, 2)) * (1 - 0.6 * u)
+            const halfThick = (0.016 + 0.008 * Math.sin(Math.PI * (0.15 + 0.75 * u))) * (1 - 0.48 * w * w) * cleft
+            return { pos: [x, y, z], normal: [0.05, ny, nz], halfThick }
+          },
+        }),
     )
 
-    // (3) Deltoïdes (deltoids_L / deltoids_R) — 3-head multipennate shoulder cap on proximal humerus
-    registerMusclePair('deltoids', 4, uaLNode, uaRNode, s =>
-      createSculptedFanGeometry({
-        uSteps: 15,
-        wSteps: 14,
-        evalSurface: (u, w) => {
-          // Wraps glenohumeral joint from acromion (u=0) to deltoid tuberosity (u=1 at x=0.14m)
-          const x = -0.028 + u * 0.168
-          const wrapAngle = w * 1.18 * (1 - 0.42 * u) // spans anterior (+Y) -> lateral (s*Z) -> posterior (-Y)
-          const rCap = 0.048 * (1 - 0.46 * u * u)
-          const y = Math.sin(wrapAngle) * rCap
-          const z = s * (0.012 + Math.cos(wrapAngle) * rCap)
-          // 3 anatomical heads (anterior, acromial middle, posterior)
-          const threeHeads = 1 + 0.11 * Math.cos(w * Math.PI * 2)
-          const halfThick = 0.015 * Math.sin(Math.PI * (0.12 + 0.82 * u)) * (1 - 0.45 * w * w) * threeHeads
-          return {
-            pos: [x, y, z],
-            normal: [-0.08 * u, Math.sin(wrapAngle), s * Math.cos(wrapAngle)],
-            halfThick,
-          }
-        },
-      }),
+    // (3) Deltoids — multipennate anterior, acromial & posterior 3-head shoulder cap
+    registerMusclePair(
+      'deltoids',
+      4,
+      uaLNode,
+      uaRNode,
+      { tendonProx: 0.10, tendonDist: 0.18, pennation: 0.42, striationFreq: 15 },
+      s =>
+        createSculptedFanGeometry({
+          uSteps: 18,
+          wSteps: 16,
+          evalSurface: (u, w) => {
+            const x = -0.030 + u * 0.174
+            const wrapAngle = w * 1.22 * (1 - 0.40 * u)
+            const rCap = 0.050 * (1 - 0.44 * u * u)
+            const y = Math.sin(wrapAngle) * rCap
+            const z = s * (0.012 + Math.cos(wrapAngle) * rCap)
+            const threeHeads = 1 + 0.15 * Math.cos(w * Math.PI * 2)
+            const halfThick = 0.016 * Math.sin(Math.PI * (0.12 + 0.82 * u)) * (1 - 0.42 * w * w) * threeHeads
+            return {
+              pos: [x, y, z],
+              normal: [-0.08 * u, Math.sin(wrapAngle), s * Math.cos(wrapAngle)],
+              halfThick,
+            }
+          },
+        }),
     )
 
-    // (4) Biceps brachial (biceps_L / biceps_R) — two-headed fusiform anterior upper-arm belly (+Y)
-    registerMusclePair('biceps', 6, uaLNode, uaRNode, s =>
-      createSculptedBellyGeometry({
-        uSteps: 20,
-        vSteps: 16,
-        spine: u => [0.042 + u * 0.242, 0.024 + 0.008 * Math.sin(Math.PI * u), s * 0.003],
-        radii: u => {
-          const belly = Math.exp(-Math.pow((u - 0.54) / 0.34, 2))
-          return [0.016 + 0.013 * belly, 0.020 + 0.014 * belly]
-        },
-        lobeMod: (_u, th) => 1 - 0.06 * Math.pow(Math.cos(th), 2) * Math.cos(2 * th),
-      }),
+    // (4) Biceps brachii — parallel fusiform long & short heads with longitudinal cleft + distal tendon
+    registerMusclePair(
+      'biceps',
+      6,
+      uaLNode,
+      uaRNode,
+      { tendonProx: 0.14, tendonDist: 0.20, pennation: 0.04, striationFreq: 20 },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 24,
+          vSteps: 20,
+          spine: u => [0.038 + u * 0.252, 0.025 + 0.009 * Math.sin(Math.PI * u), s * 0.003],
+          radii: u => {
+            const belly = Math.exp(-Math.pow((u - 0.53) / 0.31, 2))
+            return [0.012 + 0.017 * belly, 0.015 + 0.019 * belly]
+          },
+          lobeMod: (u, th) => {
+            const twoHeadSulcus = 1 - 0.12 * Math.exp(-Math.pow(Math.sin(th), 2) / 0.14) * Math.sin(Math.PI * u)
+            return twoHeadSulcus
+          },
+        }),
     )
 
-    // (5) Triceps brachial (triceps_L / triceps_R) — 3-head horseshoe posterior upper-arm belly (-Y)
-    registerMusclePair('triceps', 8, uaLNode, uaRNode, s =>
-      createSculptedBellyGeometry({
-        uSteps: 20,
-        vSteps: 16,
-        spine: u => [0.034 + u * 0.256, -0.025 - 0.007 * Math.sin(Math.PI * u * 0.85), -s * 0.002],
-        radii: u => {
-          // High horseshoe belly (u ~ 0.42) tapering into flat distal olecranon tendon (u > 0.75)
-          const horseshoe = Math.exp(-Math.pow((u - 0.42) / 0.30, 2))
-          return [0.014 + 0.015 * horseshoe, 0.022 + 0.016 * horseshoe]
-        },
-        lobeMod: (u, th) => (u < 0.68 ? 1 + 0.08 * Math.cos(2 * th) : 1),
-      }),
+    // (4b) Synergistic Forearm Flexors & Brachioradialis (EVF catch wrist/paddle anchor, linked to biceps + pecs)
+    registerMusclePair(
+      'biceps',
+      6,
+      faLNode,
+      faRNode,
+      {
+        tendonProx: 0.08,
+        tendonDist: 0.34,
+        pennation: 0.18,
+        striationFreq: 16,
+        secondaryBaseIdx: 2,
+        secondaryWeight: 0.30,
+      },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 20,
+          vSteps: 16,
+          spine: u => [0.012 + u * 0.236, 0.014 * (1 - 0.62 * u), -s * 0.004 * (1 - u)],
+          radii: u => {
+            const brBelly = Math.exp(-Math.pow((u - 0.28) / 0.26, 2))
+            return [0.008 + 0.015 * brBelly, 0.010 + 0.017 * brBelly]
+          },
+          lobeMod: (u, th) => (u < 0.62 ? 1 + 0.07 * Math.cos(2 * th) : 1),
+        }),
     )
 
-    // (6) Gainage & obliques (core_L / core_R) — segmented Rectus abdominis + lateral Oblique wrap on midSpineNode
-    registerMusclePair('core', 10, midSpineNode, midSpineNode, s =>
-      createSculptedFanGeometry({
-        uSteps: 20,
-        wSteps: 14,
-        evalSurface: (u, w) => {
-          // Spans from pubic/iliac crest (-0.17m) to costal arch (+0.16m) around midSpineNode
-          const x = -0.165 + u * 0.33
-          const tLat = (w + 1) * 0.5 // 0 = linea alba midline, 1 = lateral external oblique flank
-          const z = s * (0.012 + tLat * 0.118)
-          const wrap = Math.min(1, tLat * 0.95)
-          const y = 0.066 * Math.cos(wrap * 1.12)
-          // 3 tendinous intersections on medial rectus portion
-          const rectusSeg = (1 - tLat) * 0.16 * Math.cos(u * Math.PI * 6)
-          const halfThick = (0.013 - 0.003 * tLat) * (1 + rectusSeg) * (1 - 0.38 * w * w)
-          return {
-            pos: [x, y, z],
-            normal: [0, Math.cos(wrap * 1.12), s * Math.sin(wrap * 1.12)],
-            halfThick,
-          }
-        },
-      }),
+    // (5) Triceps brachii — 3-head lateral/long/medial horseshoe framing flat olecranon tendon sheet
+    registerMusclePair(
+      'triceps',
+      8,
+      uaLNode,
+      uaRNode,
+      { tendonProx: 0.11, tendonDist: 0.28, pennation: 0.30, striationFreq: 18 },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 24,
+          vSteps: 20,
+          spine: u => [0.030 + u * 0.264, -0.025 - 0.008 * Math.sin(Math.PI * u * 0.82), -s * 0.002],
+          radii: u => {
+            const horseshoe = Math.exp(-Math.pow((u - 0.40) / 0.28, 2))
+            return [0.011 + 0.018 * horseshoe, 0.017 + 0.020 * horseshoe]
+          },
+          lobeMod: (u, th) => (u < 0.66 ? 1 + 0.13 * Math.cos(2 * th) : 1 - 0.15 * Math.abs(Math.cos(th))),
+        }),
     )
 
-    // (7) Grand fessier (glutes_L / glutes_R) — sculpted posterior-lateral pelvic extensor volume (-Y, +-Z)
-    registerMusclePair('glutes', 12, pelvisNode, pelvisNode, s =>
-      createSculptedFanGeometry({
-        uSteps: 16,
-        wSteps: 14,
-        evalSurface: (u, w) => {
-          // u=0: sacral/iliac dorsal crest (+X); u=1: gluteal tuberosity / iliotibial tract (-X, lateral)
-          const x = 0.065 - u * 0.175 + w * 0.025 * (1 - u)
-          const z = s * (0.024 + u * 0.086 + w * 0.048 * (1 - 0.35 * u))
-          const lat = Math.min(1, Math.abs(z) / 0.135)
-          const dome = Math.sin(Math.PI * u) * (1 - 0.35 * w * w)
-          const y = -0.056 - 0.024 * dome + 0.028 * Math.pow(lat, 1.6)
-          const halfThick = (0.018 + 0.012 * dome) * (1 - 0.45 * w * w)
-          return {
-            pos: [x, y, z],
-            normal: [-0.14, -Math.cos(lat * 0.8), s * Math.sin(lat * 0.8)],
-            halfThick,
-          }
-        },
-      }),
+    // (5b) Synergistic Forearm Extensors (wrist stabilization during recovery & entry, linked to triceps + deltoids)
+    registerMusclePair(
+      'triceps',
+      8,
+      faLNode,
+      faRNode,
+      {
+        tendonProx: 0.08,
+        tendonDist: 0.36,
+        pennation: 0.16,
+        striationFreq: 16,
+        secondaryBaseIdx: 4,
+        secondaryWeight: 0.35,
+      },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 20,
+          vSteps: 16,
+          spine: u => [0.014 + u * 0.232, -0.013 * (1 - 0.60 * u), s * 0.005 * (1 - u)],
+          radii: u => {
+            const extBelly = Math.exp(-Math.pow((u - 0.30) / 0.25, 2))
+            return [0.007 + 0.012 * extBelly, 0.009 + 0.014 * extBelly]
+          },
+        }),
     )
 
-    // (8) Quadriceps (quads_L / quads_R) — 3-head Rectus femoris + Vastus lateralis + Vastus medialis teardrop (+Y)
-    registerMusclePair('quads', 14, thLNode, thRNode, s =>
-      createSculptedBellyGeometry({
-        uSteps: 22,
-        vSteps: 18,
-        spine: u => [-0.028 - u * 0.368, 0.032 + 0.010 * Math.sin(Math.PI * u), s * 0.004],
-        radii: u => {
-          const rfBelly = Math.exp(-Math.pow((u - 0.46) / 0.36, 2))
-          const vmoDistal = 0.25 * Math.exp(-Math.pow((u - 0.76) / 0.16, 2))
-          return [0.022 + 0.020 * (rfBelly + vmoDistal), 0.032 + 0.022 * (rfBelly + vmoDistal)]
-        },
-        lobeMod: (u, th) => 1 + 0.09 * Math.cos(3 * th) * Math.sin(Math.PI * u),
-      }),
+    // (6) Core & obliques — metameric Rectus abdominis (with tendinous intersections) + diagonal External obliques
+    registerMusclePair(
+      'core',
+      10,
+      midSpineNode,
+      midSpineNode,
+      { tendonProx: 0.08, tendonDist: 0.08, pennation: 0.34, striationFreq: 14, intersections: 3 },
+      s =>
+        createSculptedFanGeometry({
+          uSteps: 24,
+          wSteps: 16,
+          evalSurface: (u, w) => {
+            const x = -0.168 + u * 0.336
+            const tLat = (w + 1) * 0.5
+            const z = s * (0.010 + tLat * 0.122)
+            const wrap = Math.min(1, tLat * 0.95)
+            const y = 0.068 * Math.cos(wrap * 1.12)
+            const rectusSeg = (1 - tLat) * 0.19 * Math.cos(u * Math.PI * 6)
+            const halfThick = (0.014 - 0.003 * tLat) * (1 + rectusSeg) * (1 - 0.36 * w * w)
+            return {
+              pos: [x, y, z],
+              normal: [0, Math.cos(wrap * 1.12), s * Math.sin(wrap * 1.12)],
+              halfThick,
+            }
+          },
+        }),
     )
 
-    // (9) Ischio-jambiers (hamstrings_L / hamstrings_R) — dual-belly Biceps femoris + Semitendinosus (-Y)
-    registerMusclePair('hamstrings', 16, thLNode, thRNode, s =>
-      createSculptedBellyGeometry({
-        uSteps: 20,
-        vSteps: 16,
-        spine: u => [-0.048 - u * 0.348, -0.030 - 0.008 * Math.sin(Math.PI * u), -s * 0.002],
-        radii: u => {
-          const belly = Math.exp(-Math.pow((u - 0.48) / 0.34, 2))
-          return [0.018 + 0.017 * belly, 0.026 + 0.019 * belly]
-        },
-        lobeMod: (_u, th) => 1 + 0.08 * Math.cos(2 * th),
-      }),
+    // (7) Gluteus maximus & medius — coarse-fascicle pelvic extensor sweeping into iliotibial aponeurosis
+    registerMusclePair(
+      'glutes',
+      12,
+      pelvisNode,
+      pelvisNode,
+      { tendonProx: 0.12, tendonDist: 0.20, pennation: 0.18, striationFreq: 14 },
+      s =>
+        createSculptedFanGeometry({
+          uSteps: 18,
+          wSteps: 16,
+          evalSurface: (u, w) => {
+            const x = 0.068 - u * 0.182 + w * 0.026 * (1 - u)
+            const z = s * (0.022 + u * 0.090 + w * 0.050 * (1 - 0.35 * u))
+            const lat = Math.min(1, Math.abs(z) / 0.138)
+            const dome = Math.sin(Math.PI * u) * (1 - 0.32 * w * w)
+            const y = -0.058 - 0.026 * dome + 0.030 * Math.pow(lat, 1.55)
+            const halfThick = (0.019 + 0.013 * dome) * (1 - 0.42 * w * w)
+            return {
+              pos: [x, y, z],
+              normal: [-0.14, -Math.cos(lat * 0.8), s * Math.sin(lat * 0.8)],
+              halfThick,
+            }
+          },
+        }),
     )
 
-    // (10) Mollets (calves_L / calves_R) — twin-head Gastrocnemius + Soleus tapering into Achilles tendon (-Y)
-    registerMusclePair('calves', 18, shkLNode, shkRNode, _s =>
-      createSculptedBellyGeometry({
-        uSteps: 22,
-        vSteps: 16,
-        spine: u => [-0.024 - u * 0.362, -0.022 - 0.012 * Math.exp(-Math.pow((u - 0.32) / 0.24, 2)), 0],
-        radii: u => {
-          // High twin gastrocnemius heads at u ~ 0.30, tapering to slender Achilles tendon for u > 0.65
-          const gastroc = Math.exp(-Math.pow((u - 0.30) / 0.23, 2))
-          const soleus = 0.45 * Math.exp(-Math.pow((u - 0.52) / 0.25, 2))
-          return [0.010 + 0.021 * (gastroc + soleus), 0.012 + 0.025 * (gastroc + soleus)]
-        },
-        lobeMod: (u, th) => (u < 0.58 ? 1 + 0.10 * Math.cos(2 * th) : 1),
-      }),
+    // (8) Quadriceps — bipennate Rectus femoris + sweeping Vastus lateralis + distal medial VMO teardrop
+    registerMusclePair(
+      'quads',
+      14,
+      thLNode,
+      thRNode,
+      { tendonProx: 0.10, tendonDist: 0.17, pennation: 0.38, striationFreq: 20 },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 26,
+          vSteps: 20,
+          spine: u => [-0.024 - u * 0.376, 0.033 + 0.011 * Math.sin(Math.PI * u), s * 0.004],
+          radii: u => {
+            const rfBelly = Math.exp(-Math.pow((u - 0.44) / 0.34, 2))
+            const vmoDistal = 0.32 * Math.exp(-Math.pow((u - 0.74) / 0.15, 2))
+            return [0.017 + 0.024 * (rfBelly + vmoDistal), 0.026 + 0.027 * (rfBelly + vmoDistal)]
+          },
+          lobeMod: (u, th) => 1 + 0.12 * Math.cos(3 * th) * Math.sin(Math.PI * u),
+        }),
+    )
+
+    // (9) Hamstrings — divided lateral Biceps femoris & medial Semitendinosus bellies
+    registerMusclePair(
+      'hamstrings',
+      16,
+      thLNode,
+      thRNode,
+      { tendonProx: 0.14, tendonDist: 0.20, pennation: 0.20, striationFreq: 18 },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 24,
+          vSteps: 18,
+          spine: u => [-0.044 - u * 0.354, -0.031 - 0.009 * Math.sin(Math.PI * u), -s * 0.002],
+          radii: u => {
+            const belly = Math.exp(-Math.pow((u - 0.48) / 0.32, 2))
+            return [0.014 + 0.020 * belly, 0.021 + 0.023 * belly]
+          },
+          lobeMod: (u, th) => 1 + 0.11 * Math.cos(2 * th) * Math.sin(Math.PI * u),
+        }),
+    )
+
+    // (10) Calves — asymmetrical Medial & Lateral Gastrocnemius twin heads + Soleus + long Achilles tendon
+    registerMusclePair(
+      'calves',
+      18,
+      shkLNode,
+      shkRNode,
+      { tendonProx: 0.08, tendonDist: 0.36, pennation: 0.36, striationFreq: 18 },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 26,
+          vSteps: 20,
+          spine: u => [-0.020 - u * 0.372, -0.021 - 0.014 * Math.exp(-Math.pow((u - 0.31) / 0.22, 2)), 0],
+          radii: u => {
+            const gastroc = Math.exp(-Math.pow((u - 0.29) / 0.21, 2))
+            const soleus = 0.46 * Math.exp(-Math.pow((u - 0.50) / 0.22, 2))
+            return [0.008 + 0.023 * (gastroc + soleus), 0.009 + 0.028 * (gastroc + soleus)]
+          },
+          lobeMod: (u, th) =>
+            u < 0.58 ? 1 + 0.14 * Math.cos(2 * th - s * 0.18) : 1 - 0.12 * Math.cos(2 * th),
+        }),
+    )
+
+    // (10b) Synergistic Tibialis Anterior (anterolateral shin stabilizer during kick & wall plant)
+    registerMusclePair(
+      'calves',
+      18,
+      shkLNode,
+      shkRNode,
+      {
+        tendonProx: 0.08,
+        tendonDist: 0.32,
+        pennation: 0.22,
+        striationFreq: 14,
+        secondaryBaseIdx: 14,
+        secondaryWeight: 0.42,
+      },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 20,
+          vSteps: 14,
+          spine: u => [-0.028 - u * 0.338, 0.016 * (1 - 0.55 * u), s * 0.009 * (1 - 0.4 * u)],
+          radii: u => {
+            const tibBelly = Math.exp(-Math.pow((u - 0.34) / 0.27, 2))
+            return [0.007 + 0.011 * tibBelly, 0.008 + 0.012 * tibBelly]
+          },
+        }),
     )
 
     // ========================================================================
@@ -1191,6 +1470,9 @@ export default function SwimmerWebGL({
       shellMat.opacity = isDark ? 0.11 : 0.12
       capMat.color.setHex(isDark ? 0x2b3038 : 0x47505e)
       goggleLensMat.color.setHex(isDark ? 0x162430 : 0x2a3b4c)
+      for (let i = 0; i < muscleMeshes.length; i++) {
+        muscleMeshes[i].uniforms.uTendonColor.value.setHex(isDark ? 0x9aa4b2 : 0xdad5ca)
+      }
       needsRenderRef.current = true
     }
     const themeObs = new MutationObserver(syncTheme)
@@ -1317,12 +1599,17 @@ export default function SwimmerWebGL({
         vertebraeMeshes[i].quaternion.slerpQuaternions(qPelvis, qThorax, t)
       }
 
-      // Update 20 muscle materials: honest activation color + uncertainty desaturation/opacity + spotlight + presence fade
+      // Update muscle materials: striated belly + collagenous tendons + uncertainty desaturation + spotlight
       const occMult = s.occluded ? 0.84 : 1.0
       for (let i = 0; i < muscleMeshes.length; i++) {
         const entry = muscleMeshes[i]
-        const act = s.muscles20[entry.pairIndex] ?? 0
+        const primAct = s.muscles20[entry.pairIndex] ?? 0
+        const secAct =
+          entry.secondaryIndex !== undefined ? (s.muscles20[entry.secondaryIndex] ?? 0) : primAct
+        const wSec = entry.secondaryWeight ?? 0
+        const act = (1 - wSec) * primAct + wSec * secAct
         const unc = s.unc20[entry.pairIndex] ?? 0
+        entry.uniforms.uActivation.value = act
         const { r, g, b, alpha } = muscleThermalRgba(act, unc, isDark)
         const mat = entry.mesh.material
 
@@ -1332,7 +1619,7 @@ export default function SwimmerWebGL({
         if (isSpot && !isMine) {
           mat.color.setRGB(isDark ? 0.24 : 0.62, isDark ? 0.27 : 0.65, isDark ? 0.31 : 0.70)
           mat.emissive.setRGB(0, 0, 0)
-          mat.opacity = 0.26 * fadeAlpha * occMult
+          mat.opacity = 0.24 * fadeAlpha * occMult
           entry.mesh.renderOrder = 2
         } else {
           tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
@@ -1344,14 +1631,14 @@ export default function SwimmerWebGL({
             tmpColor.lerp(isDark ? depthTintDark : depthTintLight, fogW)
           }
           mat.color.copy(tmpColor)
-          const glow = isMine ? 0.26 : Math.max(0, (act - 0.42) * 0.24 * (1 - 0.7 * unc))
+          const glow = isMine ? 0.26 : Math.max(0, (act - 0.40) * 0.26 * (1 - 0.7 * unc))
           mat.emissive.copy(tmpColor).multiplyScalar(glow * fadeAlpha)
           mat.opacity = (isMine ? 0.99 : alpha) * fadeAlpha * occMult
           entry.mesh.renderOrder = isMine ? 3 : 2
         }
 
-        // Subtle physiological contraction bulge on fusiform limb bellies
-        const bulge = 1 + 0.12 * act
+        // Physiological isometric/concentric belly radial expansion on activation
+        const bulge = 1 + 0.14 * act
         entry.mesh.scale.set(1, entry.baseScaleY * bulge, entry.baseScaleZ * bulge)
       }
 
@@ -1584,26 +1871,36 @@ export default function SwimmerWebGL({
     spotIdx >= 0 && sample
       ? Math.round(0.5 * ((sample.unc20[spotIdx * 2] ?? 0) + (sample.unc20[spotIdx * 2 + 1] ?? 0)) * 100)
       : 0
+  const spotFiber =
+    spotMeta && sample
+      ? evaluateFiberRecruitment(
+          spotMeta,
+          sample.muscles20[spotIdx * 2] ?? 0,
+          sample.muscles20[spotIdx * 2 + 1] ?? 0,
+          sample.phase,
+        )
+      : null
 
   return (
     <div
       ref={containerRef}
       className={`swim-v5-webgl${isDragging ? ' is-dragging' : ''}`}
       role="img"
-      aria-label="Modèle anatomique 3D interactif WebGL2 (glisser pour orbiter, double-clic pour réinitialiser)"
+      aria-label="Interactive 3D anatomical WebGL2 model (drag to orbit, scroll to zoom, double-click to reset)"
     >
       {!isPresent && sample && (
         <div className="swim-v5-webgl-hud is-absent">
-          <span>Hors champ</span>
+          <span>Out of frame</span>
         </div>
       )}
       {isPresent && spotMeta && sample && (
         <div className="swim-v5-webgl-hud">
           <span>{spotMeta.label}</span>
           <b>
-            G {spotL}% · D {spotR}%
+            L {spotL}% · R {spotR}%
           </b>
           {spotUnc > 0 && <em>±{spotUnc}%</em>}
+          {spotFiber && <i className={`swim-v5-hud-fiber is-${spotFiber.dominant}`}>{spotFiber.shortBadge}</i>}
         </div>
       )}
       {isPresent && (
