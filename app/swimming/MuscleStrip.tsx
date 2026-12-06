@@ -1,5 +1,6 @@
 'use client'
 
+import { memo } from 'react'
 import {
   MUSCLE_GROUPS_V5,
   TOTAL_SWIM_DISTANCE_M,
@@ -9,9 +10,9 @@ import {
   muscleThermalCss,
   type CardiacVolumeSummaryV5,
   type MuscleStimulusSummaryV5,
-  type SpotlightTargetIdV5,
   type Swm5Sample,
 } from './sessionV5'
+import { spotlightStoreV5, useSpotlightV5 } from './spotlightStore'
 
 export interface MuscleStripProps {
   sample: Swm5Sample | null
@@ -21,9 +22,6 @@ export interface MuscleStripProps {
   currentCadenceSpm: number
   sessionTimeS: number
   activeLoop: number
-  highlightedMuscle: SpotlightTargetIdV5 | null
-  lockedMuscle: SpotlightTargetIdV5 | null
-  onHighlightMuscle: (id: SpotlightTargetIdV5 | null, locked?: boolean) => void
 }
 
 /** Map live BPM onto the 4-zone intensity-of-volume bar [0..100%] so the live needle lands inside its active zone. */
@@ -45,7 +43,7 @@ function mapBpmToZoneBarPct(bpm: number, zones: CardiacVolumeSummaryV5['zones'])
   return z2Pct + z3Pct + z4Pct + u * z5Pct
 }
 
-export default function MuscleStrip({
+function MuscleStripInner({
   sample,
   stimulusSummary,
   cardiacSummary,
@@ -53,14 +51,14 @@ export default function MuscleStrip({
   currentCadenceSpm,
   sessionTimeS,
   activeLoop,
-  highlightedMuscle,
-  lockedMuscle,
-  onHighlightMuscle,
 }: MuscleStripProps) {
+  const { active: highlightedMuscle, locked: lockedMuscle } = useSpotlightV5()
   const isPresent = Boolean(sample?.present)
+  const inCameraZone = Boolean(sample?.inCameraZone)
+  const isContinuation = isPresent && !inCameraZone
   const canInteract = isPresent || Boolean(stimulusSummary)
 
-  // Approximate off-screen (5.5..18 m far pool) bilateral freestyle recruitment from live Oura HR & cadence
+  // Approximate off-screen (5.5..18 m far pool) bilateral freestyle recruitment when no SWM5 frame is active
   const offscreenEst =
     !isPresent && stimulusSummary
       ? estimateOffscreenOuraState(stimulusSummary, activeLoop, sessionTimeS, currentBpm, currentCadenceSpm)
@@ -80,34 +78,34 @@ export default function MuscleStrip({
         <div className="swim-v5-kicker-group">
           <span className="swim-v5-kicker">
             CARDIAC &amp; MUSCLE STIMULATION
-            {!isPresent ? ' · 5.5–18 M OURA EST.' : ''}
+            {isContinuation ? ' · 5.5–18 M CONT.' : !isPresent ? ' · 5.5–18 M OURA' : ''}
           </span>
           <span className="swim-v5-fiber-legend" aria-hidden="true">
             <span>
               <i className="is-typeI" />
-              Type I (Slow Ox.)
+              Type I (Ox.)
             </span>
             <span>
               <i className="is-typeIIa" />
-              Type IIa (Fast Ox.)
+              Type IIa (FOG)
             </span>
             <span>
               <i className="is-typeIIx" />
-              Type IIx (Fast Glyc.)
+              Type IIx (Glyc.)
             </span>
           </span>
         </div>
 
         <div className="swim-v5-section-actions">
-          {highlightedMuscle && (
-            <button
-              type="button"
-              className="swim-v5-reset-chip"
-              onClick={() => onHighlightMuscle(null, false)}
-            >
-              Show all
-            </button>
-          )}
+          <button
+            type="button"
+            className={`swim-v5-reset-chip${lockedMuscle ? '' : ' is-hidden'}`}
+            tabIndex={lockedMuscle ? 0 : -1}
+            aria-hidden={!lockedMuscle}
+            onClick={() => spotlightStoreV5.clearAll()}
+          >
+            Unlock
+          </button>
           {stimulusSummary && (
             <span
               className="swim-v5-vol-total"
@@ -127,16 +125,9 @@ export default function MuscleStrip({
         type="button"
         className={`swim-v5-heart-card${isHeartActive ? ' is-active' : ''}`}
         aria-pressed={isHeartLocked}
-        onMouseEnter={() => {
-          if (!lockedMuscle) onHighlightMuscle('heart', false)
-        }}
-        onMouseLeave={() => {
-          if (!lockedMuscle) onHighlightMuscle(null, false)
-        }}
-        onClick={() => {
-          if (isHeartLocked) onHighlightMuscle(null, false)
-          else onHighlightMuscle('heart', true)
-        }}
+        onMouseEnter={() => spotlightStoreV5.setHovered('heart')}
+        onMouseLeave={() => spotlightStoreV5.setHovered(null)}
+        onClick={() => spotlightStoreV5.toggleLock('heart')}
       >
         <div className="swim-v5-mrow-top">
           <div className="swim-v5-mtitle">
@@ -268,18 +259,17 @@ export default function MuscleStrip({
             <button
               key={m.id}
               type="button"
-              className={`swim-v5-mrow${isActive ? ' is-active' : ''}${!isPresent ? ' is-oura-est' : ''}`}
+              className={`swim-v5-mrow${isActive ? ' is-active' : ''}${!inCameraZone ? ' is-oura-est' : ''}`}
               aria-pressed={isLocked}
               onMouseEnter={() => {
-                if (canInteract && !lockedMuscle) onHighlightMuscle(m.id, false)
+                if (canInteract) spotlightStoreV5.setHovered(m.id)
               }}
               onMouseLeave={() => {
-                if (canInteract && !lockedMuscle) onHighlightMuscle(null, false)
+                if (canInteract) spotlightStoreV5.setHovered(null)
               }}
               onClick={() => {
                 if (!canInteract) return
-                if (isLocked) onHighlightMuscle(null, false)
-                else onHighlightMuscle(m.id, true)
+                spotlightStoreV5.toggleLock(m.id)
               }}
             >
               <div className="swim-v5-mrow-top">
@@ -289,21 +279,30 @@ export default function MuscleStrip({
                     className={`swim-v5-fiber-pill is-${hasLiveOrEst ? liveFiber.dominant : 'idle'}`}
                     title={
                       hasLiveOrEst
-                        ? `${liveFiber.detail}${!isPresent ? ' (approximated from Oura HR & cadence in 5.5–18 m pool)' : ''} · Full-session share: ${pctI}% Type I, ${pctIIa}% Type IIa, ${pctIIx}% Type IIx`
+                        ? `${liveFiber.detail}${!inCameraZone ? ' (5.5–18 m standard-swim continuation + Oura HR)' : ''} · Full-session share: ${pctI}% Type I, ${pctIIa}% Type IIa, ${pctIIx}% Type IIx`
                         : `Full-session stimulated fiber share: ${pctI}% Type I, ${pctIIa}% Type IIa, ${pctIIx}% Type IIx`
                     }
                   >
-                    {hasLiveOrEst ? liveFiber.shortBadge : `I ${pctI}% · IIa ${pctIIa}% · IIx ${pctIIx}%`}
+                    {hasLiveOrEst ? liveFiber.shortBadge : `I ${pctI}% · IIa ${pctIIa}%`}
                   </span>
                 </div>
 
                 <span className="swim-v5-mvals">
-                  {isPresent ? (
+                  {isPresent && inCameraZone ? (
                     <>
                       <b>
                         L {String(pctL).padStart(2, '\u2007')} · R {String(pctR).padStart(2, '\u2007')}%
                       </b>
-                      {pctUnc > 0 && <em>±{pctUnc}%</em>}
+                      <em style={{ visibility: pctUnc > 0 ? 'visible' : 'hidden' }}>
+                        ±{String(pctUnc).padStart(2, '\u2007')}%
+                      </em>
+                    </>
+                  ) : isContinuation ? (
+                    <>
+                      <b>
+                        ~L {String(pctL).padStart(2, '\u2007')} · R {String(pctR).padStart(2, '\u2007')}%
+                      </b>
+                      <em>Cont.</em>
                     </>
                   ) : offscreenEst ? (
                     <>
@@ -326,12 +325,12 @@ export default function MuscleStrip({
                     <div
                       className="swim-v5-mfill"
                       style={{
-                        width: `${Math.max(0, Math.min(100, instL * 100)).toFixed(1)}%`,
+                        transform: `scaleX(${Math.max(0, Math.min(1, instL)).toFixed(3)})`,
                         backgroundColor: muscleThermalCss(instL, uncL),
                       }}
                     />
                   )}
-                  {isPresent && uncL > 0.01 && (
+                  {isPresent && inCameraZone && uncL > 0.01 && (
                     <div
                       className="swim-v5-munc"
                       style={{
@@ -348,12 +347,12 @@ export default function MuscleStrip({
                     <div
                       className="swim-v5-mfill"
                       style={{
-                        width: `${Math.max(0, Math.min(100, instR * 100)).toFixed(1)}%`,
+                        transform: `scaleX(${Math.max(0, Math.min(1, instR)).toFixed(3)})`,
                         backgroundColor: muscleThermalCss(instR, uncR),
                       }}
                     />
                   )}
-                  {isPresent && uncR > 0.01 && (
+                  {isPresent && inCameraZone && uncR > 0.01 && (
                     <div
                       className="swim-v5-munc"
                       style={{
@@ -396,3 +395,6 @@ export default function MuscleStrip({
     </section>
   )
 }
+
+const MuscleStrip = memo(MuscleStripInner)
+export default MuscleStrip

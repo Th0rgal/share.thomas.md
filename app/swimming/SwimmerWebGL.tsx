@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import {
   MUSCLE_GROUPS_V5,
@@ -13,6 +13,7 @@ import {
   type Swm5Sample,
   muscleThermalRgba,
 } from './sessionV5'
+import { spotlightStoreV5, useSpotlightV5 } from './spotlightStore'
 
 export interface SwimmerWebGLProps {
   /** Latest sampled SWM5 frame (used when paused/seeking and as fallback). */
@@ -23,10 +24,6 @@ export interface SwimmerWebGLProps {
   isPlaying: boolean
   /** Live Oura Ring 5 optical heart rate (bpm) driving 3D cardiac myocardium pulse & intensity. */
   currentBpm?: number | null
-  /** Currently spotlighted skeletal muscle group or 'heart' (synced bidirectionally with MuscleStrip). */
-  highlightedMuscle: SpotlightTargetIdV5 | null
-  /** Callback when user hovers or clicks a 3D muscle or cardiac mesh. */
-  onHighlightMuscle: (id: SpotlightTargetIdV5 | null, locked?: boolean) => void
 }
 
 const DEFAULT_ORBIT = {
@@ -150,14 +147,38 @@ function createSculptedBellyGeometry(opts: {
   }
 
   const ring = vSteps + 1
+  const iuMid = Math.max(1, Math.min(uSteps - 1, Math.floor(uSteps / 2)))
+  const [mcx, mcy, mcz] = samplePoint(iuMid / uSteps)
+  const a0 = iuMid * ring
+  const b0 = (iuMid + 1) * ring
+  const d0 = iuMid * ring + 1
+  const rxOut = verts[a0 * 3] - mcx
+  const ryOut = verts[a0 * 3 + 1] - -mcy
+  const rzOut = verts[a0 * 3 + 2] - mcz
+  const e1x = verts[b0 * 3] - verts[a0 * 3]
+  const e1y = verts[b0 * 3 + 1] - verts[a0 * 3 + 1]
+  const e1z = verts[b0 * 3 + 2] - verts[a0 * 3 + 2]
+  const e2x = verts[d0 * 3] - verts[a0 * 3]
+  const e2y = verts[d0 * 3 + 1] - verts[a0 * 3 + 1]
+  const e2z = verts[d0 * 3 + 2] - verts[a0 * 3 + 2]
+  const nx = e1y * e2z - e1z * e2y
+  const ny = e1z * e2x - e1x * e2z
+  const nz = e1x * e2y - e1y * e2x
+  const ccwIsOutward = nx * rxOut + ny * ryOut + nz * rzOut >= 0
+
   for (let iu = 0; iu < uSteps; iu++) {
     for (let iv = 0; iv < vSteps; iv++) {
       const a = iu * ring + iv
       const b = (iu + 1) * ring + iv
       const c = (iu + 1) * ring + (iv + 1)
       const d = iu * ring + (iv + 1)
-      indices.push(a, d, b)
-      indices.push(b, d, c)
+      if (ccwIsOutward) {
+        indices.push(a, b, d)
+        indices.push(b, c, d)
+      } else {
+        indices.push(a, d, b)
+        indices.push(b, d, c)
+      }
     }
   }
 
@@ -166,6 +187,7 @@ function createSculptedBellyGeometry(opts: {
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geom.setIndex(indices)
   geom.computeVertexNormals()
+  geom.computeBoundingSphere()
   return geom
 }
 
@@ -206,14 +228,38 @@ function createSculptedFanGeometry(opts: {
   }
 
   const stride = vRing + 1
+  const iuMid = Math.max(1, Math.min(uSteps - 1, Math.floor(uSteps / 2)))
+  const baseMid = opts.evalSurface(iuMid / uSteps, 0).pos
+  const a0 = iuMid * stride
+  const b0 = (iuMid + 1) * stride
+  const d0 = iuMid * stride + 1
+  const ox = verts[a0 * 3] - baseMid[0]
+  const oy = verts[a0 * 3 + 1] - -baseMid[1]
+  const oz = verts[a0 * 3 + 2] - baseMid[2]
+  const e1x = verts[b0 * 3] - verts[a0 * 3]
+  const e1y = verts[b0 * 3 + 1] - verts[a0 * 3 + 1]
+  const e1z = verts[b0 * 3 + 2] - verts[a0 * 3 + 2]
+  const e2x = verts[d0 * 3] - verts[a0 * 3]
+  const e2y = verts[d0 * 3 + 1] - verts[a0 * 3 + 1]
+  const e2z = verts[d0 * 3 + 2] - verts[a0 * 3 + 2]
+  const nx = e1y * e2z - e1z * e2y
+  const ny = e1z * e2x - e1x * e2z
+  const nz = e1x * e2y - e1y * e2x
+  const ccwIsOutward = nx * ox + ny * oy + nz * oz >= 0
+
   for (let iu = 0; iu < uSteps; iu++) {
     for (let ir = 0; ir < vRing; ir++) {
       const a = iu * stride + ir
       const b = (iu + 1) * stride + ir
       const c = (iu + 1) * stride + (ir + 1)
       const d = iu * stride + (ir + 1)
-      indices.push(a, d, b)
-      indices.push(b, d, c)
+      if (ccwIsOutward) {
+        indices.push(a, b, d)
+        indices.push(b, c, d)
+      } else {
+        indices.push(a, d, b)
+        indices.push(b, d, c)
+      }
     }
   }
 
@@ -222,7 +268,279 @@ function createSculptedFanGeometry(opts: {
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geom.setIndex(indices)
   geom.computeVertexNormals()
+  geom.computeBoundingSphere()
   return geom
+}
+
+/** Merge static indexed BufferGeometries into a single draw call (zero runtime overhead, disposes temporaries). */
+function mergeStaticGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let totalVerts = 0
+  let totalIdx = 0
+  for (const g of parts) {
+    totalVerts += g.getAttribute('position').count
+    const idx = g.getIndex()
+    totalIdx += idx ? idx.count : g.getAttribute('position').count
+  }
+  const posOut = new Float32Array(totalVerts * 3)
+  const normOut = new Float32Array(totalVerts * 3)
+  const uvOut = new Float32Array(totalVerts * 2)
+  const idxOut = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx)
+
+  let vCursor = 0
+  let iCursor = 0
+  for (const g of parts) {
+    const pos = g.getAttribute('position')
+    const norm = g.getAttribute('normal')
+    const uv = g.getAttribute('uv')
+    const nV = pos.count
+    posOut.set(pos.array as Float32Array, vCursor * 3)
+    if (norm) normOut.set(norm.array as Float32Array, vCursor * 3)
+    if (uv) uvOut.set(uv.array as Float32Array, vCursor * 2)
+    const idx = g.getIndex()
+    if (idx) {
+      const arr = idx.array
+      for (let k = 0; k < idx.count; k++) idxOut[iCursor + k] = arr[k] + vCursor
+      iCursor += idx.count
+    } else {
+      for (let k = 0; k < nV; k++) idxOut[iCursor + k] = k + vCursor
+      iCursor += nV
+    }
+    vCursor += nV
+    g.dispose()
+  }
+
+  const merged = new THREE.BufferGeometry()
+  merged.setAttribute('position', new THREE.BufferAttribute(posOut, 3))
+  merged.setAttribute('normal', new THREE.BufferAttribute(normOut, 3))
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvOut, 2))
+  merged.setIndex(new THREE.BufferAttribute(idxOut, 1))
+  merged.computeBoundingSphere()
+  return merged
+}
+
+/**
+ * 1-draw-call anatomical thoracic skeleton: Sternum (manubrium/body/xiphoid) + 10 pairs of costal rib arcs
+ * (leaving genuine intercostal windows over the beating 3D Heart!) + S-curved clavicles + dorsal scapulae.
+ */
+function buildThoracicSkeletonGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+
+  // 1) Sternum (manubrium + sternal body + xiphoid process)
+  parts.push(
+    createSculptedBellyGeometry({
+      uSteps: 12,
+      vSteps: 12,
+      spine: u => [-0.012 - u * 0.186, 0.074 - 0.006 * u, 0],
+      radii: u => [0.0065, 0.020 * (1 - 0.42 * u) * (1 + 0.22 * Math.exp(-Math.pow((u - 0.12) / 0.14, 2)))],
+    }),
+  )
+
+  // 2) 10 bilateral costal rib pairs sweeping from thoracic spine around lateral chest to sternum / costal arch
+  for (let r = 0; r < 10; r++) {
+    const f = r / 9
+    const xPost = -0.018 - r * 0.0255
+    const xDrop = 0.034 + 0.016 * f
+    const zMax = 0.098 + 0.050 * Math.sin(Math.PI * Math.min(1, (r + 1.3) / 9.2))
+    const yDepth = 0.068 + 0.010 * Math.sin(Math.PI * f)
+    const zAnt = r <= 6 ? 0.017 : 0.020 + (r - 6) * 0.024
+    const yAnt = r <= 6 ? 0.072 : 0.070 - (r - 6) * 0.011
+    for (const s of [-1, 1] as const) {
+      parts.push(
+        createSculptedBellyGeometry({
+          uSteps: 16,
+          vSteps: 8,
+          spine: u => {
+            const ang = u * Math.PI
+            const x = xPost - xDrop * Math.sin(ang * 0.78) - 0.012 * u
+            const y =
+              -0.068 * Math.cos(ang) +
+              (yAnt - 0.068) * Math.pow(u, 2.2) +
+              0.006 * Math.sin(ang) * (yDepth / 0.07)
+            const z = s * (0.018 * (1 - u) + zAnt * u + (zMax - 0.018) * Math.pow(Math.sin(ang), 0.78))
+            return [x, y, z]
+          },
+          radii: () => [0.0052, 0.0038],
+        }),
+      )
+    }
+  }
+
+  // 3) S-curved Clavicles & Dorsal Scapular Blades + Scapular Spines
+  for (const s of [-1, 1] as const) {
+    parts.push(
+      createSculptedBellyGeometry({
+        uSteps: 14,
+        vSteps: 10,
+        spine: u => [
+          -0.014 + 0.016 * u + 0.012 * Math.sin(Math.PI * u * 2),
+          0.068 * (1 - u) - 0.008 * u + 0.014 * Math.sin(Math.PI * u * 2),
+          s * (0.018 + u * (STD_SEG_FALLBACK.sh_half_w - 0.018)),
+        ],
+        radii: () => [0.0068, 0.0062],
+      }),
+    )
+    parts.push(
+      createSculptedFanGeometry({
+        uSteps: 10,
+        wSteps: 8,
+        evalSurface: (u, w) => {
+          const x = -0.024 - 0.145 * (0.5 * (w + 1)) * (1 - 0.55 * u) - 0.022 * u
+          const z = s * (0.056 + u * 0.124)
+          const lat = Math.min(1, Math.abs(z) / 0.175)
+          const y = -0.075 + 0.022 * Math.pow(lat, 1.6)
+          const spineRidge = 1 + 1.4 * Math.exp(-Math.pow((w + 0.62) / 0.22, 2))
+          return { pos: [x, y, z], normal: [0, -1, s * 0.25], halfThick: 0.0038 * spineRidge }
+        },
+      }),
+    )
+  }
+
+  return mergeStaticGeometries(parts)
+}
+
+/**
+ * Chiral sculpted swimmer hand (concave volar palm cup + abducted radial thumb + 4 hydrodynamic finger rays).
+ * In forearm local coordinates: +X distal, +cy volar palm, -sideSign * Z radial (thumb) border.
+ */
+function buildChiralSwimmerHandGeom(sideSign: -1 | 1): THREE.BufferGeometry {
+  const L = STD_SEG_FALLBACK.hand // 0.184 m wrist -> middle fingertip
+  const parts: THREE.BufferGeometry[] = []
+
+  parts.push(
+    createSculptedBellyGeometry({
+      uSteps: 14,
+      vSteps: 16,
+      spine: u => [-0.008 + u * (L * 0.55), 0.003 * Math.sin(Math.PI * u), 0],
+      radii: u => {
+        const wEnv = 0.64 + 0.36 * Math.sin(Math.PI * Math.min(1, u * 1.15))
+        return [0.0125 * (1 - 0.28 * u), 0.042 * wEnv]
+      },
+      lobeMod: (u, th) =>
+        Math.cos(th) > 0 ? 1 - 0.18 * Math.cos(th) * Math.sin(Math.PI * u) : 1 + 0.06 * Math.cos(th * 3),
+    }),
+  )
+
+  parts.push(
+    createSculptedBellyGeometry({
+      uSteps: 12,
+      vSteps: 10,
+      spine: u => [
+        0.012 + u * (L * 0.47),
+        0.005 + 0.013 * Math.pow(u, 1.15),
+        -sideSign * (0.024 + u * 0.032),
+      ],
+      radii: u => {
+        const thenar = 1 + 0.55 * Math.exp(-Math.pow((u - 0.22) / 0.22, 2))
+        return [0.0072 * thenar * (1 - 0.35 * u), 0.0082 * thenar * (1 - 0.35 * u)]
+      },
+    }),
+  )
+
+  const fingers: readonly [number, number, number][] = [
+    [-0.027, 0.90, 0.0068],
+    [-0.009, 1.00, 0.0072],
+    [+0.009, 0.92, 0.0067],
+    [+0.026, 0.77, 0.0058],
+  ]
+  const xKnuckle = L * 0.46
+  for (const [zRadUln, lenFrac, rBase] of fingers) {
+    const fLen = L * lenFrac - xKnuckle
+    parts.push(
+      createSculptedBellyGeometry({
+        uSteps: 10,
+        vSteps: 8,
+        spine: u => [
+          xKnuckle + u * fLen,
+          0.002 + 0.010 * u * u,
+          sideSign * zRadUln * (1 - 0.08 * u),
+        ],
+        radii: u => [rBase * (1 - 0.38 * u), rBase * 1.06 * (1 - 0.34 * u)],
+      }),
+    )
+  }
+
+  return mergeStaticGeometries(parts)
+}
+
+/**
+ * Chiral anatomical foot (projecting calcaneus heel + hollowed medial arch + dorsal instep + 5-toe forefoot).
+ */
+function buildChiralSwimmerFootGeom(sideSign: -1 | 1): THREE.BufferGeometry {
+  const L = STD_SEG_FALLBACK.foot
+  const parts: THREE.BufferGeometry[] = []
+
+  parts.push(
+    createSculptedBellyGeometry({
+      uSteps: 18,
+      vSteps: 16,
+      spine: u => [
+        0.034 - u * (L * 0.86 + 0.034),
+        -0.011 * (1 - u) + 0.005 * Math.sin(Math.PI * u),
+        -sideSign * 0.004 * Math.sin(Math.PI * u),
+      ],
+      radii: u => {
+        const heel = 0.55 * Math.exp(-Math.pow((u - 0.14) / 0.15, 2))
+        const ball = 0.45 * Math.exp(-Math.pow((u - 0.82) / 0.18, 2))
+        return [
+          0.024 * (0.62 + heel + 0.25 * (1 - u)) * (1 - 0.42 * u),
+          0.036 * (0.66 + 0.22 * heel + ball),
+        ]
+      },
+      lobeMod: (u, th) => {
+        const isPlantar = Math.max(0, -Math.cos(th))
+        const isMedial = Math.max(0, sideSign * Math.sin(th))
+        const archHollow = 0.26 * isPlantar * isMedial * Math.exp(-Math.pow((u - 0.50) / 0.20, 2))
+        return 1 - archHollow
+      },
+    }),
+  )
+
+  const toes: readonly [number, number, number][] = [
+    [-0.026, 1.00, 0.0086],
+    [-0.011, 0.96, 0.0062],
+    [+0.002, 0.90, 0.0058],
+    [+0.014, 0.83, 0.0054],
+    [+0.025, 0.74, 0.0050],
+  ]
+  const xMtp = -L * 0.76
+  for (const [zMedLat, reach, rToe] of toes) {
+    const xTip = -L * reach
+    parts.push(
+      createSculptedBellyGeometry({
+        uSteps: 8,
+        vSteps: 8,
+        spine: u => [xMtp + u * (xTip - xMtp), -0.003 * (1 - u), sideSign * zMedLat],
+        radii: u => [rToe * (1 - 0.35 * u), rToe * 1.08 * (1 - 0.32 * u)],
+      }),
+    )
+  }
+
+  return mergeStaticGeometries(parts)
+}
+
+/**
+ * Anatomically contoured, joint-overlapping subcutaneous limb envelope (u extends [-0.07, 1.07] with smooth
+ * hemispherical caps so shoulder, elbow, wrist, hip, knee, and ankle silhouettes stay 100% continuous).
+ */
+function createContouredLimbShell(
+  dirSign: 1 | -1,
+  segLen: number,
+  profile: (u: number) => [number, number, number],
+): THREE.BufferGeometry {
+  return createSculptedBellyGeometry({
+    uSteps: 20,
+    vSteps: 18,
+    spine: u => {
+      const sU = -0.07 + u * 1.14
+      const [, , yOff] = profile(Math.max(0, Math.min(1, sU)))
+      return [dirSign * sU * segLen, yOff, 0]
+    },
+    radii: u => {
+      const sU = Math.max(0, Math.min(1, -0.07 + u * 1.14))
+      const [ry, rz] = profile(sU)
+      return [ry, rz]
+    },
+  })
 }
 
 /**
@@ -321,35 +639,108 @@ function createAnatomicalMuscleMaterial(opts: {
   return { mat, uniforms }
 }
 
-export default function SwimmerWebGL({
+const SwimmerHudOverlay = memo(function SwimmerHudOverlay({
+  sample,
+  currentBpm,
+}: {
+  sample: Swm5Sample | null
+  currentBpm?: number | null
+}) {
+  const { active: activeSpotState } = useSpotlightV5()
+  const isPresent = Boolean(sample?.present)
+  const inCam = Boolean(sample?.inCameraZone)
+  const activeSpotId = isPresent ? activeSpotState : null
+  const isHeartHud = activeSpotId === 'heart'
+  const liveCardiacHud = isHeartHud ? evaluateLiveCardiacState(currentBpm) : null
+  const spotMeta =
+    activeSpotId && activeSpotId !== 'heart' ? MUSCLE_GROUPS_V5.find(m => m.id === activeSpotId) : undefined
+  const spotIdx =
+    activeSpotId && activeSpotId !== 'heart' ? MUSCLE_GROUPS_V5.findIndex(m => m.id === activeSpotId) : -1
+  const spotL = spotIdx >= 0 && sample ? Math.round((sample.muscles20[spotIdx * 2] ?? 0) * 100) : 0
+  const spotR = spotIdx >= 0 && sample ? Math.round((sample.muscles20[spotIdx * 2 + 1] ?? 0) * 100) : 0
+  const spotUnc =
+    spotIdx >= 0 && sample
+      ? Math.round(0.5 * ((sample.unc20[spotIdx * 2] ?? 0) + (sample.unc20[spotIdx * 2 + 1] ?? 0)) * 100)
+      : 0
+  const spotFiber =
+    spotMeta && sample
+      ? evaluateFiberRecruitment(
+          spotMeta,
+          sample.muscles20[spotIdx * 2] ?? 0,
+          sample.muscles20[spotIdx * 2 + 1] ?? 0,
+          sample.phase,
+        )
+      : null
+
+  return (
+    <>
+      {!isPresent && sample && (
+        <div className="swim-v5-webgl-hud is-absent">
+          <span>Off-screen · 5.5–18 m pool (Oura HR est.)</span>
+        </div>
+      )}
+      {isPresent && !inCam && !activeSpotId && (
+        <div className="swim-v5-webgl-hud is-continuation">
+          <span>5.5–18 m continuation · Standard swim + Oura HR</span>
+        </div>
+      )}
+      {isPresent && isHeartHud && liveCardiacHud && (
+        <div className="swim-v5-webgl-hud">
+          <span>Heart · Cardiac myocardium</span>
+          <b>
+            {String(liveCardiacHud.bpm).padStart(3, '\u2007')} bpm · {String(liveCardiacHud.hrrPct).padStart(2, '\u2007')}% HRR
+          </b>
+          <i className={`swim-v5-hud-fiber is-${liveCardiacHud.zoneClass}`}>{liveCardiacHud.zoneShort}</i>
+        </div>
+      )}
+      {isPresent && spotMeta && sample && (
+        <div className="swim-v5-webgl-hud">
+          <span>{spotMeta.label}</span>
+          <b>
+            L {String(spotL).padStart(2, '\u2007')}% · R {String(spotR).padStart(2, '\u2007')}%
+          </b>
+          <em style={{ visibility: spotUnc > 0 ? 'visible' : 'hidden' }}>
+            ±{String(spotUnc).padStart(2, '\u2007')}%
+          </em>
+          {spotFiber && <i className={`swim-v5-hud-fiber is-${spotFiber.dominant}`}>{spotFiber.shortBadge}</i>}
+        </div>
+      )}
+      {isPresent && (
+        <div className="swim-v5-webgl-scale" aria-hidden="true">
+          <span>0%</span>
+          <i />
+          <span>100%</span>
+        </div>
+      )}
+    </>
+  )
+})
+
+function SwimmerWebGLInner({
   sample,
   getLiveSample,
   isPlaying,
   currentBpm,
-  highlightedMuscle,
-  onHighlightMuscle,
 }: SwimmerWebGLProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const latestSampleRef = useRef<Swm5Sample | null>(sample)
   const getLiveSampleRef = useRef(getLiveSample)
   const currentBpmRef = useRef<number>(currentBpm ?? 155)
-  const highlightedRef = useRef<SpotlightTargetIdV5 | null>(highlightedMuscle)
-  const hoveredRef = useRef<SpotlightTargetIdV5 | null>(null)
-  const lockedRef = useRef<boolean>(false)
-  const onHighlightRef = useRef(onHighlightMuscle)
   const isPlayingRef = useRef(isPlaying)
   const needsRenderRef = useRef(true)
 
-  const [hoveredMuscle, setHoveredMuscle] = useState<SpotlightTargetIdV5 | null>(null)
   const [isDragging, setIsDragging] = useState(false)
 
-  latestSampleRef.current = sample
+  if (latestSampleRef.current !== sample) {
+    latestSampleRef.current = sample
+    needsRenderRef.current = true
+  }
   getLiveSampleRef.current = getLiveSample
-  currentBpmRef.current = currentBpm ?? 155
-  highlightedRef.current = highlightedMuscle
-  onHighlightRef.current = onHighlightMuscle
+  if (currentBpmRef.current !== (currentBpm ?? 155)) {
+    currentBpmRef.current = currentBpm ?? 155
+    needsRenderRef.current = true
+  }
   isPlayingRef.current = isPlaying
-  needsRenderRef.current = true
 
   useEffect(() => {
     const container = containerRef.current
@@ -620,15 +1011,25 @@ export default function SwimmerWebGL({
     })
 
     const shellMat = new THREE.MeshPhysicalMaterial({
-      color: isDark ? 0x8a96a6 : 0x6b7685,
+      color: isDark ? 0x94a3b8 : 0x64748b,
       transparent: true,
-      opacity: isDark ? 0.11 : 0.12,
-      roughness: 0.42,
+      opacity: isDark ? 0.13 : 0.14,
+      roughness: 0.38,
       metalness: 0.0,
-      clearcoat: 0.2,
+      clearcoat: 0.25,
       depthWrite: false,
       side: THREE.FrontSide,
     })
+    shellMat.customProgramCacheKey = () => 'swim-v5-fresnel-shell-v1'
+    shellMat.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `#include <opaque_fragment>
+        float rimNdotV = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+        float rimShell = 0.42 + 1.55 * pow(clamp(1.0 - rimNdotV, 0.0, 1.0), 2.2);
+        gl_FragColor.a = clamp(gl_FragColor.a * rimShell, 0.0, 0.38);`,
+      )
+    }
 
     // CapMat & GoggleLensMat for minimalist swim cap & goggles silhouette on head
     const capMat = new THREE.MeshStandardMaterial({
@@ -698,23 +1099,34 @@ export default function SwimmerWebGL({
       endpointLimbs.push({ boneMesh: bMesh, jA, jB, rBone })
     }
 
-    // Bone-node-parented subcutaneous limb shells (eliminates setFromUnitVectors axial roll singularity!)
-    const addBoneParentedShell = (
-      parentNode: THREE.Group,
-      dirSign: 1 | -1,
-      segLen: number,
-      rShellY: number,
-      rShellZ: number,
-    ) => {
-      const sMesh = new THREE.Mesh(unitCylGeom, shellMat)
-      sMesh.renderOrder = 4
-      sMesh.position.set(dirSign * segLen * 0.5, 0, 0)
-      sMesh.rotation.z = dirSign > 0 ? -Math.PI * 0.5 : Math.PI * 0.5
-      sMesh.scale.set(rShellY, segLen * 0.94, rShellZ)
-      parentNode.add(sMesh)
-    }
+    // Contoured, joint-overlapping subcutaneous limb envelopes (zero inter-segment cylinder gaps!)
+    const uaShellGeom = trackGeom(
+      createContouredLimbShell(+1, STD_SEG_FALLBACK.upper_arm, u => {
+        const delt = 0.012 * Math.exp(-Math.pow((u - 0.14) / 0.20, 2))
+        const biceps = 0.008 * Math.sin(Math.PI * u)
+        return [0.039 + delt + biceps - 0.008 * u, 0.038 + delt + 0.005 * Math.sin(Math.PI * u) - 0.006 * u, 0.002 * Math.sin(Math.PI * u)]
+      }),
+    )
+    const faShellGeom = trackGeom(
+      createContouredLimbShell(+1, STD_SEG_FALLBACK.forearm, u => {
+        const brach = 0.011 * Math.exp(-Math.pow((u - 0.24) / 0.26, 2))
+        return [0.025 + brach - 0.006 * u, 0.029 + brach - 0.003 * u, 0.002 * (1 - u)]
+      }),
+    )
+    const thShellGeom = trackGeom(
+      createContouredLimbShell(-1, STD_SEG_FALLBACK.thigh, u => {
+        const quad = 0.018 * Math.exp(-Math.pow((u - 0.36) / 0.36, 2))
+        return [0.052 + quad - 0.012 * u, 0.056 + quad - 0.014 * u, 0.004 * Math.sin(Math.PI * u)]
+      }),
+    )
+    const shkShellGeom = trackGeom(
+      createContouredLimbShell(-1, STD_SEG_FALLBACK.shank, u => {
+        const calf = 0.018 * Math.exp(-Math.pow((u - 0.28) / 0.24, 2))
+        return [0.031 + calf - 0.006 * u, 0.032 + calf - 0.005 * u, -0.005 * Math.exp(-Math.pow((u - 0.30) / 0.25, 2))]
+      }),
+    )
 
-    // Upper arms, forearms, thighs, shanks (bone shafts + bone-locked skin silhouettes)
+    // Upper arms, forearms, thighs, shanks (bone shafts + contoured skin silhouettes)
     addEndpointSegment(5, 7, 0.015)   // Humerus L
     addEndpointSegment(6, 8, 0.015)   // Humerus R
     addEndpointSegment(7, 9, 0.013)   // Radius/Ulna L
@@ -723,56 +1135,57 @@ export default function SwimmerWebGL({
     addEndpointSegment(12, 14, 0.019) // Femur R
     addEndpointSegment(13, 15, 0.016) // Tibia/Fibula L
     addEndpointSegment(14, 16, 0.016) // Tibia/Fibula R
-    addEndpointSegment(5, 6, 0.012)   // Clavicular girdle bar
     addEndpointSegment(11, 12, 0.014) // Pelvic inter-acetabular bar
 
-    addBoneParentedShell(uaLNode, +1, STD_SEG_FALLBACK.upper_arm, 0.044, 0.042)
-    addBoneParentedShell(uaRNode, +1, STD_SEG_FALLBACK.upper_arm, 0.044, 0.042)
-    addBoneParentedShell(faLNode, +1, STD_SEG_FALLBACK.forearm, 0.036, 0.033)
-    addBoneParentedShell(faRNode, +1, STD_SEG_FALLBACK.forearm, 0.036, 0.033)
-    addBoneParentedShell(thLNode, -1, STD_SEG_FALLBACK.thigh, 0.064, 0.060)
-    addBoneParentedShell(thRNode, -1, STD_SEG_FALLBACK.thigh, 0.064, 0.060)
-    addBoneParentedShell(shkLNode, -1, STD_SEG_FALLBACK.shank, 0.045, 0.042)
-    addBoneParentedShell(shkRNode, -1, STD_SEG_FALLBACK.shank, 0.045, 0.042)
+    for (const [node, sGeom] of [
+      [uaLNode, uaShellGeom],
+      [uaRNode, uaShellGeom],
+      [faLNode, faShellGeom],
+      [faRNode, faShellGeom],
+      [thLNode, thShellGeom],
+      [thRNode, thShellGeom],
+      [shkLNode, shkShellGeom],
+      [shkRNode, shkShellGeom],
+    ] as const) {
+      const m = new THREE.Mesh(sGeom, shellMat)
+      m.renderOrder = 4
+      node.add(m)
+    }
 
-    // Sculpted Hands (9->17, 10->18) and Feet (15->19, 16->20)
-    const handGeom = trackGeom(
-      createSculptedBellyGeometry({
-        uSteps: 12,
-        vSteps: 14,
-        spine: u => [u * STD_SEG_FALLBACK.hand, 0, 0],
-        radii: u => [0.012 * (1 - 0.35 * u), 0.041 * Math.sin(Math.PI * (0.12 + 0.78 * u))],
-      }),
-    )
-    const handBoneL = new THREE.Mesh(handGeom, boneMat)
-    const handBoneR = new THREE.Mesh(handGeom, boneMat)
-    const handShellL = new THREE.Mesh(handGeom, shellMat)
-    const handShellR = new THREE.Mesh(handGeom, shellMat)
-    handBoneL.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
-    handBoneR.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
-    handShellL.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
-    handShellR.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
-    handShellL.scale.set(1.02, 1.18, 1.08)
-    handShellR.scale.set(1.02, 1.18, 1.08)
+    // Chiral Sculpted Swimmer Hands (concave volar palm + radial thumb + 4 fingers, wrist-pitched via handLNode/handRNode!)
+    const handLNode = new THREE.Group()
+    const handRNode = new THREE.Group()
+    handLNode.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
+    handRNode.position.set(STD_SEG_FALLBACK.forearm, 0, 0)
+    faLNode.add(handLNode)
+    faRNode.add(handRNode)
+
+    const handGeomL = trackGeom(buildChiralSwimmerHandGeom(-1))
+    const handGeomR = trackGeom(buildChiralSwimmerHandGeom(+1))
+    const handBoneL = new THREE.Mesh(handGeomL, boneMat)
+    const handBoneR = new THREE.Mesh(handGeomR, boneMat)
+    const handShellL = new THREE.Mesh(handGeomL, shellMat)
+    const handShellR = new THREE.Mesh(handGeomR, shellMat)
+    handBoneL.renderOrder = 1
+    handBoneR.renderOrder = 1
+    handShellL.scale.set(1.03, 1.14, 1.06)
+    handShellR.scale.set(1.03, 1.14, 1.06)
     handShellL.renderOrder = 4
     handShellR.renderOrder = 4
-    faLNode.add(handBoneL, handShellL)
-    faRNode.add(handBoneR, handShellR)
+    handLNode.add(handBoneL, handShellL)
+    handRNode.add(handBoneR, handShellR)
 
-    const footGeom = trackGeom(
-      createSculptedBellyGeometry({
-        uSteps: 12,
-        vSteps: 14,
-        spine: u => [-u * STD_SEG_FALLBACK.foot, 0.008 * (1 - u), 0],
-        radii: u => [0.022 * (1 - 0.55 * u), 0.044 * (0.65 + 0.35 * Math.sin(Math.PI * u))],
-      }),
-    )
-    const footBoneL = new THREE.Mesh(footGeom, boneMat)
-    const footBoneR = new THREE.Mesh(footGeom, boneMat)
-    const footShellL = new THREE.Mesh(footGeom, shellMat)
-    const footShellR = new THREE.Mesh(footGeom, shellMat)
-    footShellL.scale.set(1.02, 1.15, 1.08)
-    footShellR.scale.set(1.02, 1.15, 1.08)
+    // Chiral Sculpted Anatomical Feet (calcaneus heel + hollowed medial arch + 5-toe forefoot)
+    const footGeomL = trackGeom(buildChiralSwimmerFootGeom(-1))
+    const footGeomR = trackGeom(buildChiralSwimmerFootGeom(+1))
+    const footBoneL = new THREE.Mesh(footGeomL, boneMat)
+    const footBoneR = new THREE.Mesh(footGeomR, boneMat)
+    const footShellL = new THREE.Mesh(footGeomL, shellMat)
+    const footShellR = new THREE.Mesh(footGeomR, shellMat)
+    footBoneL.renderOrder = 1
+    footBoneR.renderOrder = 1
+    footShellL.scale.set(1.03, 1.12, 1.06)
+    footShellR.scale.set(1.03, 1.12, 1.06)
     footShellL.renderOrder = 4
     footShellR.renderOrder = 4
     ftLNode.add(footBoneL, footShellL)
@@ -855,37 +1268,52 @@ export default function SwimmerWebGL({
     neckShell.renderOrder = 4
     headNode.add(neckShell)
 
-    // Thoracic ribcage basket + translucent torso shell on thoraxNode (origin = p_sh_mid, ribcage extends -X)
+    // 1-Draw-Call Anatomical Thoracic Ribcage (Sternum + 10 Costal Rib Pairs + S-Clavicles + Scapulae)
     const ribCageMat = new THREE.MeshStandardMaterial({
-      color: isDark ? 0x5c616b : 0xd5d2c9,
-      roughness: 0.58,
+      color: isDark ? 0x626875 : 0xd5d2c9,
+      roughness: 0.54,
       metalness: 0.06,
       transparent: true,
-      opacity: isDark ? 0.36 : 0.42,
+      opacity: isDark ? 0.56 : 0.62,
       depthWrite: false,
     })
     disposables.push(ribCageMat)
 
-    const ribBasketGeom = trackGeom(
-      createSculptedBellyGeometry({
-        uSteps: 16,
-        vSteps: 20,
-        spine: u => [-0.02 - u * 0.27, 0.004, 0],
-        radii: u => [
-          0.078 * (0.72 + 0.34 * Math.sin(Math.PI * Math.min(1, u * 1.15))),
-          0.145 * (0.82 + 0.22 * Math.sin(Math.PI * Math.min(1, u * 1.1))),
-        ],
-      }),
-    )
-    const ribCoreBone = new THREE.Mesh(ribBasketGeom, ribCageMat)
-    ribCoreBone.scale.set(0.94, 0.84, 0.88)
+    const thoracicSkelGeom = trackGeom(buildThoracicSkeletonGeometry())
+    const ribCoreBone = new THREE.Mesh(thoracicSkelGeom, ribCageMat)
     ribCoreBone.renderOrder = 1
     thoraxNode.add(ribCoreBone)
 
+    const ribBasketGeom = trackGeom(
+      createSculptedBellyGeometry({
+        uSteps: 18,
+        vSteps: 22,
+        spine: u => [0.02 - u * 0.31, 0.003, 0],
+        radii: u => [
+          0.084 * (0.74 + 0.34 * Math.sin(Math.PI * Math.min(1, u * 1.12))),
+          0.162 * (0.80 + 0.24 * Math.sin(Math.PI * Math.min(1, u * 1.08))),
+        ],
+      }),
+    )
     const thoraxShell = new THREE.Mesh(ribBasketGeom, shellMat)
-    thoraxShell.scale.set(1.06, 1.12, 1.12)
     thoraxShell.renderOrder = 4
     thoraxNode.add(thoraxShell)
+
+    // Continuous Lumbar-Abdominal Torso Bridge on midSpineNode (closes the ~18 cm ribcage-to-pelvis waist gap!)
+    const midSpineShellGeom = trackGeom(
+      createSculptedBellyGeometry({
+        uSteps: 16,
+        vSteps: 20,
+        spine: u => [-0.21 + u * 0.42, 0.002 * Math.sin(Math.PI * u), 0],
+        radii: u => {
+          const waistTaper = 1 - 0.08 * Math.sin(Math.PI * u)
+          return [0.076 * waistTaper, 0.144 * (0.94 + 0.08 * u) * waistTaper]
+        },
+      }),
+    )
+    const midSpineShell = new THREE.Mesh(midSpineShellGeom, shellMat)
+    midSpineShell.renderOrder = 4
+    midSpineNode.add(midSpineShell)
 
     // Segmented spine vertebrae (10 discs interpolated along pelvis -> mid -> sh_mid)
     const vertebraeMeshes = Array.from({ length: 10 }, () => {
@@ -1017,6 +1445,36 @@ export default function SwimmerWebGL({
         }),
     )
 
+    // (1b) Infraspinatus, Teres Minor & Teres Major — scapular rotator-cuff fan stabilizing EVF catch
+    registerMusclePair(
+      'lats',
+      0,
+      thoraxNode,
+      thoraxNode,
+      {
+        tendonProx: 0.12,
+        tendonDist: 0.18,
+        pennation: 0.28,
+        striationFreq: 16,
+        secondaryBaseIdx: 4,
+        secondaryWeight: 0.38,
+      },
+      s =>
+        createSculptedFanGeometry({
+          uSteps: 14,
+          wSteps: 12,
+          evalSurface: (u, w) => {
+            const x = -0.095 + 0.065 * u + w * 0.042 * (1 - 0.65 * u)
+            const z = s * (0.058 + u * 0.125)
+            const lat = Math.min(1, Math.abs(z) / 0.175)
+            const y = -0.078 + 0.032 * Math.pow(lat, 1.5)
+            const twoBelly = 1 + 0.14 * Math.cos(w * Math.PI * 2)
+            const halfThick = 0.011 * Math.sin(Math.PI * (0.14 + 0.78 * u)) * (1 - 0.44 * w * w) * twoBelly
+            return { pos: [x, y, z], normal: [-0.06, -0.92, s * 0.38], halfThick }
+          },
+        }),
+    )
+
     // (2) Pectoralis major — distinct clavicular & sternocostal heads converging to humeral crest tendon
     registerMusclePair(
       'pecs',
@@ -1041,6 +1499,68 @@ export default function SwimmerWebGL({
             const cleft = 1 - 0.14 * Math.exp(-Math.pow((w - 0.28) / 0.16, 2)) * (1 - 0.6 * u)
             const halfThick = (0.016 + 0.008 * Math.sin(Math.PI * (0.15 + 0.75 * u))) * (1 - 0.48 * w * w) * cleft
             return { pos: [x, y, z], normal: [0.05, ny, nz], halfThick }
+          },
+        }),
+    )
+
+    // (2b) Serratus anterior — 5 interdigitating sawtooth slips wrapping anterolateral ribs 2..7 under axilla
+    registerMusclePair(
+      'pecs',
+      2,
+      thoraxNode,
+      thoraxNode,
+      {
+        tendonProx: 0.08,
+        tendonDist: 0.12,
+        pennation: 0.32,
+        striationFreq: 22,
+        secondaryBaseIdx: 4,
+        secondaryWeight: 0.42,
+      },
+      s =>
+        createSculptedFanGeometry({
+          uSteps: 14,
+          wSteps: 16,
+          evalSurface: (u, w) => {
+            const x = -0.145 + 0.075 * u + w * 0.065 * (1 - 0.35 * u)
+            const angle = 0.62 + 0.68 * u
+            const z = s * 0.144 * Math.sin(angle)
+            const y = 0.068 * Math.cos(angle)
+            const digitations = 1 + 0.24 * Math.cos(w * Math.PI * 5) * (1 - u)
+            const halfThick = 0.0085 * Math.sin(Math.PI * (0.12 + 0.80 * u)) * (1 - 0.38 * w * w) * digitations
+            return { pos: [x, y, z], normal: [0, Math.cos(angle), s * Math.sin(angle)], halfThick }
+          },
+        }),
+    )
+
+    // (3b) Trapezius (Upper, Middle & Lower diamond sheet + Rhomboids) — bridges neck/occiput to acromion & T12
+    registerMusclePair(
+      'deltoids',
+      4,
+      thoraxNode,
+      thoraxNode,
+      {
+        tendonProx: 0.16,
+        tendonDist: 0.14,
+        pennation: 0.24,
+        striationFreq: 18,
+        secondaryBaseIdx: 0,
+        secondaryWeight: 0.35,
+      },
+      s =>
+        createSculptedFanGeometry({
+          uSteps: 18,
+          wSteps: 16,
+          evalSurface: (u, w) => {
+            const xOrigin = -0.10 + w * 0.155
+            const xApex = 0.002 + w * 0.022
+            const x = xOrigin * (1 - u) + xApex * u
+            const z = s * (0.014 + u * 0.166 * (1 - 0.22 * w * w))
+            const lat = Math.min(1, Math.abs(z) / 0.175)
+            const y = -0.076 + 0.048 * Math.pow(lat, 1.8) + 0.024 * Math.max(0, w) * (1 - 0.5 * u)
+            const cervicalAponeurosis = 1 - 0.16 * Math.exp(-Math.pow((w - 0.25) / 0.22, 2)) * (1 - u)
+            const halfThick = 0.0105 * Math.sin(Math.PI * (0.12 + 0.80 * u)) * (1 - 0.45 * w * w) * cervicalAponeurosis
+            return { pos: [x, y, z], normal: [0.06, -0.94, s * 0.32], halfThick }
           },
         }),
     )
@@ -1197,6 +1717,55 @@ export default function SwimmerWebGL({
         }),
     )
 
+    // (6b) Erector spinae (Iliocostalis & Longissimus dorsal paraspinal columns)
+    registerMusclePair(
+      'core',
+      10,
+      midSpineNode,
+      midSpineNode,
+      {
+        tendonProx: 0.18,
+        tendonDist: 0.12,
+        pennation: 0.16,
+        striationFreq: 16,
+        secondaryBaseIdx: 12,
+        secondaryWeight: 0.42,
+      },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 20,
+          vSteps: 14,
+          spine: u => [-0.185 + u * 0.37, -0.056 - 0.006 * Math.sin(Math.PI * u), s * 0.032],
+          radii: u => {
+            const col = 0.65 + 0.35 * Math.sin(Math.PI * u)
+            return [0.014 * col, 0.022 * col]
+          },
+        }),
+    )
+
+    // (6c) Sternocleidomastoid & Splenius capitis — cervical breath-rotation straps on headNode
+    registerMusclePair(
+      'core',
+      10,
+      headNode,
+      headNode,
+      {
+        tendonProx: 0.14,
+        tendonDist: 0.14,
+        pennation: 0.10,
+        striationFreq: 14,
+        secondaryBaseIdx: 4,
+        secondaryWeight: 0.30,
+      },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 14,
+          vSteps: 12,
+          spine: u => [0.006 + u * 0.128, 0.032 * (1 - u) - 0.010 * u, s * (0.022 + 0.028 * u)],
+          radii: () => [0.0085, 0.0115],
+        }),
+    )
+
     // (7) Gluteus maximus & medius — coarse-fascicle pelvic extensor sweeping into iliotibial aponeurosis
     registerMusclePair(
       'glutes',
@@ -1224,24 +1793,79 @@ export default function SwimmerWebGL({
         }),
     )
 
-    // (8) Quadriceps — bipennate Rectus femoris + sweeping Vastus lateralis + distal medial VMO teardrop
+    // (7b) Tensor fasciae latae (TFL) & pearlescent lateral Iliotibial (IT) tract along lateral thigh
+    registerMusclePair(
+      'glutes',
+      12,
+      thLNode,
+      thRNode,
+      {
+        tendonProx: 0.08,
+        tendonDist: 0.66, // long collagenous lateral IT band sweeping down to Gerdy's tubercle!
+        pennation: 0.18,
+        striationFreq: 14,
+        secondaryBaseIdx: 14,
+        secondaryWeight: 0.36,
+      },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 20,
+          vSteps: 14,
+          spine: u => [0.018 - u * 0.402, 0.010 * (1 - 0.7 * u), s * (0.052 - 0.010 * u)],
+          radii: u => {
+            const tfl = Math.exp(-Math.pow((u - 0.18) / 0.18, 2))
+            return [0.010 + 0.012 * tfl, 0.006 + 0.010 * tfl]
+          },
+        }),
+    )
+
+    // (8) Quadriceps — distinct 3-belly sculpting: central Rectus femoris + sweeping Vastus lateralis + medial VMO teardrop
     registerMusclePair(
       'quads',
       14,
       thLNode,
       thRNode,
-      { tendonProx: 0.10, tendonDist: 0.17, pennation: 0.38, striationFreq: 20 },
+      { tendonProx: 0.10, tendonDist: 0.17, pennation: 0.38, striationFreq: 22 },
       s =>
         createSculptedBellyGeometry({
           uSteps: 26,
-          vSteps: 20,
-          spine: u => [-0.024 - u * 0.376, 0.033 + 0.011 * Math.sin(Math.PI * u), s * 0.004],
+          vSteps: 22,
+          spine: u => [-0.022 - u * 0.378, 0.034 + 0.012 * Math.sin(Math.PI * u), s * 0.004],
           radii: u => {
             const rfBelly = Math.exp(-Math.pow((u - 0.44) / 0.34, 2))
-            const vmoDistal = 0.32 * Math.exp(-Math.pow((u - 0.74) / 0.15, 2))
-            return [0.017 + 0.024 * (rfBelly + vmoDistal), 0.026 + 0.027 * (rfBelly + vmoDistal)]
+            const vmoDistal = 0.36 * Math.exp(-Math.pow((u - 0.75) / 0.14, 2))
+            return [0.017 + 0.025 * (rfBelly + vmoDistal), 0.027 + 0.028 * (rfBelly + vmoDistal)]
           },
-          lobeMod: (u, th) => 1 + 0.12 * Math.cos(3 * th) * Math.sin(Math.PI * u),
+          lobeMod: (u, th) => {
+            const threeHeads = 1 + 0.16 * Math.cos(3 * th - s * 0.22) * Math.sin(Math.PI * u)
+            return threeHeads
+          },
+        }),
+    )
+
+    // (9b) Hip Adductors (Adductor magnus, longus & gracilis) — medial thigh belly closing inner-thigh silhouette
+    registerMusclePair(
+      'hamstrings',
+      16,
+      thLNode,
+      thRNode,
+      {
+        tendonProx: 0.12,
+        tendonDist: 0.24,
+        pennation: 0.22,
+        striationFreq: 16,
+        secondaryBaseIdx: 12,
+        secondaryWeight: 0.38,
+      },
+      s =>
+        createSculptedBellyGeometry({
+          uSteps: 20,
+          vSteps: 14,
+          spine: u => [-0.018 - u * 0.340, -0.004, -s * (0.032 - 0.012 * u)],
+          radii: u => {
+            const addProx = Math.exp(-Math.pow((u - 0.30) / 0.28, 2))
+            return [0.013 + 0.018 * addProx, 0.012 + 0.017 * addProx]
+          },
         }),
     )
 
@@ -1362,6 +1986,14 @@ export default function SwimmerWebGL({
     const activePointers = new Map<number, { x: number; y: number }>()
     let pointerDownPos: { x: number; y: number } | null = null
     let lastPinchDist: number | null = null
+    let pendingHoverClient: { x: number; y: number } | null = null
+    let hoverDirty = false
+    let lastRaycastPerf = 0
+    let localHovered: SpotlightTargetIdV5 | null = null
+
+    const unsubSpotlight = spotlightStoreV5.subscribe(() => {
+      needsRenderRef.current = true
+    })
 
     const raycaster = new THREE.Raycaster()
     const ndc = new THREE.Vector2()
@@ -1415,17 +2047,9 @@ export default function SwimmerWebGL({
         return
       }
 
-      // Hover raycast when not dragging (skip while swimmer is absent!)
-      const hit = swimmerWorld.visible ? pickMuscleAtClient(e.clientX, e.clientY) : null
-      dom.style.cursor = hit ? 'pointer' : 'grab'
-      if (hoveredRef.current !== hit) {
-        hoveredRef.current = hit
-        setHoveredMuscle(hit)
-        if (!lockedRef.current) {
-          onHighlightRef.current(hit, false)
-        }
-        needsRenderRef.current = true
-      }
+      // Coalesce hover coordinates; actual 3D raycast runs at most once per rAF tick!
+      pendingHoverClient = { x: e.clientX, y: e.clientY }
+      hoverDirty = true
     }
 
     const finishPointer = (e: PointerEvent) => {
@@ -1438,15 +2062,10 @@ export default function SwimmerWebGL({
         setIsDragging(false)
         if (pointerDownPos && Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 5) {
           const hit = swimmerWorld.visible ? pickMuscleAtClient(e.clientX, e.clientY) : null
-          if (hit && lockedRef.current && highlightedRef.current === hit) {
-            lockedRef.current = false
-            onHighlightRef.current(null, false)
-          } else if (hit) {
-            lockedRef.current = true
-            onHighlightRef.current(hit, true)
+          if (hit) {
+            spotlightStoreV5.toggleLock(hit)
           } else {
-            lockedRef.current = false
-            onHighlightRef.current(null, false)
+            spotlightStoreV5.clearAll()
           }
           needsRenderRef.current = true
         }
@@ -1455,12 +2074,12 @@ export default function SwimmerWebGL({
     }
 
     const onPointerLeave = () => {
-      if (activePointers.size === 0 && hoveredRef.current !== null) {
-        hoveredRef.current = null
-        setHoveredMuscle(null)
-        if (!lockedRef.current) {
-          onHighlightRef.current(null, false)
-        }
+      pendingHoverClient = null
+      hoverDirty = false
+      if (activePointers.size === 0 && localHovered !== null) {
+        localHovered = null
+        dom.style.cursor = 'grab'
+        spotlightStoreV5.setHovered(null)
         needsRenderRef.current = true
       }
     }
@@ -1476,8 +2095,7 @@ export default function SwimmerWebGL({
       azimuth = DEFAULT_ORBIT.azimuth
       elevation = DEFAULT_ORBIT.elevation
       distance = DEFAULT_ORBIT.distance
-      lockedRef.current = false
-      onHighlightRef.current(null, false)
+      spotlightStoreV5.clearAll()
       needsRenderRef.current = true
     }
 
@@ -1519,9 +2137,9 @@ export default function SwimmerWebGL({
       floorMarkMat.color.setHex(isDark ? 0x2f4354 : 0x8aa2b5)
       floorMarkMat.opacity = isDark ? 0.46 : 0.42
       boneMat.color.setHex(isDark ? 0x5c616b : 0xd5d2c9)
-      ribCageMat.color.setHex(isDark ? 0x5c616b : 0xd5d2c9)
-      shellMat.color.setHex(isDark ? 0x8a96a6 : 0x6b7685)
-      shellMat.opacity = isDark ? 0.11 : 0.12
+      ribCageMat.color.setHex(isDark ? 0x626875 : 0xd5d2c9)
+      shellMat.color.setHex(isDark ? 0x94a3b8 : 0x64748b)
+      shellMat.opacity = isDark ? 0.13 : 0.14
       capMat.color.setHex(isDark ? 0x2b3038 : 0x47505e)
       goggleLensMat.color.setHex(isDark ? 0x162430 : 0x2a3b4c)
       heartUniforms.uTendonColor.value.setHex(isDark ? 0x9aa4b2 : 0xdad5ca)
@@ -1539,10 +2157,12 @@ export default function SwimmerWebGL({
     const tmpMid = new THREE.Vector3()
     const tmpDir = new THREE.Vector3()
     const upY = new THREE.Vector3(0, 1, 0)
+    const axisXPos = new THREE.Vector3(1, 0, 0)
     const qPelvis = new THREE.Quaternion()
     const qThorax = new THREE.Quaternion()
     const qMid = new THREE.Quaternion()
     const qTmp = new THREE.Quaternion()
+    const qFaInv = new THREE.Quaternion()
     const tmpColor = new THREE.Color()
 
     let lastSegmentId = -1
@@ -1602,6 +2222,22 @@ export default function SwimmerWebGL({
 
       faRNode.position.set(p[24], -p[25], p[26])
       faRNode.quaternion.set(-q[24], q[25], -q[26], q[27])
+
+      // Wrist-pitched chiral swimmer hands: orient handLNode / handRNode from (p[17]-p[9]) and (p[18]-p[10])
+      tmpDir.set(p[51] - p[27], -(p[52] - p[28]), p[53] - p[29])
+      if (tmpDir.lengthSq() > 1e-6) {
+        tmpDir.normalize()
+        qFaInv.copy(faLNode.quaternion).invert()
+        tmpDir.applyQuaternion(qFaInv)
+        handLNode.quaternion.setFromUnitVectors(axisXPos, tmpDir)
+      }
+      tmpDir.set(p[54] - p[30], -(p[55] - p[31]), p[56] - p[32])
+      if (tmpDir.lengthSq() > 1e-6) {
+        tmpDir.normalize()
+        qFaInv.copy(faRNode.quaternion).invert()
+        tmpDir.applyQuaternion(qFaInv)
+        handRNode.quaternion.setFromUnitVectors(axisXPos, tmpDir)
+      }
 
       thLNode.position.set(p[33], -p[34], p[35])
       thLNode.quaternion.set(-q[28], q[29], -q[30], q[31])
@@ -1704,7 +2340,7 @@ export default function SwimmerWebGL({
       const cardiac = evaluateLiveCardiacState(currentBpmRef.current)
       const isSpotAny = activeSpotlight !== null
       const isHeartSpot = activeSpotlight === 'heart'
-      ribCageMat.opacity = (isHeartSpot ? 0.14 : isDark ? 0.36 : 0.42) * fadeAlpha
+      ribCageMat.opacity = (isHeartSpot ? 0.16 : isDark ? 0.56 : 0.62) * fadeAlpha
       const beatClock = isPlayingRef.current ? s.mediaTime : wallClockSec
       const beatPhase = (((beatClock * cardiac.bpm) / 60) % 1 + 1) % 1
       const systole =
@@ -1858,7 +2494,7 @@ export default function SwimmerWebGL({
     let lastRenderedPresent: boolean | null = null
     let lastSpotlight: SpotlightTargetIdV5 | null = null
     let lastTickPerf = performance.now()
-    let presenceFade = 0 // linear 0..1 ramped over 130ms in / 200ms out
+    let presenceFade = 0 // smooth C^2 fade: 1.0 in camera zone, 0.80 in Option-1 5.5..18m continuation!
 
     const tick = (nowPerf: number) => {
       rafId = window.requestAnimationFrame(tick)
@@ -1868,18 +2504,36 @@ export default function SwimmerWebGL({
       const liveSample = getLiveSampleRef.current ? getLiveSampleRef.current() : latestSampleRef.current
       const curSample = liveSample ?? latestSampleRef.current
       const isPresent = Boolean(curSample?.present)
-      const activeSpot = isPresent ? (highlightedRef.current ?? hoveredRef.current ?? null) : null
+      const inCamZone = Boolean(curSample?.inCameraZone)
+
+      // Coalesced rAF raycast (max 1 raycast/frame when paused, <= 30 Hz while playing, 0 raw pointermove storms!)
+      if (hoverDirty && pendingHoverClient && activePointers.size === 0) {
+        const minIntervalMs = isPlayingRef.current ? 33 : 0
+        if (nowPerf - lastRaycastPerf >= minIntervalMs) {
+          hoverDirty = false
+          lastRaycastPerf = nowPerf
+          const hit = isPresent ? pickMuscleAtClient(pendingHoverClient.x, pendingHoverClient.y) : null
+          dom.style.cursor = hit ? 'pointer' : 'grab'
+          if (localHovered !== hit) {
+            localHovered = hit
+            spotlightStoreV5.setHovered(hit)
+            needsRenderRef.current = true
+          }
+        }
+      }
+
+      const activeSpot = isPresent ? spotlightStoreV5.getSnapshot().active : null
       const heartPulseActive = isPresent && activeSpot === 'heart'
 
-      // Smooth C^2 presence fade (130ms fade-in, 200ms fade-out; snap immediately when paused!)
-      const targetFade = isPresent ? 1 : 0
+      // Option 1: 1.0 opacity in [0..5.5 m] camera zone; 0.82 opacity in [5.5..18 m] standard-swim continuation!
+      const targetFade = !isPresent ? 0 : inCamZone ? 1 : 0.82
       const prevFade = presenceFade
       if (!isPlayingRef.current) {
         presenceFade = targetFade
       } else if (presenceFade < targetFade) {
-        presenceFade = Math.min(1, presenceFade + dtSec / 0.13)
+        presenceFade = Math.min(targetFade, presenceFade + dtSec / 0.15)
       } else if (presenceFade > targetFade) {
-        presenceFade = Math.max(0, presenceFade - dtSec / 0.20)
+        presenceFade = Math.max(targetFade, presenceFade - dtSec / 0.18)
       }
       const isFading = Math.abs(presenceFade - prevFade) > 1e-4
 
@@ -1890,9 +2544,9 @@ export default function SwimmerWebGL({
       if (isPresent !== lastRenderedPresent) {
         needsRenderRef.current = true
         lastRenderedPresent = isPresent
-        if (!isPresent && hoveredRef.current !== null) {
-          hoveredRef.current = null
-          setHoveredMuscle(null)
+        if (!isPresent && localHovered !== null) {
+          localHovered = null
+          spotlightStoreV5.setHovered(null)
         }
       }
       if (activeSpot !== lastSpotlight || isFading || heartPulseActive) {
@@ -1905,11 +2559,11 @@ export default function SwimmerWebGL({
       }
       needsRenderRef.current = false
 
-      // Quintic/cubic C^2 fade curve on swimmer materials; empty pool waterline stays calm & visible!
-      const fadeAlpha = presenceFade * presenceFade * (3 - 2 * presenceFade)
+      const fadeAlpha =
+        presenceFade >= 0.999 ? 1 : presenceFade <= 0.001 ? 0 : presenceFade
       const showSwimmer = fadeAlpha > 0.005
       swimmerWorld.visible = showSwimmer
-      const baseShellOp = isDark ? 0.11 : 0.12
+      const baseShellOp = isDark ? 0.13 : 0.14
       shellMat.opacity = baseShellOp * fadeAlpha
       boneMat.transparent = fadeAlpha < 0.995
       boneMat.opacity = fadeAlpha
@@ -1923,7 +2577,6 @@ export default function SwimmerWebGL({
       } else {
         for (let b = 0; b < 8; b++) breachUniforms[b].w = 0
         if (showSwimmer) {
-          // Fading out: smoothly attenuate existing muscle opacities without moving pose or camera
           heartMat.opacity = Math.min(heartMat.opacity, fadeAlpha)
           for (let i = 0; i < muscleMeshes.length; i++) {
             const mat = muscleMeshes[i].mesh.material
@@ -1945,6 +2598,7 @@ export default function SwimmerWebGL({
 
     return () => {
       window.cancelAnimationFrame(rafId)
+      unsubSpotlight()
       resizeObs.disconnect()
       themeObs.disconnect()
       dom.removeEventListener('pointerdown', onPointerDown)
@@ -1962,30 +2616,6 @@ export default function SwimmerWebGL({
     }
   }, [])
 
-  const isPresent = Boolean(sample?.present)
-  const activeSpotId = isPresent ? (highlightedMuscle ?? hoveredMuscle) : null
-  const isHeartHud = activeSpotId === 'heart'
-  const liveCardiacHud = isHeartHud ? evaluateLiveCardiacState(currentBpm) : null
-  const spotMeta =
-    activeSpotId && activeSpotId !== 'heart' ? MUSCLE_GROUPS_V5.find(m => m.id === activeSpotId) : undefined
-  const spotIdx =
-    activeSpotId && activeSpotId !== 'heart' ? MUSCLE_GROUPS_V5.findIndex(m => m.id === activeSpotId) : -1
-  const spotL = spotIdx >= 0 && sample ? Math.round((sample.muscles20[spotIdx * 2] ?? 0) * 100) : 0
-  const spotR = spotIdx >= 0 && sample ? Math.round((sample.muscles20[spotIdx * 2 + 1] ?? 0) * 100) : 0
-  const spotUnc =
-    spotIdx >= 0 && sample
-      ? Math.round(0.5 * ((sample.unc20[spotIdx * 2] ?? 0) + (sample.unc20[spotIdx * 2 + 1] ?? 0)) * 100)
-      : 0
-  const spotFiber =
-    spotMeta && sample
-      ? evaluateFiberRecruitment(
-          spotMeta,
-          sample.muscles20[spotIdx * 2] ?? 0,
-          sample.muscles20[spotIdx * 2 + 1] ?? 0,
-          sample.phase,
-        )
-      : null
-
   return (
     <div
       ref={containerRef}
@@ -1993,37 +2623,10 @@ export default function SwimmerWebGL({
       role="img"
       aria-label="Interactive 3D anatomical WebGL2 model in 18 m pool (drag to orbit, scroll to zoom, double-click to reset)"
     >
-      {!isPresent && sample && (
-        <div className="swim-v5-webgl-hud is-absent">
-          <span>Off-screen · 5.5–18 m pool (Oura HR est.)</span>
-        </div>
-      )}
-      {isPresent && isHeartHud && liveCardiacHud && (
-        <div className="swim-v5-webgl-hud">
-          <span>Heart · Cardiac myocardium</span>
-          <b>
-            {liveCardiacHud.bpm} bpm · {liveCardiacHud.hrrPct}% HRR
-          </b>
-          <i className={`swim-v5-hud-fiber is-${liveCardiacHud.zoneClass}`}>{liveCardiacHud.zoneShort}</i>
-        </div>
-      )}
-      {isPresent && spotMeta && sample && (
-        <div className="swim-v5-webgl-hud">
-          <span>{spotMeta.label}</span>
-          <b>
-            L {spotL}% · R {spotR}%
-          </b>
-          {spotUnc > 0 && <em>±{spotUnc}%</em>}
-          {spotFiber && <i className={`swim-v5-hud-fiber is-${spotFiber.dominant}`}>{spotFiber.shortBadge}</i>}
-        </div>
-      )}
-      {isPresent && (
-        <div className="swim-v5-webgl-scale" aria-hidden="true">
-          <span>0%</span>
-          <i />
-          <span>100%</span>
-        </div>
-      )}
+      <SwimmerHudOverlay sample={sample} currentBpm={currentBpm} />
     </div>
   )
 }
+
+const SwimmerWebGL = memo(SwimmerWebGLInner)
+export default SwimmerWebGL

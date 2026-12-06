@@ -34,10 +34,10 @@ import {
   sessionTimeToMediaTime,
   type ChapterV5,
   type ChaptersV5Manifest,
-  type SpotlightTargetIdV5,
   type Swm5Sample,
   type Swm5Stream,
 } from './sessionV5'
+import { spotlightStoreV5 } from './spotlightStore'
 
 const SwimmerWebGL = dynamic(() => import('./SwimmerWebGL'), {
   ssr: false,
@@ -67,6 +67,7 @@ export default function SwimmingSession() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const calageCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const scrubberRef = useRef<HTMLDivElement | null>(null)
+  const tooltipRef = useRef<HTMLDivElement | null>(null)
 
   const [isPlaying, setIsPlaying] = useState(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
@@ -78,25 +79,23 @@ export default function SwimmingSession() {
   const [fallbackLoopNum, setFallbackLoopNum] = useState(1)
   const pendingFallbackOffsetRef = useRef<number | null>(null)
 
-  // Bidirectional 3D <-> MuscleStrip spotlight state (10 skeletal groups + 'heart')
-  const [highlightedMuscle, setHighlightedMuscle] = useState<SpotlightTargetIdV5 | null>(null)
-  const [lockedMuscle, setLockedMuscle] = useState<SpotlightTargetIdV5 | null>(null)
-
-  // Scrubber hover tooltip state
-  const [hoverInfo, setHoverInfo] = useState<{ xPct: number; chapter: ChapterV5; mediaT: number } | null>(null)
-
   const chapters = chaptersManifest.loops
   const totalMontageS = chaptersManifest.totalMontageDurationS || 562.733333
   const ouraDurationS = chaptersManifest.ouraSessionDurationS || session.duration
 
-  // Live mutable refs for zero-lag 60-120Hz WebGL sampling & RVFC sync
+  // Live mutable refs for zero-lag 60-120Hz WebGL sampling & RVFC sync (double-buffered UI snapshots)
   const streamRef = useRef<Swm5Stream | null>(null)
   const chaptersRef = useRef<readonly ChapterV5[]>(chapters)
   const showCalageRef = useRef(showCalage)
   const videoFallbackRef = useRef(videoFallbackMode)
   const fallbackLoopRef = useRef(fallbackLoopNum)
   const liveSampleRef = useRef<Swm5Sample>(createEmptySwm5Sample())
-  const uiSampleRef = useRef<Swm5Sample>(createEmptySwm5Sample())
+  const samplePoolRef = useRef<[Swm5Sample, Swm5Sample]>([
+    createEmptySwm5Sample(),
+    createEmptySwm5Sample(),
+  ])
+  const samplePoolIdxRef = useRef<0 | 1>(0)
+  const uiSampleRef = useRef<Swm5Sample>(samplePoolRef.current[0])
   const [uiSample, setUiSample] = useState<Swm5Sample | null>(null)
 
   streamRef.current = swm5Stream
@@ -139,7 +138,10 @@ export default function SwimmingSession() {
         setSwm5Stream(buildFallbackSwm5FromLegacyLoops(seed, chaptersRef.current))
       })
 
-    return () => ctrl.abort()
+    return () => {
+      ctrl.abort()
+      spotlightStoreV5.clearAll()
+    }
   }, [session.posesByLoop])
 
   // Lazy-hydrate legacy loop_*.json ONLY when usingFallbackPoses is active
@@ -205,7 +207,7 @@ export default function SwimmingSession() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, w, h)
 
-    if (!showCalageRef.current || !sample || !sample.present || sample.occluded) return
+    if (!showCalageRef.current || !sample || !sample.present || !sample.inCameraZone || sample.occluded) return
 
     const pts = sample.proj2dNorm
     ctx.lineWidth = 1.6
@@ -255,11 +257,21 @@ export default function SwimmingSession() {
       const stream = streamRef.current
       if (stream && stream.header.nFrames > 0) {
         const prevPresent = uiSampleRef.current.present
+        const prevInCam = uiSampleRef.current.inCameraZone
         sampleSwm5AtMediaTime(stream, clampedT, chaptersRef.current, liveSampleRef.current)
         drawCalageOverlay(liveSampleRef.current)
-        const presenceChanged = liveSampleRef.current.present !== prevPresent
+        const presenceChanged =
+          liveSampleRef.current.present !== prevPresent ||
+          liveSampleRef.current.inCameraZone !== prevInCam
         if (forceUiCommit || presenceChanged || Math.abs(clampedT - uiSampleRef.current.mediaTime) >= 0.045) {
-          const snapshot = sampleSwm5AtMediaTime(stream, clampedT, chaptersRef.current, createEmptySwm5Sample())
+          const nextIdx: 0 | 1 = samplePoolIdxRef.current === 0 ? 1 : 0
+          samplePoolIdxRef.current = nextIdx
+          const snapshot = sampleSwm5AtMediaTime(
+            stream,
+            clampedT,
+            chaptersRef.current,
+            samplePoolRef.current[nextIdx],
+          )
           uiSampleRef.current = snapshot
           setUiSample(snapshot)
           setMediaTime(clampedT)
@@ -417,18 +429,26 @@ export default function SwimmingSession() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeChapter, chapters, mediaTime, seekToMediaTime, togglePlay])
 
-  const handleHighlightMuscle = useCallback((id: SpotlightTargetIdV5 | null, locked = false) => {
-    if (locked) {
-      setLockedMuscle(id)
-      setHighlightedMuscle(id)
-    } else {
-      setLockedMuscle(null)
-      setHighlightedMuscle(id)
-    }
-  }, [])
-
-  // Scrubber pointer drag & hover
+  // Scrubber pointer drag & zero-render ref-driven hover tooltip
   const scrubbingRef = useRef(false)
+  const updateScrubberTooltip = useCallback(
+    (frac: number, mediaT: number) => {
+      const tip = tooltipRef.current
+      if (!tip) return
+      const ch = findChapterAtMediaTime(mediaT, chaptersRef.current)
+      const clampedPct = Math.max(8, Math.min(92, frac * 100))
+      tip.style.left = `${clampedPct.toFixed(2)}%`
+      tip.style.opacity = '1'
+      const splitStr = (ch.splitS ?? ch.sourceSpanExactS).toFixed(1)
+      const hrStr = ch.meanHr ? ` · ${Math.round(ch.meanHr)} bpm` : ''
+      tip.textContent = `L${ch.loop} · ${splitStr}s${hrStr} · ${elapsed(mediaT)}`
+    },
+    [],
+  )
+  const hideScrubberTooltip = useCallback(() => {
+    const tip = tooltipRef.current
+    if (tip) tip.style.opacity = '0'
+  }, [])
   const mediaFromClientX = useCallback(
     (clientX: number): { frac: number; t: number } | null => {
       const el = scrubberRef.current
@@ -459,6 +479,7 @@ export default function SwimmingSession() {
   )
 
   const isSwimmerPresent = Boolean(uiSample?.present)
+  const inCameraZone = Boolean(uiSample?.inCameraZone)
   const currentPowerW = isSwimmerPresent && uiSample ? Math.round(uiSample.powerW) : null
   const offscreenPowerW = useMemo(() => {
     if (isSwimmerPresent || !muscleStimulusSummary) return null
@@ -561,9 +582,18 @@ export default function SwimmingSession() {
               style={{ opacity: showCalage ? 1 : 0 }}
             />
 
-            <div className={`swim-v5-video-chip${!isSwimmerPresent ? ' is-absent' : ''}`} aria-live="polite">
+            <div
+              className={`swim-v5-video-chip${!isSwimmerPresent ? ' is-absent' : !inCameraZone ? ' is-continuation' : ''}`}
+              aria-live="polite"
+            >
               <b>L{activeChapter.loop}</b>
-              <span>{isSwimmerPresent ? PHASE_LABELS[currentPhase] : `5.5–${POOL_LENGTH_M} m pool (Oura HR est.)`}</span>
+              <span>
+                {isSwimmerPresent
+                  ? inCameraZone
+                    ? PHASE_LABELS[currentPhase]
+                    : `5.5–${POOL_LENGTH_M} m continuation (Oura + std. swim)`
+                  : `5.5–${POOL_LENGTH_M} m pool (Oura HR est.)`}
+              </span>
             </div>
 
             <button
@@ -584,8 +614,6 @@ export default function SwimmingSession() {
               getLiveSample={getLiveSubframeSample}
               isPlaying={isPlaying}
               currentBpm={currentBpm}
-              highlightedMuscle={highlightedMuscle}
-              onHighlightMuscle={handleHighlightMuscle}
             />
           </div>
         </div>
@@ -623,13 +651,15 @@ export default function SwimmingSession() {
               e.currentTarget.setPointerCapture(e.pointerId)
               scrubbingRef.current = true
               const hit = mediaFromClientX(e.clientX)
-              if (hit) seekToMediaTime(hit.t)
+              if (hit) {
+                updateScrubberTooltip(hit.frac, hit.t)
+                seekToMediaTime(hit.t)
+              }
             }}
             onPointerMove={e => {
               const hit = mediaFromClientX(e.clientX)
               if (!hit) return
-              const ch = findChapterAtMediaTime(hit.t, chapters)
-              setHoverInfo({ xPct: hit.frac * 100, chapter: ch, mediaT: hit.t })
+              updateScrubberTooltip(hit.frac, hit.t)
               if (scrubbingRef.current) {
                 seekToMediaTime(hit.t)
               }
@@ -642,9 +672,10 @@ export default function SwimmingSession() {
             }}
             onPointerCancel={() => {
               scrubbingRef.current = false
+              hideScrubberTooltip()
             }}
             onPointerLeave={() => {
-              if (!scrubbingRef.current) setHoverInfo(null)
+              if (!scrubbingRef.current) hideScrubberTooltip()
             }}
           >
             <div className="swim-v5-scrubber-track">
@@ -663,19 +694,7 @@ export default function SwimmingSession() {
               <span className="swim-v5-thumb" style={{ left: `${progressPct.toFixed(3)}%` }} />
             </div>
 
-            {hoverInfo && (
-              <div
-                className="swim-v5-tooltip"
-                style={{
-                  left: `${Math.max(8, Math.min(92, hoverInfo.xPct)).toFixed(2)}%`,
-                }}
-              >
-                L{hoverInfo.chapter.loop} ·{' '}
-                {(hoverInfo.chapter.splitS ?? hoverInfo.chapter.sourceSpanExactS).toFixed(1)}s
-                {hoverInfo.chapter.meanHr ? ` · ${Math.round(hoverInfo.chapter.meanHr)} bpm` : ''} ·{' '}
-                {elapsed(hoverInfo.mediaT)}
-              </div>
-            )}
+            <div ref={tooltipRef} className="swim-v5-tooltip" aria-hidden="true" />
           </div>
 
           <div className="swim-v5-readout" aria-live="off">
@@ -725,9 +744,6 @@ export default function SwimmingSession() {
         currentCadenceSpm={currentCadenceSpm}
         sessionTimeS={sessionTimeS}
         activeLoop={activeChapter.loop}
-        highlightedMuscle={highlightedMuscle}
-        lockedMuscle={lockedMuscle}
-        onHighlightMuscle={handleHighlightMuscle}
       />
 
       {/* 4. SINGLE SYNCHRONIZED 18 M POOL TIMELINE (0..5.5m Camera + 5.5..18m Oura HR Extension) */}

@@ -263,7 +263,7 @@ export function evaluateFiberRecruitment(
   if (rIIx > 0.015) {
     return {
       dominant: 'typeIIx',
-      shortBadge: 'Type IIx · Glycolytic',
+      shortBadge: 'Type IIx · Glyc',
       detail: 'High-threshold Fast Glycolytic (IIx) + IIa + I motor units recruited for peak explosive force',
       recruitedI: rI,
       recruitedIIa: rIIa,
@@ -273,7 +273,7 @@ export function evaluateFiberRecruitment(
   if (rIIa > 0.02) {
     return {
       dominant: 'typeIIa',
-      shortBadge: 'Type IIa · Fast Ox.',
+      shortBadge: 'Type IIa · FOG',
       detail: 'Fast Oxidative-Glycolytic (IIa) + Slow Oxidative (I) motor units recruited for sustained propulsive power',
       recruitedI: rI,
       recruitedIIa: rIIa,
@@ -282,7 +282,7 @@ export function evaluateFiberRecruitment(
   }
   return {
     dominant: 'typeI',
-    shortBadge: 'Type I · Slow Ox.',
+    shortBadge: 'Type I · Ox',
     detail: 'Low-threshold Slow Oxidative (Type I) endurance motor units recruited for aerobic control & trim',
     recruitedI: rI,
     recruitedIIa: 0,
@@ -543,6 +543,7 @@ export interface Swm5Header {
   phaseNames: string[]
   endian: 'little'
   noCrossCutInterp?: boolean
+  fullClipContinuation?: boolean
   presence?: PresenceIntervalV5[]
   occludedBitMask?: number
   [key: string]: unknown
@@ -753,6 +754,8 @@ export interface Swm5Sample {
   phaseId: number
   phase: LoopPhase
   present: boolean
+  /** True when swimmer is inside the [0..5.5 m] camera FoV; false during Option-1 5.5..18 m continuation. */
+  inCameraZone: boolean
   occluded: boolean
   powerW: number
   conf: number
@@ -770,6 +773,7 @@ export function createEmptySwm5Sample(): Swm5Sample {
     phaseId: 0,
     phase: 'approach_crawl',
     present: false,
+    inCameraZone: false,
     occluded: false,
     powerW: 0,
     conf: 0,
@@ -912,6 +916,7 @@ function markAbsentSample(tMedia: number, segmentId: number, out: Swm5Sample): S
   out.mediaTime = tMedia
   out.segmentId = segmentId
   out.present = false
+  out.inCameraZone = false
   out.occluded = false
   out.powerW = 0
   out.conf = 0
@@ -922,7 +927,13 @@ const _qMidA = new Float32Array(4)
 const _qMidB = new Float32Array(4)
 const _qMidOut = new Float32Array(4)
 
-function copyFrameExact(stream: Swm5Stream, idx: number, tMedia: number, out: Swm5Sample): Swm5Sample {
+function copyFrameExact(
+  stream: Swm5Stream,
+  idx: number,
+  tMedia: number,
+  out: Swm5Sample,
+  inCam = true,
+): Swm5Sample {
   out.mediaTime = tMedia
   out.segmentId = stream.segmentIds[idx]
   const rawPh = stream.phaseIds[idx]
@@ -930,6 +941,7 @@ function copyFrameExact(stream: Swm5Stream, idx: number, tMedia: number, out: Sw
   out.phaseId = phId
   out.phase = PHASE_ID_TO_NAME[phId] ?? 'approach_crawl'
   out.present = true
+  out.inCameraZone = inCam
   out.occluded = (rawPh & 4) !== 0
   out.powerW = stream.powerW[idx]
   out.conf = stream.conf[idx]
@@ -972,11 +984,13 @@ export function sampleSwm5AtMediaTime(
   const N = stream.header.nFrames
   if (N === 0) return markAbsentSample(tMedia, 1, out)
 
-  // Authoritative offline presence interval check: never show a frozen 3D statue on empty water!
+  // Authoritative offline presence interval check (Option 1 continues 3D swimming outside [inS, outS] when fullClipContinuation is packed!)
   const activeLoop = chapters && chapters.length > 0 ? findChapterAtMediaTime(tMedia, chapters).loop : -1
+  let inCam = true
   if (activeLoop > 0 && stream.presenceByLoop.size > 0) {
     const interval = stream.presenceByLoop.get(activeLoop)
-    if (!interval || tMedia < interval.inS - 0.02 || tMedia > interval.outS + 0.04) {
+    inCam = Boolean(interval && tMedia >= interval.inS - 0.02 && tMedia <= interval.outS + 0.04)
+    if (!inCam && !stream.header.fullClipContinuation) {
       return markAbsentSample(tMedia, activeLoop, out)
     }
   }
@@ -989,10 +1003,10 @@ export function sampleSwm5AtMediaTime(
     return markAbsentSample(tMedia, activeLoop > 0 ? activeLoop : stream.segmentIds[N - 1], out)
   }
   if (N === 1 || tMedia <= ts[0]) {
-    return copyFrameExact(stream, 0, tMedia, out)
+    return copyFrameExact(stream, 0, tMedia, out, inCam)
   }
   if (tMedia >= ts[N - 1]) {
-    return copyFrameExact(stream, N - 1, tMedia, out)
+    return copyFrameExact(stream, N - 1, tMedia, out, inCam)
   }
 
   let lo = 0
@@ -1010,8 +1024,8 @@ export function sampleSwm5AtMediaTime(
   // Cut guard: NEVER interpolate across a montage chapter boundary or missing-frame gap
   if (segLo !== segHi || dt <= 1e-5 || dt > 0.25) {
     if (activeLoop > 0) {
-      if (segLo === activeLoop && Math.abs(tMedia - ts[lo]) <= 0.12) return copyFrameExact(stream, lo, tMedia, out)
-      if (segHi === activeLoop && Math.abs(tMedia - ts[hi]) <= 0.12) return copyFrameExact(stream, hi, tMedia, out)
+      if (segLo === activeLoop && Math.abs(tMedia - ts[lo]) <= 0.12) return copyFrameExact(stream, lo, tMedia, out, inCam)
+      if (segHi === activeLoop && Math.abs(tMedia - ts[hi]) <= 0.12) return copyFrameExact(stream, hi, tMedia, out, inCam)
       return markAbsentSample(tMedia, activeLoop, out)
     }
     const nearLo = Math.abs(tMedia - ts[lo])
@@ -1019,12 +1033,12 @@ export function sampleSwm5AtMediaTime(
     if (Math.min(nearLo, nearHi) > 0.12) {
       return markAbsentSample(tMedia, nearLo <= nearHi ? segLo : segHi, out)
     }
-    return copyFrameExact(stream, nearLo <= nearHi ? lo : hi, tMedia, out)
+    return copyFrameExact(stream, nearLo <= nearHi ? lo : hi, tMedia, out, inCam)
   }
 
   const u = Math.max(0, Math.min(1, (tMedia - ts[lo]) / dt))
-  if (u <= 1e-4) return copyFrameExact(stream, lo, tMedia, out)
-  if (u >= 1 - 1e-4) return copyFrameExact(stream, hi, tMedia, out)
+  if (u <= 1e-4) return copyFrameExact(stream, lo, tMedia, out, inCam)
+  if (u >= 1 - 1e-4) return copyFrameExact(stream, hi, tMedia, out, inCam)
 
   out.mediaTime = tMedia
   out.segmentId = segLo
@@ -1033,6 +1047,7 @@ export function sampleSwm5AtMediaTime(
   out.phaseId = phId
   out.phase = PHASE_ID_TO_NAME[phId] ?? 'approach_crawl'
   out.present = true
+  out.inCameraZone = inCam
   out.occluded = (rawPh & 4) !== 0
   out.powerW = stream.powerW[lo] + (stream.powerW[hi] - stream.powerW[lo]) * u
   out.conf = stream.conf[lo] + (stream.conf[hi] - stream.conf[lo]) * u
@@ -1983,6 +1998,7 @@ export function computeMuscleStimulusSummary(
     for (let c = 0; c < 20; c++) outP[c] = outA[c] * scale
   }
 
+  const filmedMarginKj20 = new Float64Array(20)
   if (N > 0) {
     evalFrame(0, prevP, curA)
     for (let i = 1; i < N; i++) {
@@ -1993,18 +2009,26 @@ export function computeMuscleStimulusSummary(
         const phId = phs[i - 1] & 3
         const isTurnGlide = phId === 1 || phId === 2
         const phaseName = PHASE_ID_TO_NAME[phId] ?? 'approach_crawl'
+        const tMidMedia = 0.5 * (ts[i - 1] + ts[i])
+        const presInt = stream.presenceByLoop.get(lp)
+        const isInCam = !presInt || (tMidMedia >= presInt.inS - 0.02 && tMidMedia <= presInt.outS + 0.04)
 
-        if (isTurnGlide) {
-          loopTgDur[lp] += dt
-        } else {
-          loopCrawlDur[lp] += dt
-          globalCrawlDurS += dt
+        if (isInCam) {
+          if (isTurnGlide) {
+            loopTgDur[lp] += dt
+          } else {
+            loopCrawlDur[lp] += dt
+            globalCrawlDurS += dt
+          }
         }
 
         for (let g = 0; g < 10; g++) {
           const dKjL = 0.5 * (prevP[g * 2] + curP[g * 2]) * dt * 0.001
           const dKjR = 0.5 * (prevP[g * 2 + 1] + curP[g * 2 + 1]) * dt * 0.001
-          if (isTurnGlide) {
+          if (!isInCam) {
+            filmedMarginKj20[g * 2] += dKjL
+            filmedMarginKj20[g * 2 + 1] += dKjR
+          } else if (isTurnGlide) {
             loopTgKj[lp][g * 2] += dKjL
             loopTgKj[lp][g * 2 + 1] += dKjR
           } else {
@@ -2068,6 +2092,7 @@ export function computeMuscleStimulusSummary(
 
   const filmedKj20 = new Float64Array(20)
   const extKj20 = new Float64Array(20)
+  for (let c = 0; c < 20; c++) extKj20[c] = filmedMarginKj20[c]
   for (let lp = 1; lp <= nLoops; lp++) {
     for (let c = 0; c < 20; c++) {
       filmedKj20[c] += loopCrawlKj[lp][c] + loopTgKj[lp][c]
