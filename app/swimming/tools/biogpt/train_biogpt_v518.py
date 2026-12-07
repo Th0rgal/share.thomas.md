@@ -64,7 +64,7 @@ def detect_compute_backend() -> Tuple[torch.device, torch.dtype, str]:
         name = torch.cuda.get_device_name(0)
         dt = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
         return torch.device("cuda"), dt, f"cuda:{name}"
-    return torch.device("cpu"), torch.bfloat16, "cpu:avx512-bf16"
+    return torch.device("cpu"), torch.float32, "cpu:avx512-blas-fp32-bf16state"
 
 
 def snell_project_torch(pts3d: torch.Tensor, cx: torch.Tensor, mid2: torch.Tensor) -> torch.Tensor:
@@ -391,10 +391,13 @@ def main() -> int:
     print("[BioGPT-V5.18] Instantiating 2.40B DualBioGPTSystem in BF16/FP32 hybrid precision...", flush=True)
     t_init = time.perf_counter()
     # Keep trunk weights in bfloat16 so entire 2.40B model + single-buffer Muon fits in < 11.5 GB RAM/VRAM!
-    system = DualBioGPTSystem(cfg)
-    for name, module in system.named_modules():
-        if "head" not in name and "coupler" not in name:
-            module.to(dtype=torch.bfloat16)
+    system = DualBioGPTSystem(cfg, expert_dtype=torch.bfloat16 if device.type in ("cuda", "xla") else torch.float32)
+    if device.type in ("cuda", "xla"):
+        for name, module in system.named_modules():
+            if "head" not in name and "coupler" not in name:
+                module.to(dtype=torch.bfloat16)
+    else:
+        system.to(dtype=torch.float32)
     # Keep PhysicsLockedBiomechanicsHead & GeodesicCoupler in FP32 for exact SO(3) & muscle precision
     system.vision_model.head.to(dtype=torch.float32)
     system.oura_completer.head.to(dtype=torch.float32)
@@ -427,15 +430,17 @@ def main() -> int:
     if args.phase in ("stage_b", "stage_c") and ckpt_vis.exists():
         print(f"[BioGPT-V5.18] Resuming Vision+Coupler weights from {ckpt_vis} ...", flush=True)
         ck_v = torch.load(ckpt_vis, map_location="cpu", weights_only=False)
-        system.vision_model.load_state_dict(ck_v["vision_state_dict"])
-        system.coupler.load_state_dict(ck_v["coupler_state_dict"])
+        t_dt = torch.bfloat16 if device.type in ("cuda", "xla") else torch.float32
+        system.vision_model.load_state_dict({k: v.to(t_dt) for k, v in ckpt_v["vision_state_dict"].items()} if False else {k: v.to(t_dt) for k, v in ck_v["vision_state_dict"].items()})
+        system.coupler.load_state_dict({k: v.to(torch.float32) for k, v in ck_v["coupler_state_dict"].items()})
         system.vision_model.to(device=device)
         system.vision_model.head.to(device=device, dtype=torch.float32)
         system.coupler.to(device=device, dtype=torch.float32)
     if args.phase == "stage_c" and ckpt_moe.exists():
         print(f"[BioGPT-V5.18] Resuming 2.16B Oura MoE weights from {ckpt_moe} ...", flush=True)
         ck_m = torch.load(ckpt_moe, map_location="cpu", weights_only=False)
-        system.oura_completer.load_state_dict(ck_m["oura_state_dict"])
+        t_dt = torch.bfloat16 if device.type in ("cuda", "xla") else torch.float32
+        system.oura_completer.load_state_dict({k: v.to(t_dt) for k, v in ck_m["oura_state_dict"].items()})
         system.oura_completer.to(device=device)
         system.oura_completer.head.to(device=device, dtype=torch.float32)
 

@@ -352,13 +352,13 @@ def main() -> int:
     args.edge_dir.mkdir(parents=True, exist_ok=True)
 
     cfg = BioGPTConfig()
-    system = DualBioGPTSystem(cfg)
+    system = DualBioGPTSystem(cfg, expert_dtype=torch.float32)
     ckpt_vis = torch.load(args.trained_dir / "biogpt_vision_coupler_bf16.pt", map_location="cpu", weights_only=False)
     ckpt_moe = torch.load(args.trained_dir / "biogpt_oura_moe_2.2B_bf16.pt", map_location="cpu", weights_only=False)
 
     system.vision_model.load_state_dict({k: v.to(torch.float32) for k, v in ckpt_vis["vision_state_dict"].items()})
     system.coupler.load_state_dict({k: v.to(torch.float32) for k, v in ckpt_vis["coupler_state_dict"].items()})
-    system.oura_completer.load_state_dict({k: v.to(torch.bfloat16) for k, v in ckpt_moe["oura_state_dict"].items()})
+    system.oura_completer.load_state_dict({k: v.to(torch.float32) for k, v in ckpt_moe["oura_state_dict"].items()})
     system.oura_completer.head.to(torch.float32)
     system.eval()
 
@@ -447,11 +447,12 @@ def main() -> int:
                 if "w_up" in name or "w_down" in name:
                     oura_routed_bytes += nb
                     if not sample_expert_saved:
-                        # Save Layer-0 Expert-0 packed W4A16 shard as verifiable binary artifact (< 6 MB)
+                        # Save Layer-0 Expert-0 packed W4A16 shard as verifiable binary artifact (< 3 MB)
+                        n_blocks_e0 = (p.numel() // 16 if p.ndim == 3 else p.numel()) // 128
                         np.savez_compressed(
                             args.edge_dir / "razr60_oura_moe_L0_E0_w4a16_sample.npz",
-                            packed_int4_u8=packed_u8[: (p.numel() // 16) // 128],
-                            scales_fp16=sc_16[: (p.numel() // 16) // 128],
+                            packed_int4_u8=packed_u8[:n_blocks_e0],
+                            scales_fp16=sc_16[:n_blocks_e0],
                         )
                         sample_expert_saved = True
             else:
@@ -478,7 +479,7 @@ def main() -> int:
     pri_z = np.load(args.data_dir / "biogpt_observable_priors_43loops.npz")
     q_out_dir = args.edge_dir / "quantized_eval"
     q_exports = run_full_inference_and_export(
-        system, inp_z, rgb_z, pri_z, torch.device("cpu"), torch.bfloat16, q_out_dir
+        system, inp_z, rgb_z, pri_z, torch.device("cpu"), torch.float32, q_out_dir
     )
 
     latency_spec = {
