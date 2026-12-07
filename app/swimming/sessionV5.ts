@@ -227,8 +227,10 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
 export interface LiveFiberRecruitmentV5 {
   /** Highest threshold motor-unit family currently recruited (Henneman's Size Principle). */
   dominant: FiberClassV5
-  /** Short UI badge label, e.g. "Type I · Slow Ox.", "Type IIa · Fast Ox.", "Type IIx · Glycolytic". */
+  /** Short UI badge label, e.g. "Red · Slow-twitch", "Red + White · Power", "White · Fast-twitch". */
   shortBadge: string
+  /** Dynamic biomechanical contraction type (Concentric, Isometric, Ballistic, Streamline). */
+  contractionMode: string
   /** Full physiological description for tooltips/accessibility. */
   detail: string
   /** Recruited fraction within each fiber pool [0..1] normalized to total pool = 1. */
@@ -238,10 +240,9 @@ export interface LiveFiberRecruitmentV5 {
 }
 
 /**
- * Evaluate instantaneous motor-unit recruitment via Henneman's Size Principle (1957):
- * Low-threshold Type I (SO) units recruit first, followed by intermediate Type IIa (FOG)
- * during forceful propulsive pulls/kicks, and high-threshold Type IIx (FG) during peak
- * catch loads or ballistic wall push-offs.
+ * Evaluate instantaneous motor-unit recruitment & red/white contraction physiology via Henneman's Size Principle (1957):
+ * - Red fibers (Type I · Slow Oxidative): myoglobin-rich, dense mitochondria, slow fatigue-resistant aerobic contractions.
+ * - White fibers (Type IIa/IIx · Fast Oxidative-Glycolytic & Fast Glycolytic): rapid cross-bridge cycling for heavy catch & explosive wall push-offs.
  */
 export function evaluateFiberRecruitment(
   meta: MuscleGroupMetaV5,
@@ -260,11 +261,34 @@ export function evaluateFiberRecruitment(
   const rIIa = Math.max(0, Math.min(drive - typeI, typeIIa))
   const rIIx = Math.max(0, Math.min(drive - typeI - typeIIa, typeIIx))
 
+  const isIsoGroup = meta.id === 'core' || meta.id === 'biceps'
+  const isLegGroup = meta.id === 'glutes' || meta.id === 'quads' || meta.id === 'hamstrings' || meta.id === 'calves'
+  const contractionMode =
+    phase === 'underwater_glide'
+      ? isLegGroup
+        ? 'Undulatory wave drive'
+        : 'Isometric streamline hold'
+      : phase === 'flip_turn'
+        ? isLegGroup
+          ? 'Explosive concentric push'
+          : 'Rapid tuck stabilization'
+        : isIsoGroup
+          ? meta.id === 'biceps'
+            ? 'Isometric elbow anchor'
+            : 'Isometric roll control'
+          : meta.id === 'deltoids'
+            ? 'Concentric side-sweep lift'
+            : isLegGroup
+              ? 'Rhythmic concentric kick'
+              : 'Concentric propulsive pull'
+
   if (rIIx > 0.015) {
     return {
       dominant: 'typeIIx',
-      shortBadge: 'Type IIx · Glyc',
-      detail: 'High-threshold Fast Glycolytic (IIx) + IIa + I motor units recruited for peak explosive force',
+      shortBadge: 'White · Fast-twitch',
+      contractionMode,
+      detail:
+        'White fast-twitch glycolytic (Type IIx + IIa) + Red slow-twitch (Type I) fibers recruited for peak anaerobic force',
       recruitedI: rI,
       recruitedIIa: rIIa,
       recruitedIIx: rIIx,
@@ -273,8 +297,10 @@ export function evaluateFiberRecruitment(
   if (rIIa > 0.02) {
     return {
       dominant: 'typeIIa',
-      shortBadge: 'Type IIa · FOG',
-      detail: 'Fast Oxidative-Glycolytic (IIa) + Slow Oxidative (I) motor units recruited for sustained propulsive power',
+      shortBadge: 'Red + White · Power',
+      contractionMode,
+      detail:
+        'Red slow-twitch (Type I) + intermediate White fast-oxidative (Type IIa) fibers co-contracting for sustained propulsive power',
       recruitedI: rI,
       recruitedIIa: rIIa,
       recruitedIIx: 0,
@@ -282,8 +308,10 @@ export function evaluateFiberRecruitment(
   }
   return {
     dominant: 'typeI',
-    shortBadge: 'Type I · Ox',
-    detail: 'Low-threshold Slow Oxidative (Type I) endurance motor units recruited for aerobic control & trim',
+    shortBadge: 'Red · Slow-twitch',
+    contractionMode,
+    detail:
+      'Red myoglobin-rich slow-twitch (Type I oxidative) fibers contracting aerobically with minimal lactate fatigue',
     recruitedI: rI,
     recruitedIIa: 0,
     recruitedIIx: 0,
@@ -1241,6 +1269,61 @@ export function sampleSwm5AtMediaTime(
   }
 
   return out
+}
+
+/**
+ * Sample full-stroke-cycle (~2.64 s = ±1.32 s, covering one complete Left + Right freestyle stroke cycle)
+ * bilateral mean activation within the current chapter so L/R % readouts reflect true bilateral balance
+ * rather than jumping wildly between single-arm anti-phase pull snapshots (60% L / 10% R).
+ */
+export function sampleCycleSmoothedMuscles20(
+  stream: Swm5Stream | null,
+  tMedia: number,
+  halfWindowS = 1.32,
+  out?: Float32Array,
+): Float32Array | null {
+  if (!stream || stream.header.nFrames === 0) return null
+  const N = stream.header.nFrames
+  const M = stream.header.nMuscles
+  const ts = stream.timestampsMedia
+  const segs = stream.segmentIds
+  const mLr = stream.musclesLr
+
+  let lo = 0
+  let hi = N - 1
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1
+    if (ts[mid] <= tMedia) lo = mid
+    else hi = mid
+  }
+  const centerIdx = Math.abs(ts[hi] - tMedia) < Math.abs(tMedia - ts[lo]) ? hi : lo
+  const seg0 = segs[centerIdx]
+  const tMin = tMedia - halfWindowS
+  const tMax = tMedia + halfWindowS
+
+  let i0 = centerIdx
+  while (i0 > 0 && segs[i0 - 1] === seg0 && ts[i0 - 1] >= tMin) i0--
+  let i1 = centerIdx
+  while (i1 + 1 < N && segs[i1 + 1] === seg0 && ts[i1 + 1] <= tMax) i1++
+
+  const res = out ?? new Float32Array(20)
+  res.fill(0)
+  const count = Math.max(1, i1 - i0 + 1)
+  const invCount = 1 / count
+
+  for (let gIdx = 0; gIdx < MUSCLE_GROUPS_V5.length; gIdx++) {
+    const [lCh, rCh] = stream.channelPairByGroup[MUSCLE_GROUPS_V5[gIdx].id]
+    let sumL = 0
+    let sumR = 0
+    for (let k = i0; k <= i1; k++) {
+      const mOff = k * M
+      if (lCh < M) sumL += mLr[mOff + lCh]
+      if (rCh < M) sumR += mLr[mOff + rCh]
+    }
+    res[gIdx * 2] = sumL * invCount
+    res[gIdx * 2 + 1] = sumR * invCount
+  }
+  return res
 }
 
 // ============================================================================

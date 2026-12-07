@@ -524,29 +524,115 @@ html.dark .swimming,
   color: var(--sw-fg-strong);
 }
 
-/* Compact 10-Row Bilateral Muscle Recruitment, Fiber Types & Gym Equivalents */
+/* Spacious Bilateral Muscle Anatomy, Red/White Fiber Contraction & Gym Equivalents */
 .swim-v5-muscles {
   background: var(--sw-surface);
   border: 1px solid var(--sw-border);
-  border-radius: 12px;
-  padding: 0.72rem 0.85rem 0.82rem;
+  border-radius: 14px;
+  padding: 0.95rem 1.05rem 1.08rem;
+}
+
+.swim-v5-fiber-guide {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem 0.9rem;
+  padding: 0.58rem 0.72rem;
+  margin-bottom: 0.75rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--sw-bg) 56%, var(--sw-surface));
+  border: 1px solid color-mix(in srgb, var(--sw-border) 75%, transparent);
+}
+
+.swim-v5-fg-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.swim-v5-fg-dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  margin-top: 0.24rem;
+  border-radius: 999px;
+}
+
+.swim-v5-fg-dot.is-red {
+  background: var(--sw-red);
+}
+
+.swim-v5-fg-dot.is-white {
+  background: color-mix(in srgb, var(--sw-fg-strong) 82%, var(--sw-blue));
+  box-shadow: inset 0 0 0 1px var(--sw-border);
+}
+
+.swim-v5-fg-item strong {
+  display: block;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--sw-fg-strong);
+  line-height: 1.25;
+}
+
+.swim-v5-fg-item span {
+  display: block;
+  font-size: 0.675rem;
+  color: var(--sw-fg-muted);
+  line-height: 1.35;
+  margin-top: 0.08rem;
 }
 
 .swim-v5-mgrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.36rem 0.85rem;
+  gap: 0.68rem 0.88rem;
+}
+
+.swim-v5-mcard-layout {
+  display: flex;
+  align-items: stretch;
+  gap: 0.72rem;
+  min-width: 0;
+}
+
+.swim-v5-mglyph {
+  flex: 0 0 54px;
+  width: 54px;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--sw-bg);
+  border: 1px solid color-mix(in srgb, var(--sw-border) 78%, transparent);
+  color: var(--sw-fg-strong);
+  padding: 3px;
+}
+
+.swim-v5-mglyph svg {
+  width: 100%;
+  height: 62px;
+  display: block;
+}
+
+.swim-v5-mbody {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 
 .swim-v5-mrow {
   appearance: none;
   width: 100%;
-  min-height: 62px;
+  min-height: 98px;
   text-align: left;
-  background: color-mix(in srgb, var(--sw-bg) 42%, var(--sw-surface));
-  border: 1px solid color-mix(in srgb, var(--sw-border) 68%, transparent);
-  border-radius: 9px;
-  padding: 0.42rem 0.56rem;
+  background: color-mix(in srgb, var(--sw-bg) 40%, var(--sw-surface));
+  border: 1px solid color-mix(in srgb, var(--sw-border) 75%, transparent);
+  border-radius: 11px;
+  padding: 0.64rem 0.76rem;
   color: inherit;
   font: inherit;
   cursor: pointer;
@@ -588,9 +674,9 @@ html.dark .swimming,
   text-align: left;
   background: var(--sw-bg);
   border: 1px solid var(--sw-border);
-  border-radius: 10px;
-  padding: 0.5rem 0.64rem 0.48rem;
-  margin-bottom: 0.52rem;
+  border-radius: 11px;
+  padding: 0.68rem 0.8rem 0.66rem;
+  margin-bottom: 0.72rem;
   color: inherit;
   font: inherit;
   cursor: pointer;
@@ -781,7 +867,7 @@ html.dark .swimming,
 }
 
 .swim-v5-mname {
-  font-size: 0.77rem;
+  font-size: 0.83rem;
   font-weight: 600;
   color: var(--sw-fg-strong);
   letter-spacing: -0.01em;
@@ -795,13 +881,13 @@ html.dark .swimming,
   display: inline-flex;
   align-items: center;
   font-family: var(--sw-font-mono);
-  font-size: 0.61rem;
+  font-size: 0.62rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  padding: 0.08rem 0.36rem;
+  padding: 0.1rem 0.4rem;
   border-radius: 5px;
   border: 0;
-  background: color-mix(in srgb, currentColor 11%, transparent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
   color: var(--sw-fg-muted);
   white-space: nowrap;
 }
@@ -811,7 +897,7 @@ html.dark .swimming,
 }
 
 .swim-v5-fiber-pill.is-typeI {
-  color: var(--sw-green);
+  color: var(--sw-red);
 }
 
 .swim-v5-fiber-pill.is-typeIIa {
@@ -820,6 +906,22 @@ html.dark .swimming,
 
 .swim-v5-fiber-pill.is-typeIIx {
   color: var(--sw-amber);
+}
+
+.swim-v5-mcontraction {
+  font-size: 0.685rem;
+  font-weight: 500;
+  color: var(--sw-fg-strong);
+  opacity: 0.88;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 0.28rem;
+}
+
+.swim-v5-mcontraction span {
+  font-weight: 400;
+  color: var(--sw-fg-muted);
 }
 
 .swim-v5-mvals {
@@ -845,15 +947,30 @@ html.dark .swimming,
 
 .swim-v5-mbars {
   display: grid;
-  gap: 2px;
-  margin-bottom: 0.3rem;
+  gap: 3px;
+  margin-bottom: 0.36rem;
+}
+
+.swim-v5-mbar-line {
+  display: flex;
+  align-items: center;
+  gap: 0.36rem;
+}
+
+.swim-v5-mside {
+  flex: 0 0 9px;
+  font-family: var(--sw-font-mono);
+  font-size: 0.56rem;
+  line-height: 1;
+  color: var(--sw-fg-subtle);
 }
 
 .swim-v5-mtrack {
+  flex: 1 1 auto;
   position: relative;
-  height: 4px;
+  height: 5px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--sw-fg-strong) 8%, transparent);
+  background: color-mix(in srgb, var(--sw-fg-strong) 9%, transparent);
   border: 0;
   overflow: hidden;
 }
@@ -907,11 +1024,47 @@ html.dark .swimming,
   line-height: 1.25;
 }
 
-.swim-v5-mfiber-split {
+.swim-v5-mrw-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
   font-family: var(--sw-font-mono);
-  font-size: 0.62rem;
+  font-size: 0.64rem;
   font-variant-numeric: tabular-nums;
-  color: var(--sw-fg-subtle);
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
+}
+
+.swim-v5-mrw-share b {
+  font-weight: 500;
+}
+
+.swim-v5-mrw-share b.is-red-txt {
+  color: var(--sw-red);
+}
+
+.swim-v5-mrw-share b.is-white-txt {
+  color: var(--sw-fg-strong);
+}
+
+.swim-v5-mrw-bar {
+  display: inline-flex;
+  width: 34px;
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--sw-bg);
+  border: 1px solid var(--sw-border);
+}
+
+.swim-v5-mrw-bar i.is-red {
+  height: 100%;
+  background: var(--sw-red);
+}
+
+.swim-v5-mrw-bar i.is-white {
+  height: 100%;
+  background: color-mix(in srgb, var(--sw-fg-strong) 78%, var(--sw-blue));
 }
 
 .swim-v5-mgym {
@@ -1173,6 +1326,10 @@ html.dark .swimming,
 
 /* Responsive Mobile Stacking */
 @media (max-width: 860px) {
+  .swim-v5-fiber-guide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .swim-v5-split {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1217,6 +1374,11 @@ html.dark .swimming,
 @media (max-width: 640px) {
   .swim-v5-mgrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .swim-v5-mglyph {
+    flex: 0 0 46px;
+    width: 46px;
   }
 
   .swim-v5-mrow-top,
