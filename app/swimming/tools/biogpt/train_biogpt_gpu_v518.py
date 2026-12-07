@@ -642,6 +642,8 @@ def collate_gpu_batch(
     rng: Optional[np.random.Generator] = None,
     augment: bool = False,
     force_mask50: bool = False,
+    xz_jitter_m: float = 0.20,
+    y_jitter_m: float = 0.012,
 ) -> Dict[str, torch.Tensor]:
     keys = [k for k in records[0].keys() if k not in ("valid_len", "is_real")]
     stacked = {k: np.stack([records[i][k] for i in indices], axis=0).copy() for k in keys}
@@ -671,12 +673,24 @@ def collate_gpu_batch(
 
     stacked["cam_mask"] = cam_m
     batch_t = {k: torch.from_numpy(v).to(device, non_blocking=True) for k, v in stacked.items()}
-    if augment and rng is not None:
+    if augment and rng is not None and (xz_jitter_m > 0.0 or y_jitter_m > 0.0):
         with torch.no_grad():
             # Physics-consistent 3D pool-lane X/Z & safe depth Y jitter + exact rigid-bone FK & Snell 2D delta!
-            dx = torch.from_numpy(rng.uniform(-0.20, 0.20, size=(B, 1)).astype(np.float32)).to(device)
-            dy = torch.from_numpy(rng.uniform(-0.010, 0.016, size=(B, 1)).astype(np.float32)).to(device)
-            dz = torch.from_numpy(rng.uniform(-0.10, 0.10, size=(B, 1)).astype(np.float32)).to(device)
+            dx = (
+                torch.from_numpy(rng.uniform(-xz_jitter_m, xz_jitter_m, size=(B, 1)).astype(np.float32)).to(device)
+                if xz_jitter_m > 0.0
+                else torch.zeros((B, 1), dtype=torch.float32, device=device)
+            )
+            dy = (
+                torch.from_numpy(rng.uniform(-0.8 * y_jitter_m, 1.2 * y_jitter_m, size=(B, 1)).astype(np.float32)).to(device)
+                if y_jitter_m > 0.0
+                else torch.zeros((B, 1), dtype=torch.float32, device=device)
+            )
+            dz = (
+                torch.from_numpy(rng.uniform(-0.5 * xz_jitter_m, 0.5 * xz_jitter_m, size=(B, 1)).astype(np.float32)).to(device)
+                if xz_jitter_m > 0.0
+                else torch.zeros((B, 1), dtype=torch.float32, device=device)
+            )
             s_aug = batch_t["tgt_s38"].clone()
             s_aug[..., 0] = torch.clamp(s_aug[..., 0] + dx, 0.30, 5.90)
             s_aug[..., 1] = torch.clamp(s_aug[..., 1] + dy, 0.082, 0.65)
@@ -808,6 +822,11 @@ def main() -> int:
     parser.add_argument("--resume", action="store_true", help="Resume seamlessly from ckpt_latest.pt if present")
     parser.add_argument("--lr-muon", type=float, default=0.006)
     parser.add_argument("--lr-adamw", type=float, default=6e-4)
+    parser.add_argument("--weight-decay", type=float, default=0.015)
+    parser.add_argument("--init-ckpt", type=Path, default=None, help="Optional Stage-1 checkpoint to warm-start weights")
+    parser.add_argument("--no-synth", action="store_true", help="Train strictly on real dev loops (Stage-2 domain alignment)")
+    parser.add_argument("--xz-jitter-m", type=float, default=0.20, help="Root X/Z augmentation amplitude in meters (0.0 preserves exact cx->px alignment)")
+    parser.add_argument("--y-jitter-m", type=float, default=0.012, help="Root Y depth augmentation amplitude in meters")
     parser.add_argument("--seed", type=int, default=20261207)
     args = parser.parse_args()
 
@@ -855,11 +874,21 @@ def main() -> int:
         "params_per_total_frame": params_per_total_frame,
     }), flush=True)
 
-    train_records = build_padded_records(inp_z, rgb_z, pri_z, tgt_z, syn_z, dev_loops, include_synth=True, t_pad=224)
+    train_records = build_padded_records(
+        inp_z, rgb_z, pri_z, tgt_z, syn_z, dev_loops, include_synth=(not args.no_synth), t_pad=224
+    )
     val_records = build_padded_records(inp_z, rgb_z, pri_z, tgt_z, None, val_loops, include_synth=False, t_pad=224)
 
+    if args.init_ckpt is not None and not (args.resume and (args.out_dir / "ckpt_latest.pt").exists()):
+        ck_init = torch.load(args.init_ckpt, map_location="cpu", weights_only=False)
+        system.load_state_dict({
+            k: v.to(device=device, dtype=system.state_dict()[k].dtype)
+            for k, v in ck_init["state_dict"].items()
+        })
+        print(json.dumps({"event": "INIT_FROM_CKPT", "init_ckpt": str(args.init_ckpt), "source_best_val_cm": ck_init.get("best_val_cm")}), flush=True)
+
     mu_params, ad_params = partition_muon_and_adamw_params(system)
-    opt = HybridMuonAdamW(mu_params, ad_params, lr_muon=args.lr_muon, lr_adamw=args.lr_adamw, weight_decay=0.015)
+    opt = HybridMuonAdamW(mu_params, ad_params, lr_muon=args.lr_muon, lr_adamw=args.lr_adamw, weight_decay=args.weight_decay)
 
     rng = np.random.default_rng(args.seed)
     n_train = len(train_records)
@@ -947,7 +976,15 @@ def main() -> int:
             batch_idxs.append(perm[cursor])
             cursor += 1
 
-        batch = collate_gpu_batch(train_records, batch_idxs, device, rng=rng, augment=True)
+        batch = collate_gpu_batch(
+            train_records,
+            batch_idxs,
+            device,
+            rng=rng,
+            augment=True,
+            xz_jitter_m=args.xz_jitter_m,
+            y_jitter_m=args.y_jitter_m,
+        )
         opt.zero_grad(set_to_none=True)
 
         with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_cuda_amp):

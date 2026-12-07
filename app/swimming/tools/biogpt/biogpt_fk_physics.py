@@ -375,7 +375,7 @@ try:
         def leg_t(hip_pos, sl, side: float):
             R_thigh = R_pel @ _rz_t(-sl[:, 0]) @ _ry_t(side * sl[:, 1]) @ _rx_t(side * sl[:, 2])
             kn_pos = hip_pos + rv(R_thigh, v3(-S["thigh"], 0.0, 0.0))
-            R_shk = R_thigh @ _rz_t(+sl[:, 3])
+            R_shk = R_thigh @ _rz_t(sl[:, 3])
             an_pos = kn_pos + rv(R_shk, v3(-S["shank"], 0.0, 0.0))
             R_ft = R_shk @ _rz_t(-(math.pi * 0.48 - sl[:, 4]))
             toe_pos = an_pos + rv(R_ft, v3(-S["foot"], 0.0, 0.0))
@@ -497,7 +497,7 @@ try:
         def leg_j(hip_pos, sl, side: float):
             R_thigh = mm(mm(mm(R_pel, _rz_j(-sl[:, 0])), _ry_j(side * sl[:, 1])), _rx_j(side * sl[:, 2]))
             kn_pos = hip_pos + rv(R_thigh, v3(-S["thigh"], 0.0, 0.0))
-            R_shk = mm(R_thigh, _rz_j(+sl[:, 3]))
+            R_shk = mm(R_thigh, _rz_j(sl[:, 3]))
             an_pos = kn_pos + rv(R_shk, v3(-S["shank"], 0.0, 0.0))
             R_ft = mm(R_shk, _rz_j(-(math.pi * 0.48 - sl[:, 4])))
             toe_pos = an_pos + rv(R_ft, v3(-S["foot"], 0.0, 0.0))
