@@ -737,6 +737,7 @@ export default function SwimmingSession() {
 
       {/* 3. CARDIAC VOLUME INTENSITY, BILATERAL MUSCLES & 18 M POOL OURA EXTENSION */}
       <MuscleStrip
+        stream={swm5Stream}
         sample={uiSample}
         stimulusSummary={muscleStimulusSummary}
         cardiacSummary={cardiacSummary}
