@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import multiprocessing as mp
 import re
 import subprocess
 import sys
@@ -211,6 +212,8 @@ def _estimate_mid2_from_proj_norm(pts3d: np.ndarray, proj_norm: np.ndarray, cx: 
 
 
 def _prior_worker(task: Tuple) -> Tuple[int, np.ndarray, Dict[str, np.ndarray], Dict[str, np.ndarray]]:
+    import torch
+    torch.set_num_threads(1)
     lp, t, obs_2d, obs_vis, cx_cy_conf, rgb_cues, oura_16, pm, om, v_lap = task
     m50 = build_deterministic_50pct_camera_mask(pm, lp)
     p_full = compute_observable_loop_prior(lp, t, obs_2d, obs_vis, cx_cy_conf, rgb_cues, oura_16, pm, om, v_lap, pm)
@@ -305,18 +308,22 @@ def main() -> int:
         worker_tasks.append((lp, t, obs_2d, obs_vis, cx_cy_conf, rgb_cues, oura_16, pm, om, v_lap))
 
     np.savez_compressed(out_dir / "biogpt_inputs_43loops.npz", **inputs_dict)
+    print(f"[1/4] Saved biogpt_inputs_43loops.npz ({round(time.perf_counter() - t0, 1)}s)", flush=True)
 
-    # 2. Compute zero-leakage observable priors across all 43 loops in parallel
+    # 2. Compute zero-leakage observable priors across all 43 loops in parallel (use 'spawn' to avoid PyTorch/OpenMP fork deadlock!)
     priors_dict: Dict[str, np.ndarray] = {}
-    with ProcessPoolExecutor(max_workers=max(1, args.workers)) as ex:
-        for lp, m50, p_full, p_m50 in ex.map(_prior_worker, worker_tasks):
+    with ProcessPoolExecutor(max_workers=max(1, args.workers), mp_context=mp.get_context("spawn")) as ex:
+        for done_cnt, (lp, m50, p_full, p_m50) in enumerate(ex.map(_prior_worker, worker_tasks), 1):
             tag = f"L{lp:02d}"
             priors_dict[f"{tag}__mask50"] = m50
             for k, v in p_full.items():
                 priors_dict[f"{tag}__full_{k}"] = v
             for k, v in p_m50.items():
                 priors_dict[f"{tag}__m50_{k}"] = v
+            if done_cnt % 11 == 0 or done_cnt == 43:
+                print(f"  priors {done_cnt}/43 ({round(time.perf_counter() - t0, 1)}s)", flush=True)
     np.savez_compressed(out_dir / "biogpt_observable_priors_43loops.npz", **priors_dict)
+    print(f"[2/4] Saved biogpt_observable_priors_43loops.npz ({round(time.perf_counter() - t0, 1)}s)", flush=True)
 
     # 3. Build STRICTLY AIR-GAPPED `dev` + `val` targets from `session_v5.bin` (ZERO `sealed` loops!)
     targets_dict: Dict[str, np.ndarray] = {
@@ -380,6 +387,7 @@ def main() -> int:
         stag = f"L{s_lp:02d}__"
         assert not any(k.startswith(stag) for k in targets_dict), f"SEALED LEAKAGE: {stag}"
     np.savez_compressed(out_dir / "biogpt_targets_dev_val.npz", **targets_dict)
+    print(f"[3/4] Saved air-gapped biogpt_targets_dev_val.npz (0 sealed loops) ({round(time.perf_counter() - t0, 1)}s)", flush=True)
 
     # 4. Download public `session_v5_43loops.mp4` if needed & extract MobileNetV3-Small RGB shards
     mp4_path = out_dir / "session_v5_43loops.mp4"

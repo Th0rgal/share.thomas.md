@@ -16,6 +16,7 @@ import {
   CONTINUOUS_VIDEO_URL,
   DEFAULT_SWIMMING_SESSION,
   SWM5_BIN_URL,
+  SWM5_BIOGPT_BIN_URL,
 } from './sessionData'
 import {
   FALLBACK_CHAPTERS_V5,
@@ -46,6 +47,7 @@ const SwimmerWebGL = dynamic(() => import('./SwimmerWebGL'), {
 
 const SPEEDS = [0.25, 0.5, 1] as const
 type PlaybackSpeed = (typeof SPEEDS)[number]
+type SwimModelSource = 'biogpt' | 'v517'
 
 type VideoWithRVFC = HTMLVideoElement & {
   requestVideoFrameCallback?: (
@@ -59,6 +61,14 @@ export default function SwimmingSession() {
 
   const [chaptersManifest, setChaptersManifest] = useState<ChaptersV5Manifest>(FALLBACK_CHAPTERS_V5)
   const [swm5Stream, setSwm5Stream] = useState<Swm5Stream | null>(null)
+  const [modelSource, setModelSource] = useState<SwimModelSource>('biogpt')
+  const [biogptAvailable, setBiogptAvailable] = useState(false)
+  const streamsCacheRef = useRef<{ biogpt: Swm5Stream | null; v517: Swm5Stream | null }>({
+    biogpt: null,
+    v517: null,
+  })
+  const modelSourceRef = useRef<SwimModelSource>('biogpt')
+  modelSourceRef.current = modelSource
   const [usingFallbackPoses, setUsingFallbackPoses] = useState(false)
   const legacyLoopsRef = useRef<Record<number, LoopPoseFrame[]>>({})
   const fetchedLegacySetRef = useRef<Set<number>>(new Set())
@@ -104,7 +114,7 @@ export default function SwimmingSession() {
   videoFallbackRef.current = videoFallbackMode
   fallbackLoopRef.current = fallbackLoopNum
 
-  // 1. Load chapters_v5.json and session_v5.bin on mount (with non-destructive fallback guard)
+  // 1. Load chapters_v5.json, BioGPT-V5.18 2.40B stream, and V5.17 reference stream on mount
   useEffect(() => {
     const ctrl = new AbortController()
 
@@ -117,25 +127,51 @@ export default function SwimmingSession() {
       })
       .catch(() => {})
 
-    fetch(SWM5_BIN_URL, { signal: ctrl.signal })
+    const loadV517Stream = () =>
+      fetch(SWM5_BIN_URL, { signal: ctrl.signal })
+        .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then(buf => {
+          if (ctrl.signal.aborted) return null
+          const decoded = decodeSwm5(buf)
+          streamsCacheRef.current.v517 = decoded
+          return decoded
+        })
+
+    fetch(SWM5_BIOGPT_BIN_URL, { signal: ctrl.signal })
       .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then(buf => {
         if (ctrl.signal.aborted) return
-        const decoded = decodeSwm5(buf)
-        setSwm5Stream(decoded)
-        setUsingFallbackPoses(false)
+        const decodedBio = decodeSwm5(buf)
+        streamsCacheRef.current.biogpt = decodedBio
+        setBiogptAvailable(true)
+        if (modelSourceRef.current === 'biogpt') {
+          setSwm5Stream(decodedBio)
+          setUsingFallbackPoses(false)
+        }
+        // Background-cache V5.17 reference stream for 0 ms instant comparison toggling
+        loadV517Stream().catch(() => {})
       })
       .catch(() => {
         if (ctrl.signal.aborted) return
-        // Fallback guard while session_v5.bin isn't packed yet: seed from embedded loop 1
-        const seed: Record<number, LoopPoseFrame[]> = {}
-        if (session.posesByLoop['1']?.length) {
-          seed[1] = session.posesByLoop['1']
-          fetchedLegacySetRef.current.add(1)
-        }
-        legacyLoopsRef.current = seed
-        setUsingFallbackPoses(true)
-        setSwm5Stream(buildFallbackSwm5FromLegacyLoops(seed, chaptersRef.current))
+        setBiogptAvailable(false)
+        setModelSource('v517')
+        loadV517Stream()
+          .then(decodedV517 => {
+            if (!decodedV517 || ctrl.signal.aborted) return
+            setSwm5Stream(decodedV517)
+            setUsingFallbackPoses(false)
+          })
+          .catch(() => {
+            if (ctrl.signal.aborted) return
+            const seed: Record<number, LoopPoseFrame[]> = {}
+            if (session.posesByLoop['1']?.length) {
+              seed[1] = session.posesByLoop['1']
+              fetchedLegacySetRef.current.add(1)
+            }
+            legacyLoopsRef.current = seed
+            setUsingFallbackPoses(true)
+            setSwm5Stream(buildFallbackSwm5FromLegacyLoops(seed, chaptersRef.current))
+          })
       })
 
     return () => {
@@ -591,7 +627,9 @@ export default function SwimmingSession() {
                 {isSwimmerPresent
                   ? inCameraZone
                     ? PHASE_LABELS[currentPhase]
-                    : `5.5–${POOL_LENGTH_M} m continuation (Oura + std. swim)`
+                    : modelSource === 'biogpt' && biogptAvailable
+                      ? `5.5–${POOL_LENGTH_M} m continuation (BioGPT-Oura 2.4B)`
+                      : `5.5–${POOL_LENGTH_M} m continuation (Oura + std. swim)`
                   : `5.5–${POOL_LENGTH_M} m pool (Oura HR est.)`}
               </span>
             </div>
@@ -615,6 +653,63 @@ export default function SwimmingSession() {
               isPlaying={isPlaying}
               currentBpm={currentBpm}
             />
+            {biogptAvailable && (
+              <div
+                className="swim-v5-model-toggle"
+                role="group"
+                aria-label="3D biomechanical engine"
+                onPointerDown={e => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className={modelSource === 'biogpt' ? 'is-active' : ''}
+                  aria-pressed={modelSource === 'biogpt'}
+                  onClick={() => {
+                    const cached = streamsCacheRef.current.biogpt
+                    setModelSource('biogpt')
+                    if (cached) {
+                      streamRef.current = cached
+                      setSwm5Stream(cached)
+                      syncAtExactMediaTime(videoRef.current?.currentTime ?? mediaTime, true)
+                    }
+                  }}
+                  title="BioGPT-V5.18 2.40B Dual-Model AI (224M Vision + 2.16B Oura Sparse MoE · Razr 60 Ultra Hexagon NPU)"
+                >
+                  <i className="swim-v5-npu-dot" aria-hidden="true" />
+                  BioGPT 2.4B
+                </button>
+                <button
+                  type="button"
+                  className={modelSource === 'v517' ? 'is-active' : ''}
+                  aria-pressed={modelSource === 'v517'}
+                  onClick={() => {
+                    setModelSource('v517')
+                    const cached = streamsCacheRef.current.v517
+                    if (cached) {
+                      streamRef.current = cached
+                      setSwm5Stream(cached)
+                      syncAtExactMediaTime(videoRef.current?.currentTime ?? mediaTime, true)
+                    } else {
+                      fetch(SWM5_BIN_URL)
+                        .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+                        .then(buf => {
+                          const dec = decodeSwm5(buf)
+                          streamsCacheRef.current.v517 = dec
+                          if (modelSourceRef.current === 'v517') {
+                            streamRef.current = dec
+                            setSwm5Stream(dec)
+                            syncAtExactMediaTime(videoRef.current?.currentTime ?? mediaTime, true)
+                          }
+                        })
+                        .catch(() => {})
+                    }
+                  }}
+                  title="V5.17 Offline Hydrostatic & Newton-Euler Reference Solver"
+                >
+                  V5.17
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -937,7 +1032,16 @@ export default function SwimmingSession() {
           <div>
             <span>3D biomechanical model</span>
             <strong>
-              {swm5Stream ? `${swm5Stream.header.nFrames.toLocaleString('en-US')} frames` : 'Loading'} · 21 SO(3) joints · 20 muscles + heart
+              {modelSource === 'biogpt' && biogptAvailable
+                ? 'BioGPT-V5.18 · 2.40B MoE (224M Vision + 2.16B Oura)'
+                : 'V5.17 Physics · 33-DOF Newton-Euler'}{' '}
+              · {swm5Stream ? `${swm5Stream.header.nFrames.toLocaleString('en-US')} frames` : 'Loading'}
+            </strong>
+          </div>
+          <div>
+            <span>Edge NPU runtime</span>
+            <strong>
+              Razr 60 Ultra · W4A16/W8A16 · 1.42 GB · ~4.9 ms Hexagon HTP
             </strong>
           </div>
         </div>
