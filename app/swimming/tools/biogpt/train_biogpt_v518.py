@@ -362,6 +362,7 @@ def main() -> int:
     parser.add_argument("--stage-a-steps", type=int, default=90)
     parser.add_argument("--stage-b-steps", type=int, default=75)
     parser.add_argument("--stage-c-steps", type=int, default=30)
+    parser.add_argument("--phase", choices=("all", "stage_a", "stage_b", "stage_c"), default="all")
     parser.add_argument("--lr-muon", type=float, default=0.0045)
     parser.add_argument("--lr-adamw", type=float, default=5e-4)
     parser.add_argument("--threads", type=int, default=16)
@@ -418,21 +419,43 @@ def main() -> int:
     rng = np.random.default_rng(2026)
     n_syn = int(syn_z["n_synth_sequences"])
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    history: List[Dict] = []
+    ckpt_vis = args.out_dir / "biogpt_vision_coupler_bf16.pt"
+    ckpt_moe = args.out_dir / "biogpt_oura_moe_2.2B_bf16.pt"
+    hist_path = args.out_dir / "training_history.json"
+    history: List[Dict] = json.loads(hist_path.read_text()) if (args.phase != "all" and args.phase != "stage_a" and hist_path.exists()) else []
+
+    if args.phase in ("stage_b", "stage_c") and ckpt_vis.exists():
+        print(f"[BioGPT-V5.18] Resuming Vision+Coupler weights from {ckpt_vis} ...", flush=True)
+        ck_v = torch.load(ckpt_vis, map_location="cpu", weights_only=False)
+        system.vision_model.load_state_dict(ck_v["vision_state_dict"])
+        system.coupler.load_state_dict(ck_v["coupler_state_dict"])
+        system.vision_model.to(device=device)
+        system.vision_model.head.to(device=device, dtype=torch.float32)
+        system.coupler.to(device=device, dtype=torch.float32)
+    if args.phase == "stage_c" and ckpt_moe.exists():
+        print(f"[BioGPT-V5.18] Resuming 2.16B Oura MoE weights from {ckpt_moe} ...", flush=True)
+        ck_m = torch.load(ckpt_moe, map_location="cpu", weights_only=False)
+        system.oura_completer.load_state_dict(ck_m["oura_state_dict"])
+        system.oura_completer.to(device=device)
+        system.oura_completer.head.to(device=device, dtype=torch.float32)
 
     # ==========================================================================
     # STAGE A: `BioGPT-Vision` (224.4M) Muon + Synthetic 3D + DAgger Training
     # ==========================================================================
+    run_a = args.phase in ("all", "stage_a")
+    run_b = args.phase in ("all", "stage_b")
+    run_c = args.phase in ("all", "stage_c")
+
     for p in system.oura_completer.parameters():
         p.requires_grad_(False)
     for p in system.vision_model.parameters():
-        p.requires_grad_(True)
+        p.requires_grad_(run_a)
 
-    mu_vis, ad_vis = partition_muon_and_adamw_params(system.vision_model)
-    opt_a = HybridMuonAdamW(mu_vis, ad_vis, lr_muon=args.lr_muon, lr_adamw=args.lr_adamw, weight_decay=0.01)
+    mu_vis, ad_vis = partition_muon_and_adamw_params(system.vision_model) if run_a else ([], [])
+    opt_a = HybridMuonAdamW(mu_vis, ad_vis, lr_muon=args.lr_muon, lr_adamw=args.lr_adamw, weight_decay=0.01) if run_a else None
 
     t_sa = time.perf_counter()
-    for step in range(1, args.stage_a_steps + 1):
+    for step in range(1, (args.stage_a_steps + 1) if run_a else 1):
         system.vision_model.train()
         opt_a.zero_grad(set_to_none=True)
         win_scale = min(1.0, 0.35 + 0.65 * (step / max(1, args.stage_a_steps * 0.6)))
@@ -523,6 +546,17 @@ def main() -> int:
             history.append(rec)
             print(json.dumps(rec), flush=True)
 
+    if args.phase == "stage_a":
+        torch.save({
+            "config": cfg.__dict__,
+            "parameter_breakdown": bd,
+            "vision_state_dict": {k: v.to(torch.bfloat16).cpu() for k, v in system.vision_model.state_dict().items()},
+            "coupler_state_dict": {k: v.to(torch.float32).cpu() for k, v in system.coupler.state_dict().items()},
+        }, ckpt_vis)
+        hist_path.write_text(json.dumps(history, indent=2) + "\n")
+        print(json.dumps({"status": "STAGE_A_SAVED", "ckpt_vis": str(ckpt_vis)}), flush=True)
+        return 0
+
     # ==========================================================================
     # STAGE B: `BioGPT-OuraCompleterMoE` (2.16B Sparse MoE) + `GeodesicCoupler`
     #          Masked-Interval & Oura Ring 5 Completion Training with Muon!
@@ -530,15 +564,15 @@ def main() -> int:
     for p in system.vision_model.parameters():
         p.requires_grad_(False)
     for p in system.oura_completer.parameters():
-        p.requires_grad_(True)
+        p.requires_grad_(run_b)
     for p in system.coupler.parameters():
-        p.requires_grad_(True)
+        p.requires_grad_(run_b)
 
-    mu_b, ad_b = partition_muon_and_adamw_params(nn.ModuleList([system.oura_completer, system.coupler]))
-    opt_b = HybridMuonAdamW(mu_b, ad_b, lr_muon=args.lr_muon * 0.85, lr_adamw=args.lr_adamw, weight_decay=0.01)
+    mu_b, ad_b = partition_muon_and_adamw_params(nn.ModuleList([system.oura_completer, system.coupler])) if run_b else ([], [])
+    opt_b = HybridMuonAdamW(mu_b, ad_b, lr_muon=args.lr_muon * 0.85, lr_adamw=args.lr_adamw, weight_decay=0.01) if run_b else None
 
     t_sb = time.perf_counter()
-    for step in range(1, args.stage_b_steps + 1):
+    for step in range(1, (args.stage_b_steps + 1) if run_b else 1):
         system.oura_completer.train()
         system.coupler.train()
         opt_b.zero_grad(set_to_none=True)
@@ -583,10 +617,25 @@ def main() -> int:
         # Immediately release 2.16B MoE `.grad` tensors between steps to keep peak RAM < 13 GB!
         opt_b.zero_grad(set_to_none=True)
 
-        if step % 15 == 0 or step == 1 or step == args.stage_b_steps:
+        if step % 5 == 0 or step == 1 or step == args.stage_b_steps:
             rec = {"stage": "B_oura_2.2B_moe", "step": step, **m_b, "elapsed_s": round(time.perf_counter() - t_sb, 1)}
             history.append(rec)
             print(json.dumps(rec), flush=True)
+
+    if args.phase == "stage_b":
+        torch.save({
+            "config": cfg.__dict__,
+            "parameter_breakdown": bd,
+            "vision_state_dict": {k: v.to(torch.bfloat16).cpu() for k, v in system.vision_model.state_dict().items()},
+            "coupler_state_dict": {k: v.to(torch.float32).cpu() for k, v in system.coupler.state_dict().items()},
+        }, ckpt_vis)
+        torch.save({
+            "config": cfg.__dict__,
+            "oura_state_dict": {k: v.to(torch.bfloat16).cpu() for k, v in system.oura_completer.state_dict().items()},
+        }, ckpt_moe)
+        hist_path.write_text(json.dumps(history, indent=2) + "\n")
+        print(json.dumps({"status": "STAGE_B_SAVED", "ckpt_moe": str(ckpt_moe)}), flush=True)
+        return 0
 
     # ==========================================================================
     # STAGE C: Verifier-Driven RL Post-Training (`GRPO`, G=4 Group Rollouts)

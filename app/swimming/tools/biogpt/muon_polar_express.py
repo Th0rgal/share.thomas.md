@@ -45,8 +45,8 @@ POLAR_EXPRESS_COEFFS_3: Tuple[Tuple[float, float, float], ...] = (
 def zeropower_via_polar_express(G: torch.Tensor, steps: int = 5) -> torch.Tensor:
     """Orthogonalize 2D (or XLA batched 3D expert) gradient matrix G -> U V^T."""
     assert G.ndim in (2, 3), f"Expected 2D or 3D expert matrix, got shape {G.shape}"
-    # Use BF16 on XLA TPU MXU / BF16-capable CUDA TensorCores; use fast 2D FP32 BLAS sgemm on CPU
-    if G.device.type == "xla":
+    # Use 2D BF16 oneDNN/MXU/TensorCore when G is 2D (or on XLA/CUDA); avoid 3D BF16 bmm on CPU!
+    if G.ndim == 2 or G.device.type == "xla":
         work_dtype = torch.bfloat16
     elif G.device.type == "cuda" and torch.cuda.is_bf16_supported():
         work_dtype = torch.bfloat16
@@ -144,9 +144,9 @@ class HybridMuonAdamW(torch.optim.Optimizer):
                         # and NorMuon row-RMS Nesterov update to low-token-count tail experts (rank <= 4).
                         e_norms = torch.linalg.norm(g.to(torch.float32), dim=(-2, -1))
                         active_idx = torch.nonzero(e_norms > 1e-9, as_tuple=False).flatten().tolist()
-                        if p.device.type == "cpu" and len(active_idx) > 4:
+                        if p.device.type == "cpu" and len(active_idx) > 2:
                             active_sorted = sorted(active_idx, key=lambda idx: float(e_norms[idx]), reverse=True)
-                            polar_set = set(active_sorted[:4])
+                            polar_set = set(active_sorted[:2])
                         else:
                             polar_set = set(active_idx)
                         for e in active_idx:
