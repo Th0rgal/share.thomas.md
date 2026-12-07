@@ -15,6 +15,8 @@
   --sw-blue: #2D6FD1;
   --sw-amber: #B37400;
   --sw-red: #CC3B3B;
+  --sw-white-fiber: #EEF3FA;
+  --sw-white-fiber-ring: #6E778A;
   --sw-glass: rgba(255, 255, 255, 0.72);
   --sw-tooltip-bg: rgba(255, 255, 255, 0.92);
   --sw-font-ui: 'Inter var', 'Inter', -apple-system, system-ui, sans-serif;
@@ -40,6 +42,8 @@ html.dark .swimming,
   --sw-blue: #86AEE4;
   --sw-amber: #C98500;
   --sw-red: #E05D5D;
+  --sw-white-fiber: #E2EAF6;
+  --sw-white-fiber-ring: #3A4354;
   --sw-glass: rgba(20, 20, 20, 0.64);
   --sw-tooltip-bg: rgba(24, 24, 24, 0.92);
 }
@@ -534,8 +538,8 @@ html.dark .swimming,
 
 .swim-v5-fiber-guide {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.55rem 0.9rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem 0.85rem;
   padding: 0.58rem 0.72rem;
   margin-bottom: 0.75rem;
   border-radius: 10px;
@@ -563,8 +567,12 @@ html.dark .swimming,
 }
 
 .swim-v5-fg-dot.is-white {
-  background: color-mix(in srgb, var(--sw-fg-strong) 82%, var(--sw-blue));
-  box-shadow: inset 0 0 0 1px var(--sw-border);
+  background: var(--sw-white-fiber);
+  box-shadow: inset 0 0 0 1.4px var(--sw-white-fiber-ring);
+}
+
+.swim-v5-fg-dot.is-work {
+  background: var(--sw-amber);
 }
 
 .swim-v5-fg-item strong {
@@ -1011,7 +1019,8 @@ html.dark .swimming,
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.16rem 0.5rem;
 }
 
 .swim-v5-mrole {
@@ -1064,7 +1073,11 @@ html.dark .swimming,
 
 .swim-v5-mrw-bar i.is-white {
   height: 100%;
-  background: color-mix(in srgb, var(--sw-fg-strong) 78%, var(--sw-blue));
+  background: var(--sw-white-fiber);
+}
+
+.swim-v5-mgym-iso {
+  white-space: nowrap;
 }
 
 .swim-v5-mgym {
@@ -1324,12 +1337,18 @@ html.dark .swimming,
   color: var(--sw-fg-strong);
 }
 
-/* Responsive Mobile Stacking */
-@media (max-width: 860px) {
+/* Responsive Tablet & Mobile Stacking */
+@media (max-width: 980px) {
   .swim-v5-fiber-guide {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .swim-v5-mgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
   .swim-v5-split {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1372,19 +1391,35 @@ html.dark .swimming,
 }
 
 @media (max-width: 640px) {
-  .swim-v5-mgrid {
-    grid-template-columns: minmax(0, 1fr);
+  .swim-v5-muscles {
+    padding: 0.78rem 0.74rem 0.92rem;
+  }
+
+  .swim-v5-heart-card,
+  .swim-v5-mrow {
+    padding: 0.58rem 0.62rem;
+  }
+
+  .swim-v5-mcard-layout {
+    gap: 0.56rem;
   }
 
   .swim-v5-mglyph {
-    flex: 0 0 46px;
-    width: 46px;
+    flex: 0 0 42px;
+    width: 42px;
   }
 
   .swim-v5-mrow-top,
   .swim-v5-mtitle,
   .swim-v5-mrow-sub {
     flex-wrap: wrap;
+  }
+
+  .swim-v5-mrole,
+  .swim-v5-mcontraction {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
   }
 
   .swim-v5-mgym,

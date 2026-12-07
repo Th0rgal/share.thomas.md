@@ -87,12 +87,16 @@ export interface MuscleFiberMixV5 {
 export interface GymExerciseSpecV5 {
   /** Most relevant targeted gym exercise matching the swimming joint torque vector. */
   exercise: string
-  /** Short plural noun for compact chip display (e.g. "dumbbell curls"). */
+  /** Short plural noun for compact chip display (e.g. "cable curls"). */
   unitPlural: string
-  /** Standard reference load used for mechanical work-per-rep calibration. */
+  /** Standard reference load matched to low-load endurance water resistance. */
   loadLabel: string
   /** External mechanical work (Joules) per full bilateral gym repetition (F_load * ROM * moverShare). */
   joulesPerRep: number
+  /** Optional isometric stabilization equivalent label for postural/anchor muscles (e.g. "hold", "plank"). */
+  isoEquivUnit?: string
+  /** Ratio converting underwater isometric hold time to dry-land gravity isometric equivalent (1.0 for elbow catch, ~0.34 for buoyant core plank). */
+  isoGravityRatio?: number
 }
 
 export interface MuscleGroupMetaV5 {
@@ -121,7 +125,7 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
     rightChannel: 'lats_R',
     defaultIdx: [0, 1],
     fiberMix: { typeI: 0.50, typeIIa: 0.36, typeIIx: 0.14 },
-    gymEquiv: { exercise: 'Lat pulldown', unitPlural: 'lat pulldowns', loadLabel: '45 kg', joulesPerRep: 195 },
+    gymEquiv: { exercise: 'Lat pulldown', unitPlural: 'lat pulldowns', loadLabel: '45 kg', joulesPerRep: 215 },
   },
   {
     id: 'pecs',
@@ -132,7 +136,7 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
     rightChannel: 'pecs_R',
     defaultIdx: [2, 3],
     fiberMix: { typeI: 0.43, typeIIa: 0.40, typeIIx: 0.17 },
-    gymEquiv: { exercise: 'Cable chest fly', unitPlural: 'cable flyes', loadLabel: '2×12 kg', joulesPerRep: 165 },
+    gymEquiv: { exercise: 'Cable chest fly', unitPlural: 'cable flyes', loadLabel: '2×10 kg', joulesPerRep: 148 },
   },
   {
     id: 'deltoids',
@@ -143,7 +147,7 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
     rightChannel: 'deltoids_R',
     defaultIdx: [4, 5],
     fiberMix: { typeI: 0.53, typeIIa: 0.34, typeIIx: 0.13 },
-    gymEquiv: { exercise: 'Dumbbell lateral raise', unitPlural: 'lateral raises', loadLabel: '2×8 kg', joulesPerRep: 82 },
+    gymEquiv: { exercise: 'Dumbbell lateral raise', unitPlural: 'lateral raises', loadLabel: '2×5 kg', joulesPerRep: 56 },
   },
   {
     id: 'biceps',
@@ -154,7 +158,14 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
     rightChannel: 'biceps_R',
     defaultIdx: [6, 7],
     fiberMix: { typeI: 0.46, typeIIa: 0.38, typeIIx: 0.16 },
-    gymEquiv: { exercise: 'Dumbbell curl', unitPlural: 'dumbbell curls', loadLabel: '2×12 kg', joulesPerRep: 118 },
+    gymEquiv: {
+      exercise: 'Cable catch curl',
+      unitPlural: 'curls',
+      loadLabel: '2×8 kg',
+      joulesPerRep: 88,
+      isoEquivUnit: 'hold',
+      isoGravityRatio: 1.0,
+    },
   },
   {
     id: 'triceps',
@@ -165,7 +176,7 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
     rightChannel: 'triceps_R',
     defaultIdx: [8, 9],
     fiberMix: { typeI: 0.35, typeIIa: 0.43, typeIIx: 0.22 },
-    gymEquiv: { exercise: 'Cable rope pushdown', unitPlural: 'rope pushdowns', loadLabel: '28 kg', joulesPerRep: 115 },
+    gymEquiv: { exercise: 'Cable rope pushdown', unitPlural: 'rope pushdowns', loadLabel: '25 kg', joulesPerRep: 125 },
   },
   {
     id: 'core',
@@ -176,7 +187,14 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
     rightChannel: 'core_R',
     defaultIdx: [10, 11],
     fiberMix: { typeI: 0.58, typeIIa: 0.31, typeIIx: 0.11 },
-    gymEquiv: { exercise: 'Cable woodchop', unitPlural: 'cable woodchops', loadLabel: '22 kg', joulesPerRep: 130 },
+    gymEquiv: {
+      exercise: 'Cable woodchop',
+      unitPlural: 'woodchops',
+      loadLabel: '20 kg',
+      joulesPerRep: 125,
+      isoEquivUnit: 'plank',
+      isoGravityRatio: 0.34,
+    },
   },
   {
     id: 'glutes',
@@ -187,7 +205,7 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
     rightChannel: 'glutes_R',
     defaultIdx: [12, 13],
     fiberMix: { typeI: 0.52, typeIIa: 0.34, typeIIx: 0.14 },
-    gymEquiv: { exercise: 'Barbell hip thrust', unitPlural: 'hip thrusts', loadLabel: '60 kg', joulesPerRep: 155 },
+    gymEquiv: { exercise: 'Barbell hip thrust', unitPlural: 'hip thrusts', loadLabel: '55 kg', joulesPerRep: 155 },
   },
   {
     id: 'quads',
@@ -209,7 +227,7 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
     rightChannel: 'hamstrings_R',
     defaultIdx: [16, 17],
     fiberMix: { typeI: 0.44, typeIIa: 0.39, typeIIx: 0.17 },
-    gymEquiv: { exercise: 'Seated leg curl', unitPlural: 'leg curls', loadLabel: '35 kg', joulesPerRep: 145 },
+    gymEquiv: { exercise: 'Seated leg curl', unitPlural: 'leg curls', loadLabel: '30 kg', joulesPerRep: 130 },
   },
   {
     id: 'calves',
@@ -220,7 +238,7 @@ export const MUSCLE_GROUPS_V5: readonly MuscleGroupMetaV5[] = [
     rightChannel: 'calves_R',
     defaultIdx: [18, 19],
     fiberMix: { typeI: 0.64, typeIIa: 0.26, typeIIx: 0.10 },
-    gymEquiv: { exercise: 'Standing calf raise', unitPlural: 'calf raises', loadLabel: '90 kg', joulesPerRep: 105 },
+    gymEquiv: { exercise: 'Standing calf raise', unitPlural: 'calf raises', loadLabel: '75 kg', joulesPerRep: 90 },
   },
 ] as const
 
@@ -1626,6 +1644,283 @@ export interface MuscleVolumeTimeline {
 }
 
 /**
+ * Partition instantaneous positive mechanical power `stream.powerW[i]` across the 20 muscle channels
+ * using Zajac–Hill force-moment capacity (`F_max * r_eff`), active drive above resting tone (`a - a_rest`),
+ * limb water submergence, phase mechanics (`flip_turn` 2.8 BW closed-chain push-off vs `underwater_glide`
+ * streamline vs `crawl` stroke), and 3D joint shortening rates from `stream.points3d`.
+ * Also tracks active isometric hold rate `[0..1]` for postural/anchor stabilizers (Biceps EVF catch & Core trim).
+ */
+function computeStreamMechanicalPower20(
+  stream: Swm5Stream,
+  pairIdx: readonly [number, number][],
+): {
+  power20: Float32Array
+  bicepsIsoRate: Float32Array
+  coreIsoRate: Float32Array
+} {
+  const N = stream.header.nFrames | 0
+  const M = stream.header.nMuscles | 0
+  const power20 = new Float32Array(Math.max(1, N) * 20)
+  const bicepsIsoRate = new Float32Array(Math.max(1, N))
+  const coreIsoRate = new Float32Array(Math.max(1, N))
+  if (N <= 0) return { power20, bicepsIsoRate, coreIsoRate }
+
+  const ts = stream.timestampsMedia
+  const pts = stream.points3d
+  const pW = stream.powerW
+  const segs = stream.segmentIds
+  const phs = stream.phaseIds
+  const mLr = stream.musclesLr
+
+  const cranL = new Float32Array(N)
+  const cranR = new Float32Array(N)
+  const elFlexL = new Float32Array(N)
+  const elFlexR = new Float32Array(N)
+  const subArmL = new Float32Array(N)
+  const subArmR = new Float32Array(N)
+  const twistAng = new Float32Array(N)
+  const knFlexL = new Float32Array(N)
+  const knFlexR = new Float32Array(N)
+  const ankVentL = new Float32Array(N)
+  const ankVentR = new Float32Array(N)
+  const ankPfL = new Float32Array(N)
+  const ankPfR = new Float32Array(N)
+
+  for (let i = 0; i < N; i++) {
+    const b = i * 63
+    const shLx = pts[b + 15], shLy = pts[b + 16], shLz = pts[b + 17]
+    const shRx = pts[b + 18], shRy = pts[b + 19], shRz = pts[b + 20]
+    const elLx = pts[b + 21], elLy = pts[b + 22], elLz = pts[b + 23]
+    const elRx = pts[b + 24], elRy = pts[b + 25], elRz = pts[b + 26]
+    const wrLx = pts[b + 27], wrLy = pts[b + 28], wrLz = pts[b + 29]
+    const wrRx = pts[b + 30], wrRy = pts[b + 31], wrRz = pts[b + 32]
+    const hpLx = pts[b + 33], hpLy = pts[b + 34], hpLz = pts[b + 35]
+    const hpRx = pts[b + 36], hpRy = pts[b + 37], hpRz = pts[b + 38]
+    const knLx = pts[b + 39], knLy = pts[b + 40], knLz = pts[b + 41]
+    const knRx = pts[b + 42], knRy = pts[b + 43], knRz = pts[b + 44]
+    const anLx = pts[b + 45], anLy = pts[b + 46], anLz = pts[b + 47]
+    const anRx = pts[b + 48], anRy = pts[b + 49], anRz = pts[b + 50]
+    const toLx = pts[b + 57], toLy = pts[b + 58], toLz = pts[b + 59]
+    const toRx = pts[b + 60], toRy = pts[b + 61], toRz = pts[b + 62]
+
+    let ucx = 0.5 * (shLx + shRx - hpLx - hpRx)
+    let ucy = 0.5 * (shLy + shRy - hpLy - hpRy)
+    let ucz = 0.5 * (shLz + shRz - hpLz - hpRz)
+    const ucInv = 1 / Math.max(1e-8, Math.hypot(ucx, ucy, ucz))
+    ucx *= ucInv; ucy *= ucInv; ucz *= ucInv
+
+    let pzx = hpRx - hpLx, pzy = hpRy - hpLy, pzz = hpRz - hpLz
+    const pzInv = 1 / Math.max(1e-8, Math.hypot(pzx, pzy, pzz))
+    pzx *= pzInv; pzy *= pzInv; pzz *= pzInv
+
+    // Ventral pelvis direction pel_y = norm(pel_z x u_cran)
+    let pyx = pzy * ucz - pzz * ucy
+    let pyy = pzz * ucx - pzx * ucz
+    let pyz = pzx * ucy - pzy * ucx
+    const pyInv = 1 / Math.max(1e-8, Math.hypot(pyx, pyy, pyz))
+    pyx *= pyInv; pyy *= pyInv; pyz *= pyInv
+
+    let tzx = shRx - shLx, tzy = shRy - shLy, tzz = shRz - shLz
+    const tzInv = 1 / Math.max(1e-8, Math.hypot(tzx, tzy, tzz))
+    tzx *= tzInv; tzy *= tzInv; tzz *= tzInv
+
+    const cosTw = Math.max(-1, Math.min(1, tzx * pzx + tzy * pzy + tzz * pzz))
+    const cxTw = pzy * tzz - pzz * tzy
+    const cyTw = pzz * tzx - pzx * tzz
+    const czTw = pzx * tzy - pzy * tzx
+    const sinTw = cxTw * ucx + cyTw * ucy + czTw * ucz
+    const twRaw = Math.atan2(sinTw, cosTw)
+    twistAng[i] = Number.isFinite(twRaw) ? twRaw : 0
+
+    let uaLx = elLx - shLx, uaLy = elLy - shLy, uaLz = elLz - shLz
+    const uaLInv = 1 / Math.max(1e-8, Math.hypot(uaLx, uaLy, uaLz))
+    uaLx *= uaLInv; uaLy *= uaLInv; uaLz *= uaLInv
+    let faLx = wrLx - elLx, faLy = wrLy - elLy, faLz = wrLz - elLz
+    const faLInv = 1 / Math.max(1e-8, Math.hypot(faLx, faLy, faLz))
+    faLx *= faLInv; faLy *= faLInv; faLz *= faLInv
+
+    let uaRx = elRx - shRx, uaRy = elRy - shRy, uaRz = elRz - shRz
+    const uaRInv = 1 / Math.max(1e-8, Math.hypot(uaRx, uaRy, uaRz))
+    uaRx *= uaRInv; uaRy *= uaRInv; uaRz *= uaRInv
+    let faRx = wrRx - elRx, faRy = wrRy - elRy, faRz = wrRz - elRz
+    const faRInv = 1 / Math.max(1e-8, Math.hypot(faRx, faRy, faRz))
+    faRx *= faRInv; faRy *= faRInv; faRz *= faRInv
+
+    cranL[i] = Number.isFinite(uaLx * ucx + uaLy * ucy + uaLz * ucz) ? uaLx * ucx + uaLy * ucy + uaLz * ucz : 0
+    cranR[i] = Number.isFinite(uaRx * ucx + uaRy * ucy + uaRz * ucz) ? uaRx * ucx + uaRy * ucy + uaRz * ucz : 0
+    const dotElL = uaLx * faLx + uaLy * faLy + uaLz * faLz
+    const dotElR = uaRx * faRx + uaRy * faRy + uaRz * faRz
+    elFlexL[i] = Number.isFinite(dotElL) ? Math.acos(Math.max(-1, Math.min(1, dotElL))) : 0.4
+    elFlexR[i] = Number.isFinite(dotElR) ? Math.acos(Math.max(-1, Math.min(1, dotElR))) : 0.4
+    const yArmL = 0.5 * (elLy + wrLy)
+    const yArmR = 0.5 * (elRy + wrRy)
+    subArmL[i] = Number.isFinite(yArmL) ? Math.max(0, Math.min(1, (yArmL + 0.03) / 0.1)) : 0.5
+    subArmR[i] = Number.isFinite(yArmR) ? Math.max(0, Math.min(1, (yArmR + 0.03) / 0.1)) : 0.5
+
+    let thLx = knLx - hpLx, thLy = knLy - hpLy, thLz = knLz - hpLz
+    const thLInv = 1 / Math.max(1e-8, Math.hypot(thLx, thLy, thLz))
+    thLx *= thLInv; thLy *= thLInv; thLz *= thLInv
+    let skLx = anLx - knLx, skLy = anLy - knLy, skLz = anLz - knLz
+    const skLInv = 1 / Math.max(1e-8, Math.hypot(skLx, skLy, skLz))
+    skLx *= skLInv; skLy *= skLInv; skLz *= skLInv
+    let ftLx = toLx - anLx, ftLy = toLy - anLy, ftLz = toLz - anLz
+    const ftLInv = 1 / Math.max(1e-8, Math.hypot(ftLx, ftLy, ftLz))
+    ftLx *= ftLInv; ftLy *= ftLInv; ftLz *= ftLInv
+
+    let thRx = knRx - hpRx, thRy = knRy - hpRy, thRz = knRz - hpRz
+    const thRInv = 1 / Math.max(1e-8, Math.hypot(thRx, thRy, thRz))
+    thRx *= thRInv; thRy *= thRInv; thRz *= thRInv
+    let skRx = anRx - knRx, skRy = anRy - knRy, skRz = anRz - knRz
+    const skRInv = 1 / Math.max(1e-8, Math.hypot(skRx, skRy, skRz))
+    skRx *= skRInv; skRy *= skRInv; skRz *= skRInv
+    let ftRx = toRx - anRx, ftRy = toRy - anRy, ftRz = toRz - anRz
+    const ftRInv = 1 / Math.max(1e-8, Math.hypot(ftRx, ftRy, ftRz))
+    ftRx *= ftRInv; ftRy *= ftRInv; ftRz *= ftRInv
+
+    const dotKnL = thLx * skLx + thLy * skLy + thLz * skLz
+    const dotKnR = thRx * skRx + thRy * skRy + thRz * skRz
+    knFlexL[i] = Number.isFinite(dotKnL) ? Math.acos(Math.max(-1, Math.min(1, dotKnL))) : 0.25
+    knFlexR[i] = Number.isFinite(dotKnR) ? Math.acos(Math.max(-1, Math.min(1, dotKnR))) : 0.25
+    const avL = (anLx - hpLx) * pyx + (anLy - hpLy) * pyy + (anLz - hpLz) * pyz
+    const avR = (anRx - hpRx) * pyx + (anRy - hpRy) * pyy + (anRz - hpRz) * pyz
+    ankVentL[i] = Number.isFinite(avL) ? avL : 0
+    ankVentR[i] = Number.isFinite(avR) ? avR : 0
+    // Included dorsiflexion angle between distal shank (an - kn) and foot (toe - an):
+    // 90 deg dorsiflexed wall plant -> ~1.51 rad; pointed-toe plantarflexion -> ~0.14 rad (decreasing = concentric plantarflexion!)
+    const dotAnkL = skLx * ftLx + skLy * ftLy + skLz * ftLz
+    const dotAnkR = skRx * ftRx + skRy * ftRy + skRz * ftRz
+    ankPfL[i] = Number.isFinite(dotAnkL) ? Math.acos(Math.max(-1, Math.min(1, dotAnkL))) : 0.3
+    ankPfR[i] = Number.isFinite(dotAnkR) ? Math.acos(Math.max(-1, Math.min(1, dotAnkR))) : 0.3
+  }
+
+  const wBuf = new Float64Array(20)
+  const actBuf = new Float64Array(20)
+
+  for (let i = 0; i < N; i++) {
+    const i0 = i > 0 && segs[i] === segs[i - 1] && ts[i] - ts[i - 1] > 0 && ts[i] - ts[i - 1] <= 0.25 ? i - 1 : i
+    const i1 =
+      i + 1 < N && segs[i + 1] === segs[i] && ts[i + 1] - ts[i] > 0 && ts[i + 1] - ts[i] <= 0.25 ? i + 1 : i
+    const hasSpan = i1 > i0
+    const dt = hasSpan ? Math.max(1e-3, ts[i1] - ts[i0]) : 0.0667
+    const ph = phs[i] & 3
+    const isTurn = ph === 1
+    const isGlide = ph === 2
+    const isCrawl = ph === 0 || ph === 3
+
+    const pullL = hasSpan ? Math.min(2.6, Math.max(0, -(cranL[i1] - cranL[i0]) / dt)) : 0.6
+    const pullR = hasSpan ? Math.min(2.6, Math.max(0, -(cranR[i1] - cranR[i0]) / dt)) : 0.6
+    const recL = hasSpan ? Math.min(2.6, Math.max(0, (cranL[i1] - cranL[i0]) / dt)) : 0.4
+    const recR = hasSpan ? Math.min(2.6, Math.max(0, (cranR[i1] - cranR[i0]) / dt)) : 0.4
+
+    const dElL = hasSpan ? (elFlexL[i1] - elFlexL[i0]) / dt : 0
+    const dElR = hasSpan ? (elFlexR[i1] - elFlexR[i0]) / dt : 0
+    const elFlxL = hasSpan ? Math.min(3.0, Math.max(0, dElL)) : 0.1
+    const elFlxR = hasSpan ? Math.min(3.0, Math.max(0, dElR)) : 0.1
+    const elExtL = hasSpan ? Math.min(3.5, Math.max(0, -dElL)) : 0.4
+    const elExtR = hasSpan ? Math.min(3.5, Math.max(0, -dElR)) : 0.4
+
+    let dTw = hasSpan ? twistAng[i1] - twistAng[i0] : 0
+    if (dTw > Math.PI) dTw -= 2 * Math.PI
+    else if (dTw < -Math.PI) dTw += 2 * Math.PI
+    const twRate = hasSpan ? Math.min(2.5, Math.abs(dTw) / dt) : 0.3
+
+    const knExtL = hasSpan ? Math.min(4.0, Math.max(0, -(knFlexL[i1] - knFlexL[i0]) / dt)) : 0.5
+    const knExtR = hasSpan ? Math.min(4.0, Math.max(0, -(knFlexR[i1] - knFlexR[i0]) / dt)) : 0.5
+    const knFlxL = hasSpan ? Math.min(3.0, Math.max(0, (knFlexL[i1] - knFlexL[i0]) / dt)) : 0.3
+    const knFlxR = hasSpan ? Math.min(3.0, Math.max(0, (knFlexR[i1] - knFlexR[i0]) / dt)) : 0.3
+
+    const downL = hasSpan ? Math.min(1.8, Math.max(0, (ankVentL[i1] - ankVentL[i0]) / dt)) : 0.25
+    const downR = hasSpan ? Math.min(1.8, Math.max(0, (ankVentR[i1] - ankVentR[i0]) / dt)) : 0.25
+    const upL = hasSpan ? Math.min(1.8, Math.max(0, -(ankVentL[i1] - ankVentL[i0]) / dt)) : 0.25
+    const upR = hasSpan ? Math.min(1.8, Math.max(0, -(ankVentR[i1] - ankVentR[i0]) / dt)) : 0.25
+    // Concentric plantarflexion decreases included dorsiflexion angle ankPf (1.51 rad wall plant -> 0.14 rad pointed toe)
+    const pfL = hasSpan ? Math.min(3.0, Math.max(0, -(ankPfL[i1] - ankPfL[i0]) / dt)) : 0.25
+    const pfR = hasSpan ? Math.min(3.0, Math.max(0, -(ankPfR[i1] - ankPfR[i0]) / dt)) : 0.25
+
+    const mOff = i * M
+    for (let g = 0; g < 10; g++) {
+      const [lCh, rCh] = pairIdx[g]
+      const rawL = lCh < M ? mLr[mOff + lCh] : 0
+      const rawR = rCh < M ? mLr[mOff + rCh] : 0
+      actBuf[g * 2] = Number.isFinite(rawL) ? Math.max(0, rawL) : 0
+      actBuf[g * 2 + 1] = Number.isFinite(rawR) ? Math.max(0, rawR) : 0
+    }
+
+    const armCrawlGate = isCrawl ? 1.0 : isTurn ? 0.18 : 0.06
+    const turnBoost = isTurn ? 1.0 : isGlide ? 0.35 : 0.0
+
+    // 0,1 Lats (F_max*r = 83.7 Nm): primary underwater pull engine
+    wBuf[0] = 83.7 * Math.max(0, actBuf[0] - 0.058) * armCrawlGate * (subArmL[i] * (0.28 + 1.05 * pullL) + 0.04)
+    wBuf[1] = 83.7 * Math.max(0, actBuf[1] - 0.058) * armCrawlGate * (subArmR[i] * (0.28 + 1.05 * pullR) + 0.04)
+    // 2,3 Pecs (F_max*r = 56.0 Nm): EVF catch & early/mid insweep
+    wBuf[2] = 56.0 * Math.max(0, actBuf[2] - 0.058) * armCrawlGate * (subArmL[i] * (0.24 + 0.90 * pullL) + 0.04)
+    wBuf[3] = 56.0 * Math.max(0, actBuf[3] - 0.058) * armCrawlGate * (subArmR[i] * (0.24 + 0.90 * pullR) + 0.04)
+    // 4,5 Deltoids (F_max*r = 44.0 Nm): aerial side-sweep recovery lifting arm weight (~3.7 kg) in air
+    wBuf[4] = 44.0 * Math.max(0, actBuf[4] - 0.058) * armCrawlGate * ((1 - 0.65 * subArmL[i]) * (0.14 + 0.42 * recL) + 0.03)
+    wBuf[5] = 44.0 * Math.max(0, actBuf[5] - 0.058) * armCrawlGate * ((1 - 0.65 * subArmR[i]) * (0.14 + 0.42 * recR) + 0.03)
+    // 6,7 Biceps (F_max*r = 22.0 Nm): modest concentric work; primary role is isometric EVF elbow catch anchor
+    wBuf[6] = 22.0 * Math.max(0, actBuf[6] - 0.058) * armCrawlGate * (0.12 + 0.65 * elFlxL + 0.16 * subArmL[i] * pullL)
+    wBuf[7] = 22.0 * Math.max(0, actBuf[7] - 0.058) * armCrawlGate * (0.12 + 0.65 * elFlxR + 0.16 * subArmR[i] * pullR)
+    // 8,9 Triceps (F_max*(r_el+r_sh) = 50.0 Nm): finish elbow extension + long-head shoulder extension
+    wBuf[8] =
+      50.0 * Math.max(0, actBuf[8] - 0.058) * armCrawlGate * (subArmL[i] * (0.28 + 1.05 * elExtL + 0.72 * pullL) + 0.04)
+    wBuf[9] =
+      50.0 * Math.max(0, actBuf[9] - 0.058) * armCrawlGate * (subArmR[i] * (0.28 + 1.05 * elExtR + 0.72 * pullR) + 0.04)
+    // 10,11 Core & obliques (F_max*r = 88.0 Nm): roll torque transfer + somersault flip-turn tuck + undulatory wave
+    const vCor = isCrawl ? 0.18 + 0.60 * twRate : isTurn ? 1.35 : 0.55
+    wBuf[10] = 88.0 * Math.max(0, actBuf[10] - 0.095) * vCor
+    wBuf[11] = 88.0 * Math.max(0, actBuf[11] - 0.095) * vCor
+    // 12,13 Glutes (F_max*r = 112.0 Nm): upbeat hip extension + closed-chain wall push-off hip extension
+    wBuf[12] = 112.0 * Math.max(0, actBuf[12] - 0.058) * (0.08 + 0.55 * upL + 1.35 * turnBoost)
+    wBuf[13] = 112.0 * Math.max(0, actBuf[13] - 0.058) * (0.08 + 0.55 * upR + 1.35 * turnBoost)
+    // 14,15 Quads (F_max*r = 140.0 Nm): high-force downbeat knee-whip + primary 2.8 BW wall push-off engine
+    wBuf[14] = 140.0 * Math.max(0, actBuf[14] - 0.058) * (0.18 + 0.95 * knExtL + 1.30 * downL + 2.80 * turnBoost)
+    wBuf[15] = 140.0 * Math.max(0, actBuf[15] - 0.058) * (0.18 + 0.95 * knExtR + 1.30 * downR + 2.80 * turnBoost)
+    // 16,17 Hamstrings (F_max*r = 72.5 Nm): upbeat recovery sweep & trim (gated down during closed-chain wall push)
+    const hamGate = isTurn ? 0.25 : isGlide ? 0.45 : 1.0
+    wBuf[16] = 72.5 * Math.max(0, actBuf[16] - 0.058) * hamGate * (0.08 + 0.45 * upL + 0.30 * knFlxL)
+    wBuf[17] = 72.5 * Math.max(0, actBuf[17] - 0.058) * hamGate * (0.08 + 0.45 * upR + 0.30 * knFlxR)
+    // 18,19 Calves (F_max*r = 72.0 Nm): ankle whip snap on downbeat + metatarsal wall push-off plantarflexion
+    wBuf[18] = 72.0 * Math.max(0, actBuf[18] - 0.068) * (0.16 + 0.85 * downL + 0.55 * pfL + 2.40 * turnBoost)
+    wBuf[19] = 72.0 * Math.max(0, actBuf[19] - 0.068) * (0.16 + 0.85 * downR + 0.55 * pfR + 2.40 * turnBoost)
+
+    let sumW = 0
+    for (let c = 0; c < 20; c++) sumW += wBuf[c]
+    const pw = Number.isFinite(pW[i]) ? Math.max(0, pW[i]) : 0
+    const outOff = i * 20
+    if (sumW > 1e-6) {
+      const scale = pw / sumW
+      for (let c = 0; c < 20; c++) power20[outOff + c] = wBuf[c] * scale
+    } else {
+      let sumA = 0
+      for (let c = 0; c < 20; c++) sumA += actBuf[c]
+      if (sumA > 1e-6) {
+        const scale = pw / sumA
+        for (let c = 0; c < 20; c++) power20[outOff + c] = actBuf[c] * scale
+      } else {
+        // Strict energy conservation even on synthetic zero-activation frames
+        const uniform = pw * 0.05
+        for (let c = 0; c < 20; c++) power20[outOff + c] = uniform
+      }
+    }
+
+    // Active bilateral-equivalent isometric hold rate [0..1]:
+    // - Biceps: gated strictly to submerged crawl EVF catch (`armCrawlGate * subArm`) and averaged across L/R to match bilateral `2×8 kg`
+    // - Core: active thoraco-pelvic horizontal trim & streamline stabilization
+    const bicIsoL =
+      subArmL[i] * Math.max(0, Math.min(1, (actBuf[6] - 0.12) / 0.18)) * Math.max(0, 1 - Math.abs(dElL) / 1.1)
+    const bicIsoR =
+      subArmR[i] * Math.max(0, Math.min(1, (actBuf[7] - 0.12) / 0.18)) * Math.max(0, 1 - Math.abs(dElR) / 1.1)
+    bicepsIsoRate[i] = 0.5 * armCrawlGate * (bicIsoL + bicIsoR)
+
+    const coreAct = 0.5 * (actBuf[10] + actBuf[11])
+    coreIsoRate[i] = Math.max(0, Math.min(1, (coreAct - 0.14) / 0.18)) * Math.max(0, 1 - twRate / 1.4)
+  }
+
+  return { power20, bicepsIsoRate, coreIsoRate }
+}
+
+/**
  * Integrate per-muscle mechanical work share (kJ) over all contiguous present swimming intervals
  * (never integrating across montage cuts or off-video "Hors champ" pauses).
  */
@@ -1635,40 +1930,18 @@ export function computeMuscleVolumeTimeline(
   sparkSamples = 120,
 ): MuscleVolumeTimeline {
   const N = stream.header.nFrames | 0
-  const M = stream.header.nMuscles | 0
   const ts = stream.timestampsMedia
   const segs = stream.segmentIds
-  const pW = stream.powerW
-  const mLr = stream.musclesLr
   const dur = Math.max(1e-3, totalDurationS || (N > 0 ? ts[N - 1] : 1))
 
   const cumKj20 = new Float32Array(Math.max(1, N) * 20)
   const cumTotalKj = new Float32Array(Math.max(1, N))
 
   const pairIdx: [number, number][] = MUSCLE_GROUPS_V5.map(g => stream.channelPairByGroup[g.id])
-  const prevPower20 = new Float32Array(20)
-  const curPower20 = new Float32Array(20)
-
-  const fillInstantPower20 = (frameIdx: number, out: Float32Array) => {
-    const mOff = frameIdx * M
-    let sumA = 0
-    for (let g = 0; g < 10; g++) {
-      const [lCh, rCh] = pairIdx[g]
-      const aL = lCh < M ? Math.max(0, mLr[mOff + lCh]) : 0
-      const aR = rCh < M ? Math.max(0, mLr[mOff + rCh]) : 0
-      out[g * 2] = aL
-      out[g * 2 + 1] = aR
-      sumA += aL + aR
-    }
-    const pw = Math.max(0, pW[frameIdx] || 0)
-    const scale = sumA > 1e-6 ? pw / sumA : 0
-    for (let c = 0; c < 20; c++) out[c] *= scale
-  }
+  const { power20 } = computeStreamMechanicalPower20(stream, pairIdx)
 
   if (N > 0) {
-    fillInstantPower20(0, prevPower20)
     for (let i = 1; i < N; i++) {
-      fillInstantPower20(i, curPower20)
       const dt = ts[i] - ts[i - 1]
       const sameSeg = segs[i] === segs[i - 1]
       const validDt = sameSeg && dt > 0 && dt <= 0.25 ? dt : 0
@@ -1676,11 +1949,9 @@ export function computeMuscleVolumeTimeline(
       const curOff = i * 20
       let tot = cumTotalKj[i - 1]
       for (let c = 0; c < 20; c++) {
-        const dKj = validDt > 0 ? (0.5 * (prevPower20[c] + curPower20[c]) * validDt) * 0.001 : 0
-        const nextVal = cumKj20[prevOff + c] + dKj
-        cumKj20[curOff + c] = nextVal
+        const dKj = validDt > 0 ? 0.5 * (power20[prevOff + c] + power20[curOff + c]) * validDt * 0.001 : 0
+        cumKj20[curOff + c] = cumKj20[prevOff + c] + dKj
         tot += dKj
-        prevPower20[c] = curPower20[c]
       }
       cumTotalKj[i] = tot
     }
@@ -1828,6 +2099,10 @@ export interface MuscleGroupSessionStimulusV5 {
   sessionKjR: number
   sessionKjTotal: number
   equivReps: number
+  /** Active underwater isometric tension time (seconds) accumulated across the full 18 m pool session. */
+  isoHoldSeconds: number
+  /** Dry-land gravity-adjusted isometric equivalent duration (seconds), e.g. catch hold or forearm plank. */
+  isoEquivSeconds: number
   fiberWorkShare: MuscleFiberMixV5
 }
 
@@ -2045,47 +2320,41 @@ export function computeMuscleStimulusSummary(
   const ts = stream.timestampsMedia
   const segs = stream.segmentIds
   const phs = stream.phaseIds
-  const pW = stream.powerW
   const mLr = stream.musclesLr
 
   const nLoops = Math.max(43, chapters.length)
   const pairIdx: [number, number][] = MUSCLE_GROUPS_V5.map(g => stream.channelPairByGroup[g.id])
+  const { power20, bicepsIsoRate, coreIsoRate } = computeStreamMechanicalPower20(stream, pairIdx)
 
   const loopCrawlKj = Array.from({ length: nLoops + 1 }, () => new Float64Array(20))
   const loopTgKj = Array.from({ length: nLoops + 1 }, () => new Float64Array(20))
   const loopCrawlDur = new Float64Array(nLoops + 1)
   const loopTgDur = new Float64Array(nLoops + 1)
   const loopCrawlActSum = Array.from({ length: nLoops + 1 }, () => new Float64Array(20))
+  const loopCrawlIsoS = Array.from({ length: nLoops + 1 }, () => new Float64Array(10))
+  const loopTgIsoS = Array.from({ length: nLoops + 1 }, () => new Float64Array(10))
   const fiberWork = Array.from({ length: 10 }, () => [0, 0, 0])
 
   let globalCrawlWorkJ = 0
   let globalCrawlDurS = 0
 
-  const prevP = new Float64Array(20)
-  const curP = new Float64Array(20)
   const curA = new Float64Array(20)
-
-  const evalFrame = (frameIdx: number, outP: Float64Array, outA: Float64Array) => {
+  const fillAct20 = (frameIdx: number) => {
     const mOff = frameIdx * M
-    let sumA = 0
     for (let g = 0; g < 10; g++) {
       const [lCh, rCh] = pairIdx[g]
-      const aL = lCh < M ? Math.max(0, mLr[mOff + lCh]) : 0
-      const aR = rCh < M ? Math.max(0, mLr[mOff + rCh]) : 0
-      outA[g * 2] = aL
-      outA[g * 2 + 1] = aR
-      sumA += aL + aR
+      const rawL = lCh < M ? mLr[mOff + lCh] : 0
+      const rawR = rCh < M ? mLr[mOff + rCh] : 0
+      curA[g * 2] = Number.isFinite(rawL) ? Math.max(0, rawL) : 0
+      curA[g * 2 + 1] = Number.isFinite(rawR) ? Math.max(0, rawR) : 0
     }
-    const pw = Math.max(0, pW[frameIdx] || 0)
-    const scale = sumA > 1e-6 ? pw / sumA : 0
-    for (let c = 0; c < 20; c++) outP[c] = outA[c] * scale
   }
 
   const filmedMarginKj20 = new Float64Array(20)
+  const filmedMarginIso10 = new Float64Array(10)
   if (N > 0) {
-    evalFrame(0, prevP, curA)
     for (let i = 1; i < N; i++) {
-      evalFrame(i, curP, curA)
+      fillAct20(i)
       const dt = ts[i] - ts[i - 1]
       const lp = segs[i]
       if (lp === segs[i - 1] && lp >= 1 && lp <= nLoops && dt > 0 && dt <= 0.25) {
@@ -2105,9 +2374,24 @@ export function computeMuscleStimulusSummary(
           }
         }
 
+        const dBicIso = 0.5 * (bicepsIsoRate[i - 1] + bicepsIsoRate[i]) * dt
+        const dCorIso = 0.5 * (coreIsoRate[i - 1] + coreIsoRate[i]) * dt
+        if (!isInCam) {
+          filmedMarginIso10[3] += dBicIso
+          filmedMarginIso10[5] += dCorIso
+        } else if (isTurnGlide) {
+          loopTgIsoS[lp][3] += dBicIso
+          loopTgIsoS[lp][5] += dCorIso
+        } else {
+          loopCrawlIsoS[lp][3] += dBicIso
+          loopCrawlIsoS[lp][5] += dCorIso
+        }
+
+        const prevOff = (i - 1) * 20
+        const curOff = i * 20
         for (let g = 0; g < 10; g++) {
-          const dKjL = 0.5 * (prevP[g * 2] + curP[g * 2]) * dt * 0.001
-          const dKjR = 0.5 * (prevP[g * 2 + 1] + curP[g * 2 + 1]) * dt * 0.001
+          const dKjL = 0.5 * (power20[prevOff + g * 2] + power20[curOff + g * 2]) * dt * 0.001
+          const dKjR = 0.5 * (power20[prevOff + g * 2 + 1] + power20[curOff + g * 2 + 1]) * dt * 0.001
           if (!isInCam) {
             filmedMarginKj20[g * 2] += dKjL
             filmedMarginKj20[g * 2 + 1] += dKjR
@@ -2133,7 +2417,6 @@ export function computeMuscleStimulusSummary(
           }
         }
       }
-      for (let c = 0; c < 20; c++) prevP[c] = curP[c]
     }
   }
 
@@ -2175,10 +2458,15 @@ export function computeMuscleStimulusSummary(
 
   const filmedKj20 = new Float64Array(20)
   const extKj20 = new Float64Array(20)
+  const isoHold10 = new Float64Array(10)
   for (let c = 0; c < 20; c++) extKj20[c] = filmedMarginKj20[c]
+  for (let g = 0; g < 10; g++) isoHold10[g] = filmedMarginIso10[g]
   for (let lp = 1; lp <= nLoops; lp++) {
     for (let c = 0; c < 20; c++) {
       filmedKj20[c] += loopCrawlKj[lp][c] + loopTgKj[lp][c]
+    }
+    for (let g = 0; g < 10; g++) {
+      isoHold10[g] += loopCrawlIsoS[lp][g] + loopTgIsoS[lp][g]
     }
   }
 
@@ -2224,15 +2512,22 @@ export function computeMuscleStimulusSummary(
 
     for (let g = 0; g < 10; g++) {
       const tgScale = hasFarWallTurn && refTgDur > 0 ? farTgDur / refTgDur : 0
+      // Across the unfilmed ~25 m mid-pool out-and-back excursion (~10 full alternating stroke cycles),
+      // Left and Right strokes alternate symmetrically (preserving exact pair total crL + crR)
+      const crRateL = loopCrawlKj[refLp][g * 2] / refCrDur
+      const crRateR = loopCrawlKj[refLp][g * 2 + 1] / refCrDur
+      const crMean = 0.5 * (crRateL + crRateR)
       const addL =
-        intensityRatio * (tgScale * loopTgKj[refLp][g * 2] + (loopCrawlKj[refLp][g * 2] / refCrDur) * remCrDur)
+        intensityRatio * (tgScale * loopTgKj[refLp][g * 2] + (0.25 * crRateL + 0.75 * crMean) * remCrDur)
       const addR =
-        intensityRatio *
-        (tgScale * loopTgKj[refLp][g * 2 + 1] + (loopCrawlKj[refLp][g * 2 + 1] / refCrDur) * remCrDur)
+        intensityRatio * (tgScale * loopTgKj[refLp][g * 2 + 1] + (0.25 * crRateR + 0.75 * crMean) * remCrDur)
       extKj20[g * 2] += addL
       extKj20[g * 2 + 1] += addR
       const dPair = addL + addR
       segKj += dPair
+
+      isoHold10[g] +=
+        driveScale * (tgScale * loopTgIsoS[refLp][g] + (loopCrawlIsoS[refLp][g] / refCrDur) * remCrDur)
 
       // Accumulate Oura-HR-scaled fiber recruitment in the unfilmed 5.5..18 m zone
       const baseAL = loopCrawlAct20[refLp * 20 + g * 2] * driveScale * 1.22
@@ -2312,6 +2607,8 @@ export function computeMuscleStimulusSummary(
         : meta.fiberMix
 
     const equivReps = Math.max(1, Math.round((kjTot * 1000) / meta.gymEquiv.joulesPerRep))
+    const isoHoldSeconds = isoHold10[g]
+    const isoEquivSeconds = isoHoldSeconds * (meta.gymEquiv.isoGravityRatio ?? 1)
     const entry: MuscleGroupSessionStimulusV5 = {
       id: meta.id,
       filmedKjL: fL,
@@ -2322,6 +2619,8 @@ export function computeMuscleStimulusSummary(
       sessionKjR: kjR,
       sessionKjTotal: kjTot,
       equivReps,
+      isoHoldSeconds,
+      isoEquivSeconds,
       fiberWorkShare,
     }
     groups.push(entry)

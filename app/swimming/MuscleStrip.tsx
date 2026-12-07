@@ -119,8 +119,8 @@ function MuscleStripInner({
         </div>
       </div>
 
-      {/* PLAIN-ENGLISH RED vs. WHITE MUSCLE FIBER CONTRACTION KEY */}
-      <div className="swim-v5-fiber-guide" aria-label="Red versus white muscle fiber contraction physiology">
+      {/* PLAIN-ENGLISH RED vs. WHITE FIBER & MECHANICAL WORK EQUIVALENCE KEY */}
+      <div className="swim-v5-fiber-guide" aria-label="Red versus white muscle fiber contraction physiology and mechanical work equivalence">
         <div className="swim-v5-fg-item">
           <span className="swim-v5-fg-dot is-red" aria-hidden="true" />
           <div>
@@ -133,6 +133,13 @@ function MuscleStripInner({
           <div>
             <strong>White fibers · Fast-twitch (Type IIa / IIx)</strong>
             <span>Glycogen-fueled rapid force — recruited above threshold for heavy water catch &amp; explosive wall push-offs.</span>
+          </div>
+        </div>
+        <div className="swim-v5-fg-item">
+          <span className="swim-v5-fg-dot is-work" aria-hidden="true" />
+          <div>
+            <strong>Gym equivalents · Endurance work (kJ)</strong>
+            <span>Matched by 3D concentric work (force × shortening) + isometric holds across ~1,200 low-load strokes, not failure sets.</span>
           </div>
         </div>
       </div>
@@ -231,7 +238,7 @@ function MuscleStripInner({
                 title={`Net exercise cardiac volume (+${cardiacSummary.excessBeatsAboveRest.toLocaleString('en-US')} beats above 60 bpm rest across 26m 27s) matches ≈ ${cardiacSummary.walkingStepsEquiv.toLocaleString('en-US')} brisk walking steps (~${cardiacSummary.walkingDistanceKm.toFixed(1)} km at 105 steps/min, ~96 bpm)`}
               >
                 <b>≈ {cardiacSummary.walkingStepsEquiv.toLocaleString('en-US')}</b> brisk walking steps{' '}
-                <em>(~{cardiacSummary.walkingDistanceKm.toFixed(1)} km)</em>
+                <em className="swim-v5-mgym-iso">(~{cardiacSummary.walkingDistanceKm.toFixed(1)}{'\u00A0'}km)</em>
               </span>
             </div>
           </div>
@@ -410,13 +417,37 @@ function MuscleStripInner({
                       className="swim-v5-mgym"
                       title={
                         stim
-                          ? `18 m pool session (${stim.sessionKjTotal.toFixed(1)} kJ = ${filmedKj.toFixed(1)} kJ filmed 0–5.5 m + ${extKj.toFixed(1)} kJ Oura HR-extended 5.5–18 m) ≈ ${stim.equivReps} ${m.gymEquiv.unitPlural} at ${m.gymEquiv.loadLabel}`
-                          : `Targeted gym equivalent (${m.gymEquiv.exercise} at ${m.gymEquiv.loadLabel})`
+                          ? `18 m pool session (${stim.sessionKjTotal.toFixed(1)} kJ concentric 3D work = ${filmedKj.toFixed(1)} kJ filmed 0–5.5 m + ${extKj.toFixed(1)} kJ Oura HR-extended 5.5–18 m) ≈ ${stim.equivReps} ${m.gymEquiv.unitPlural} at ${m.gymEquiv.loadLabel}${
+                              m.gymEquiv.isoEquivUnit && stim.isoEquivSeconds >= 15
+                                ? ` + ${
+                                    stim.isoEquivSeconds < 90
+                                      ? `${Math.round(stim.isoEquivSeconds)} s`
+                                      : `${(stim.isoEquivSeconds / 60).toFixed(1)} min`
+                                  } bilateral isometric ${m.gymEquiv.isoEquivUnit}`
+                                : ''
+                            } — equal endurance mechanical work across ~1,200 low-load strokes`
+                          : `Targeted gym work equivalent (${m.gymEquiv.exercise} at ${m.gymEquiv.loadLabel})`
                       }
                     >
                       {stim ? (
                         <>
-                          <b>≈ {stim.equivReps}</b> {m.gymEquiv.unitPlural} <em>({m.gymEquiv.loadLabel})</em>
+                          <b>≈ {stim.equivReps}</b> {m.gymEquiv.unitPlural}{' '}
+                          <em className="swim-v5-mgym-iso">({m.gymEquiv.loadLabel.replace(' ', '\u00A0')})</em>
+                          {m.gymEquiv.isoEquivUnit && stim.isoEquivSeconds >= 15 && (
+                            <>
+                              {' '}
+                              <span className="swim-v5-mgym-iso">
+                                +{' '}
+                                <b>
+                                  {stim.isoEquivSeconds < 90
+                                    ? `${Math.round(stim.isoEquivSeconds)}s`
+                                    : `${(stim.isoEquivSeconds / 60).toFixed(1)}m`}
+                                </b>
+                                {'\u00A0'}
+                                {m.gymEquiv.isoEquivUnit}
+                              </span>
+                            </>
+                          )}
                         </>
                       ) : (
                         <>— {m.gymEquiv.unitPlural}</>
