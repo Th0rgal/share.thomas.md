@@ -122,23 +122,23 @@ class StudentTierConfig:
 
 
 TIER_PRESETS: Dict[str, StudentTierConfig] = {
-    "student_65m": StudentTierConfig(
-        tier_name="student_65m",
+    "student_62m": StudentTierConfig(
+        tier_name="student_62m",
+        vis_d_model=448, vis_n_heads=7, vis_d_ff=1792, vis_n_layers=10,
+        oura_d_model=384, oura_n_heads=6, oura_n_layers=8,
+        oura_shared_ff=768, oura_expert_ff=768, oura_n_experts=4, oura_top_k=2,
+    ),
+    "student_100m": StudentTierConfig(
+        tier_name="student_100m",
         vis_d_model=544, vis_n_heads=8, vis_d_ff=2176, vis_n_layers=12,
         oura_d_model=512, oura_n_heads=8, oura_n_layers=8,
         oura_shared_ff=1024, oura_expert_ff=1024, oura_n_experts=4, oura_top_k=2,
     ),
-    "student_150m": StudentTierConfig(
-        tier_name="student_150m",
+    "student_215m": StudentTierConfig(
+        tier_name="student_215m",
         vis_d_model=768, vis_n_heads=12, vis_d_ff=3072, vis_n_layers=14,
         oura_d_model=640, oura_n_heads=10, oura_n_layers=10,
         oura_shared_ff=1280, oura_expert_ff=1280, oura_n_experts=4, oura_top_k=2,
-    ),
-    "student_240m": StudentTierConfig(
-        tier_name="student_240m",
-        vis_d_model=896, vis_n_heads=14, vis_d_ff=3840, vis_n_layers=16,
-        oura_d_model=768, oura_n_heads=12, oura_n_layers=10,
-        oura_shared_ff=1536, oura_expert_ff=1536, oura_n_experts=4, oura_top_k=2,
     ),
 }
 
@@ -776,7 +776,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--model-tier", choices=tuple(TIER_PRESETS.keys()), default="student_65m")
+    parser.add_argument("--model-tier", choices=tuple(TIER_PRESETS.keys()), default="student_62m")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-steps", type=int, default=6000)
     parser.add_argument("--min-steps", type=int, default=1500)
