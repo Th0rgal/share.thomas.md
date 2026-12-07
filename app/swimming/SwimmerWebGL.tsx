@@ -2410,12 +2410,18 @@ function SwimmerWebGLInner({
       const beatScale = 1 + 0.068 * systole
       heartMesh.scale.set(1 - 0.025 * systole, beatScale, beatScale)
 
-      // Frame-rate-invariant camera follow EMA (tau = 0.12s), resetting cleanly on chapter cuts
-      const scenePelvisX = pelX
-      const scenePelvisZ = pelZ
+      // Frame-rate-invariant camera follow EMA (tau = 0.12s while playing, instant snap when paused/scrubbing
+      // or on chapter cuts); mid-torso target (0.65 pel + 0.35 sh) frames leading hands symmetrically in +/-X
+      const scenePelvisX = 0.65 * pelX + 0.35 * shX
+      const scenePelvisZ = 0.65 * pelZ + 0.35 * shZ
       const segCut = lastSegmentId !== -1 && s.segmentId !== lastSegmentId
       lastSegmentId = s.segmentId
-      if (!initializedTarget || segCut || Math.abs(scenePelvisX - smoothedPelvisX) > 1.2) {
+      if (
+        !initializedTarget ||
+        segCut ||
+        !isPlayingRef.current ||
+        Math.abs(scenePelvisX - smoothedPelvisX) > 1.2
+      ) {
         smoothedPelvisX = scenePelvisX
         smoothedPelvisZ = scenePelvisZ
         initializedTarget = true
