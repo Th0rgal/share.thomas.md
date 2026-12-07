@@ -670,7 +670,26 @@ def collate_gpu_batch(
             stacked["vis_patches"][b] += rng.normal(0.0, 0.025, size=stacked["vis_patches"][b].shape).astype(np.float32)
 
     stacked["cam_mask"] = cam_m
-    return {k: torch.from_numpy(v).to(device, non_blocking=True) for k, v in stacked.items()}
+    batch_t = {k: torch.from_numpy(v).to(device, non_blocking=True) for k, v in stacked.items()}
+    if augment and rng is not None:
+        with torch.no_grad():
+            # Physics-consistent 3D pool-lane X/Z & safe depth Y jitter + exact rigid-bone FK & Snell 2D delta!
+            dx = torch.from_numpy(rng.uniform(-0.20, 0.20, size=(B, 1)).astype(np.float32)).to(device)
+            dy = torch.from_numpy(rng.uniform(-0.010, 0.016, size=(B, 1)).astype(np.float32)).to(device)
+            dz = torch.from_numpy(rng.uniform(-0.10, 0.10, size=(B, 1)).astype(np.float32)).to(device)
+            s_aug = batch_t["tgt_s38"].clone()
+            s_aug[..., 0] = torch.clamp(s_aug[..., 0] + dx, 0.30, 5.90)
+            s_aug[..., 1] = torch.clamp(s_aug[..., 1] + dy, 0.082, 0.65)
+            s_aug[..., 2] = torch.clamp(s_aug[..., 2] + dz, -0.42, 0.42)
+            pts_old = batch_t["tgt_points3d"]
+            pts_new, _ = fk_s38_torch(s_aug)
+            # Update observable 2D keypoints by exact Snell projection shift so 2D<->3D geometry stays consistent
+            p2_old = snell_project_torch(pts_old, batch_t["cx_cy_conf"][..., 0], batch_t["tgt_mid2"])
+            p2_new = snell_project_torch(pts_new, batch_t["cx_cy_conf"][..., 0], batch_t["tgt_mid2"])
+            batch_t["obs_2d"] = torch.clamp(batch_t["obs_2d"] + (p2_new - p2_old), 0.0, 1.0) * (batch_t["obs_vis"] > 0.5).unsqueeze(-1).to(torch.float32)
+            batch_t["tgt_s38"] = s_aug
+            batch_t["tgt_points3d"] = pts_new
+    return batch_t
 
 
 @torch.no_grad()
@@ -786,6 +805,7 @@ def main() -> int:
     parser.add_argument("--save-every", type=int, default=200)
     parser.add_argument("--patience", type=int, default=8, help="Early-stop patience in eval intervals (>= 5)")
     parser.add_argument("--max-wall-minutes", type=float, default=75.0)
+    parser.add_argument("--resume", action="store_true", help="Resume seamlessly from ckpt_latest.pt if present")
     parser.add_argument("--lr-muon", type=float, default=0.006)
     parser.add_argument("--lr-adamw", type=float, default=6e-4)
     parser.add_argument("--seed", type=int, default=20261207)
@@ -856,22 +876,53 @@ def main() -> int:
     ckpt_best_path = args.out_dir / "ckpt_best.pt"
     ckpt_latest_path = args.out_dir / "ckpt_latest.pt"
     curves: List[Dict] = []
+    start_step = 1
+    prior_elapsed_s = 0.0
 
-    def _save_ckpt(path: Path, step_i: int, val_cm_i: float):
-        torch.save({
+    def _save_ckpt(path: Path, step_i: int, val_cm_i: float, include_opt: bool = False):
+        payload = {
             "tier": cfg.tier_name,
             "config": asdict(cfg),
             "parameter_breakdown": bd,
             "params_per_trainable_frame": params_per_trainable_frame,
             "step": step_i,
+            "epoch": epoch,
+            "best_val_cm": best_val_cm,
+            "best_step": best_step,
+            "patience_used": patience_used,
             "val_pts_cm": val_cm_i,
+            "elapsed_s": prior_elapsed_s + (time.perf_counter() - t_start),
+            "curves": curves,
             "state_dict": {k: v.detach().to(torch.bfloat16 if v.ndim >= 2 else torch.float32).cpu() for k, v in system.state_dict().items()},
-        }, path)
-
-    _save_ckpt(ckpt_best_path, 0, best_val_cm)
+        }
+        if include_opt:
+            payload["opt_state_dict"] = opt.state_dict()
+        torch.save(payload, path)
 
     t_start = time.perf_counter()
-    t_win = t_start
+    if args.resume and ckpt_latest_path.exists():
+        ck_lat = torch.load(ckpt_latest_path, map_location="cpu", weights_only=False)
+        system.load_state_dict({
+            k: v.to(device=device, dtype=system.state_dict()[k].dtype)
+            for k, v in ck_lat["state_dict"].items()
+        })
+        if "opt_state_dict" in ck_lat:
+            opt.load_state_dict(ck_lat["opt_state_dict"])
+        start_step = int(ck_lat["step"]) + 1
+        epoch = int(ck_lat.get("epoch", 1))
+        best_val_cm = float(ck_lat.get("best_val_cm", last_val_cm))
+        best_step = int(ck_lat.get("best_step", 0))
+        patience_used = int(ck_lat.get("patience_used", 0))
+        prior_elapsed_s = float(ck_lat.get("elapsed_s", 0.0))
+        curves = list(ck_lat.get("curves", []))
+        rng = np.random.default_rng(args.seed + start_step)
+        perm = rng.permutation(n_train).tolist()
+        last_val_cm, last_val_local_cm, last_val_m50_cm = evaluate_val_split(system, val_records, device, amp_dtype)
+        print(json.dumps({"event": "RESUMED", "tier": cfg.tier_name, "start_step": start_step, "best_val_pts_cm": round(best_val_cm, 2), "patience_used": patience_used}), flush=True)
+    else:
+        _save_ckpt(ckpt_best_path, 0, best_val_cm, include_opt=False)
+
+    t_win = time.perf_counter()
     frames_in_win = 0
     running_loss = 0.0
     running_pts_cm = 0.0
@@ -879,7 +930,7 @@ def main() -> int:
     use_cuda_amp = device.type == "cuda"
     stop_reason = "max_steps_reached"
 
-    for step in range(1, args.max_steps + 1):
+    for step in range(start_step, args.max_steps + 1):
         system.train()
         lr_mult = cosine_lr_multiplier(step, args.warmup_steps, args.max_steps, min_ratio=0.04)
         cur_lr_muon = args.lr_muon * lr_mult
@@ -932,7 +983,7 @@ def main() -> int:
                 patience_used += 1
 
         if step % args.save_every == 0:
-            _save_ckpt(ckpt_latest_path, step, last_val_cm)
+            _save_ckpt(ckpt_latest_path, step, last_val_cm, include_opt=True)
 
         if step % args.log_every == 0 or step == 1:
             now = time.perf_counter()
@@ -957,7 +1008,7 @@ def main() -> int:
                 "gpu_mem_mb": gpu_alloc_mb,
                 "gpu_peak_mb": gpu_peak_mb,
                 "patience_used": patience_used,
-                "elapsed_s": round(now - t_start, 1),
+                "elapsed_s": round(prior_elapsed_s + (now - t_start), 1),
             }
             curves.append(rec)
             print(json.dumps(rec), flush=True)
@@ -970,10 +1021,14 @@ def main() -> int:
         elapsed_min = (time.perf_counter() - t_start) / 60.0
         if is_eval and step >= args.min_steps and patience_used >= args.patience:
             stop_reason = f"early_stopping_patience_{args.patience}_evals"
+            _save_ckpt(ckpt_latest_path, step, last_val_cm, include_opt=True)
             break
         if elapsed_min >= args.max_wall_minutes:
-            stop_reason = f"wall_budget_{args.max_wall_minutes}m_reached"
+            stop_reason = f"wall_budget_{args.max_wall_minutes}m_chunk_saved"
+            _save_ckpt(ckpt_latest_path, step, last_val_cm, include_opt=True)
             break
+    else:
+        _save_ckpt(ckpt_latest_path, args.max_steps, last_val_cm, include_opt=True)
 
     # Reload BEST checkpoint by val_pts_cm before exporting predictions!
     best_ck = torch.load(ckpt_best_path, map_location="cpu", weights_only=False)
@@ -996,7 +1051,7 @@ def main() -> int:
         "best_step": best_step,
         "total_steps_run": curves[-1]["step"] if curves else 0,
         "total_epochs_run": epoch,
-        "wall_time_s": round(time.perf_counter() - t_start, 1),
+        "wall_time_s": round(prior_elapsed_s + (time.perf_counter() - t_start), 1),
         "stop_reason": stop_reason,
         "ckpt_best": str(ckpt_best_path),
         "exports": exports,
