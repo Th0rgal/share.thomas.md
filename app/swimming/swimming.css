@@ -223,6 +223,67 @@ html.dark .swimming,
   background: var(--sw-surface);
 }
 
+/* 3D Engine Switcher Pill (V5.17 Reference <-> BioGPT V5.19 Causal Twin) */
+.swim-v5-model-toggle {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--sw-border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--sw-glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.swim-v5-model-toggle button {
+  appearance: none;
+  border: 0;
+  border-right: 1px solid var(--sw-border);
+  background: transparent;
+  color: var(--sw-fg-muted);
+  font-family: var(--sw-font-mono);
+  font-size: 0.67rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  padding: 0.22rem 0.48rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.swim-v5-model-toggle button:last-child {
+  border-right: 0;
+}
+
+.swim-v5-model-toggle button:hover {
+  color: var(--sw-fg-strong);
+}
+
+.swim-v5-model-toggle button.is-active {
+  background: var(--sw-surface);
+  color: var(--sw-fg-strong);
+  font-weight: 600;
+}
+
+.swim-v5-npu-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: var(--sw-fg-subtle);
+  flex: 0 0 auto;
+}
+
+.swim-v5-model-toggle button.is-active .swim-v5-npu-dot {
+  background: var(--sw-green);
+}
+
 /* Three.js WebGL2 Viewport */
 .swim-v5-webgl {
   position: relative;

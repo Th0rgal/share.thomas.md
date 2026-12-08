@@ -7,3 +7,12 @@ out
 .DS_Store
 *.tsbuildinfo
 next-env.d.ts
+
+__pycache__/
+*.pyc
+airgapped_data/
+app/swimming/tools/biogpt/artefacts/*.pt
+app/swimming/tools/biogpt/artefacts/**/*.pt
+app/swimming/tools/biogpt/artefacts/*.onnx
+app/swimming/tools/biogpt/artefacts/**/*.onnx
+app/swimming/tools/biogpt/artefacts/**/*.npz

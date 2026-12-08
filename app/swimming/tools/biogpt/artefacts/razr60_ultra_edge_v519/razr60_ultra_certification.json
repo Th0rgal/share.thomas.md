@@ -1,0 +1,38 @@
+{
+  "version": "v5.19",
+  "accelerator_used_for_export": "[ACCELERATOR] nvidia-smi: 0, NVIDIA GB10, [N/A], 580.95.05 | torch.cuda.get_device_name(0): NVIDIA GB10 | dtype=torch.bfloat16",
+  "tier": "student_32m",
+  "best_step": 50,
+  "best_val_pts_cm_fp32": 29.37,
+  "best_val_pts_cm_w8a16": 29.39,
+  "quantized_val_metrics": {
+    "val_pts_cm": 29.39,
+    "val_local_pts_cm": 16.16,
+    "val_mask50_pts_cm": 33.3,
+    "val_reproj_med_px": 23.39,
+    "val_breakout_med_px": 40.08,
+    "val_max_bone_deg": 28.37,
+    "val_steps_over_90": 0,
+    "val_max_distal_mps": 6.13,
+    "val_sel_score": 54.149
+  },
+  "vision_plus_coupler_w8a16_mb": 22.18,
+  "oura_smooth_moe_w8a16_total_mb": 21.7,
+  "oura_moe_w4a16_total_mb": 21.7,
+  "oura_moe_active_top2_mb": 21.7,
+  "rolling_kv_cache_fp16_mb": 0.7,
+  "total_quantized_ram_mb": 44.58,
+  "active_bw_per_frame_mb": 27.44,
+  "onnx_int8_vision_kv_step_size_mb": 21.51,
+  "onnx_int8_stem_size_mb": 1.18,
+  "onnx_excluded_fp32_head_nodes": 380,
+  "onnx_int8_fk_max_diff_mm": 9.868,
+  "w8a16_43loop_fk_p99_diff_mm": 25.622,
+  "w8a16_43loop_fk_max_diff_mm": 237.916,
+  "razr60_ultra_latency_measurement_kind": "ESTIMATE (analytical SM8750 Hexagon v79 HTP LPDDR5X-4800 roofline; NOT measured on physical Razr 60 Ultra device)",
+  "snapdragon_8_elite_htp_estimated_ms": 1.28,
+  "quantized_exports": {
+    "preds_43loops": "runs/edge_refine_v519/quantized_eval/biogpt_preds_43loops.npz",
+    "masked50_preds": "runs/edge_refine_v519/quantized_eval/biogpt_masked50_preds.npz"
+  }
+}

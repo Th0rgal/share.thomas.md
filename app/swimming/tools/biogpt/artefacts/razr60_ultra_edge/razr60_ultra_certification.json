@@ -1,0 +1,21 @@
+{
+  "accelerator_used_for_export": "[ACCELERATOR] nvidia-smi: 0, NVIDIA GB10, [N/A], 580.95.05 | torch.cuda.get_device_name(0): NVIDIA GB10 | dtype=torch.bfloat16",
+  "tier": "student_100m",
+  "best_step": 300,
+  "best_val_pts_cm_bf16": 42.35,
+  "vision_plus_coupler_w8a16_mb": 49.75,
+  "oura_moe_w4a16_total_mb": 28.19,
+  "oura_moe_active_top2_mb": 19.54,
+  "rolling_kv_cache_fp16_mb": 1.15,
+  "total_quantized_ram_mb": 79.08,
+  "active_bw_per_30fps_frame_mb": 42.1,
+  "onnx_int8_vision_kv_step_size_mb": 47.38,
+  "onnx_int8_stem_size_mb": 1.18,
+  "onnx_int8_fk_max_diff_mm": 74.862,
+  "razr60_ultra_latency_measurement_kind": "ESTIMATE (analytical SM8750 Hexagon v79 HTP LPDDR5X-4800 roofline; NOT measured on physical Razr 60 Ultra device)",
+  "snapdragon_8_elite_htp_estimated_ms": 1.84,
+  "quantized_exports": {
+    "preds_43loops": "/var/lib/sandboxed-node/d2aa71a9-88c5-47f4-8479-b14e5c3ce028/biogpt_gb10_run/runs/razr60_ultra_edge/quantized_eval/biogpt_preds_43loops.npz",
+    "masked50_preds": "/var/lib/sandboxed-node/d2aa71a9-88c5-47f4-8479-b14e5c3ce028/biogpt_gb10_run/runs/razr60_ultra_edge/quantized_eval/biogpt_masked50_preds.npz"
+  }
+}

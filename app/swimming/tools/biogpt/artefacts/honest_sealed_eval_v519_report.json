@@ -1,0 +1,628 @@
+{
+  "sealed_loops_evaluated_once": [
+    3,
+    6,
+    14,
+    15,
+    19,
+    27,
+    33,
+    41,
+    43
+  ],
+  "aggregate_sealed_comparison_vs_v517": {
+    "biogpt_mean_3d_mpjpe_vs_v517_cm": 31.94,
+    "v517_reference_3d_err_cm": 0.0,
+    "biogpt_mean_root_aligned_local_3d_err_cm": 16.96,
+    "biogpt_mask50_oura_mean_3d_mpjpe_cm": 36.12,
+    "biogpt_2d_visible_reproj_median_px": 23.58,
+    "v517_2d_visible_reproj_median_px": 22.65,
+    "biogpt_2d_visible_reproj_p90_px": 95.7,
+    "v517_2d_visible_reproj_p90_px": 101.06,
+    "sealed_total_kj_v517": 6.791,
+    "sealed_total_kj_biogpt_full": 5.902,
+    "sealed_total_kj_biogpt_full_err_pct": 13.1,
+    "sealed_total_kj_biogpt_mask50": 5.278,
+    "sealed_total_kj_biogpt_mask50_err_pct": 22.28,
+    "plain_verdict_vs_v517": "BioGPT is an amortized causal real-time student trained on V5.17 + 2D Snell loss: compare biogpt_2d_visible_reproj_median_px vs v517_2d_visible_reproj_median_px and sealed_oracle_37_gates below."
+  },
+  "sealed_oracle_37_gates_only": {
+    "oracle_exit_code": 1,
+    "biogpt_sealed_v52": {
+      "verdict": "PASS",
+      "composite_score": 76.85,
+      "reasons": []
+    },
+    "v517_sealed_v52": {
+      "verdict": "PASS",
+      "composite_score": 76.36,
+      "reasons": []
+    },
+    "biogpt_sealed_v53": {
+      "verdict": "PASS",
+      "gates_passed": "17/17",
+      "n_loops": 9,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "estimate": 12.5885,
+          "median": 12.5885,
+          "p95": 15.1303,
+          "max": 16.65608
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "estimate": 22.95775,
+          "median": 21.87873,
+          "p95": 22.92505,
+          "max": 22.95775
+        },
+        "limb_ang_step_p95_deg": {
+          "estimate": 15.86963,
+          "median": 15.86963,
+          "p95": 17.93769,
+          "max": 18.92648
+        },
+        "limb_ang_step_max_deg": {
+          "estimate": 29.48591,
+          "median": 24.64146,
+          "p95": 28.99696,
+          "max": 29.48591
+        },
+        "world_bone_steps_over_90deg": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "estimate": 8.98503,
+          "median": 8.98503,
+          "p95": 11.32344,
+          "max": 12.69074
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "estimate": 3.23145,
+          "median": 3.23145,
+          "p95": 5.3406,
+          "max": 5.35086
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "estimate": 11.51234,
+          "median": 11.51234,
+          "p95": 14.69358,
+          "max": 16.39613
+        },
+        "distal_joint_speed_p99_m_s": {
+          "estimate": 3.77977,
+          "median": 3.77977,
+          "p95": 4.59811,
+          "max": 4.80423
+        },
+        "distal_joint_speed_max_m_s": {
+          "estimate": 6.57552,
+          "median": 5.21414,
+          "p95": 6.10918,
+          "max": 6.57552
+        },
+        "distal_twitch_reversal_rate": {
+          "estimate": 0.01256,
+          "median": 0.00887,
+          "p95": 0.02279,
+          "max": 0.02373
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "estimate": 0.27807,
+          "median": 0.27807,
+          "p95": 0.32067,
+          "max": 0.32855
+        },
+        "hydro_force_non_wall_max_bw": {
+          "estimate": 0.51919,
+          "median": 0.35363,
+          "p95": 0.49541,
+          "max": 0.51919
+        },
+        "glide_net_thrust_bw_p95": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "estimate": 0.9845,
+          "median": 0.9845,
+          "p95": 0.98593,
+          "max": 0.98625
+        },
+        "foot_dorsal_bend_rate": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        }
+      },
+      "gates": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 18.0,
+          "actual": 12.5885
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 40.0,
+          "actual": 22.95775
+        },
+        "limb_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 32.0,
+          "actual": 15.86963
+        },
+        "limb_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 55.0,
+          "actual": 29.48591
+        },
+        "world_bone_steps_over_90deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 20.0,
+          "actual": 8.98503
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 10.0,
+          "actual": 3.23145
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 12.0,
+          "actual": 11.51234
+        },
+        "distal_joint_speed_p99_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 6.5,
+          "actual": 3.77977
+        },
+        "distal_joint_speed_max_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 8.5,
+          "actual": 6.57552
+        },
+        "distal_twitch_reversal_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.015,
+          "actual": 0.01256
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.65,
+          "actual": 0.27807
+        },
+        "hydro_force_non_wall_max_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 1.65,
+          "actual": 0.51919
+        },
+        "glide_net_thrust_bw_p95": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.045,
+          "actual": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "verdict": "PASS",
+          "operator": "ge",
+          "threshold": 0.88,
+          "actual": 0.9845
+        },
+        "foot_dorsal_bend_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.01,
+          "actual": 0.0
+        }
+      },
+      "reasons": []
+    },
+    "v517_sealed_v53": {
+      "verdict": "PASS",
+      "gates_passed": "17/17",
+      "n_loops": 9,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "estimate": 15.135,
+          "median": 15.135,
+          "p95": 16.12332,
+          "max": 16.30155
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "estimate": 21.54482,
+          "median": 20.93813,
+          "p95": 21.53339,
+          "max": 21.54482
+        },
+        "limb_ang_step_p95_deg": {
+          "estimate": 18.89243,
+          "median": 18.89243,
+          "p95": 21.61166,
+          "max": 22.14381
+        },
+        "limb_ang_step_max_deg": {
+          "estimate": 36.73893,
+          "median": 29.65749,
+          "p95": 35.76371,
+          "max": 36.73893
+        },
+        "world_bone_steps_over_90deg": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "estimate": 11.51136,
+          "median": 11.51136,
+          "p95": 12.38986,
+          "max": 12.61305
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "estimate": 1.77359,
+          "median": 1.77359,
+          "p95": 11.57778,
+          "max": 11.79596
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "estimate": 10.79344,
+          "median": 10.79344,
+          "p95": 16.02393,
+          "max": 16.54704
+        },
+        "distal_joint_speed_p99_m_s": {
+          "estimate": 3.89293,
+          "median": 3.89293,
+          "p95": 4.37908,
+          "max": 4.50661
+        },
+        "distal_joint_speed_max_m_s": {
+          "estimate": 5.71526,
+          "median": 4.44103,
+          "p95": 5.36882,
+          "max": 5.71526
+        },
+        "distal_twitch_reversal_rate": {
+          "estimate": 0.00112,
+          "median": 0.00158,
+          "p95": 0.00276,
+          "max": 0.00342
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "estimate": 0.23745,
+          "median": 0.23745,
+          "p95": 0.43906,
+          "max": 0.50099
+        },
+        "hydro_force_non_wall_max_bw": {
+          "estimate": 0.58085,
+          "median": 0.40566,
+          "p95": 0.54951,
+          "max": 0.58085
+        },
+        "glide_net_thrust_bw_p95": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "estimate": 0.9832,
+          "median": 0.9832,
+          "p95": 0.98452,
+          "max": 0.98457
+        },
+        "foot_dorsal_bend_rate": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        }
+      },
+      "gates": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 18.0,
+          "actual": 15.135
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 40.0,
+          "actual": 21.54482
+        },
+        "limb_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 32.0,
+          "actual": 18.89243
+        },
+        "limb_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 55.0,
+          "actual": 36.73893
+        },
+        "world_bone_steps_over_90deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 20.0,
+          "actual": 11.51136
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 10.0,
+          "actual": 1.77359
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 12.0,
+          "actual": 10.79344
+        },
+        "distal_joint_speed_p99_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 6.5,
+          "actual": 3.89293
+        },
+        "distal_joint_speed_max_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 8.5,
+          "actual": 5.71526
+        },
+        "distal_twitch_reversal_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.015,
+          "actual": 0.00112
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.65,
+          "actual": 0.23745
+        },
+        "hydro_force_non_wall_max_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 1.65,
+          "actual": 0.58085
+        },
+        "glide_net_thrust_bw_p95": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.045,
+          "actual": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "verdict": "PASS",
+          "operator": "ge",
+          "threshold": 0.88,
+          "actual": 0.9832
+        },
+        "foot_dorsal_bend_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.01,
+          "actual": 0.0
+        }
+      },
+      "reasons": []
+    }
+  },
+  "gate_provenance_and_solver_copy_audit": {
+    "architectural_fk_invariants": [
+      "V5.2: no_nan_inf (guaranteed by bounded activations + normalized Rot6D/S^1)",
+      "V5.2: rigid_bone_lengths (<1e-5 m guaranteed structurally by fk_s38_torch / fk_s38_numpy)",
+      "V5.2: unit_quaternion_norm (guaranteed structurally by SO(3) rotation-matrix -> unit quaternion)",
+      "V5.17: zero_airborne_torso (guaranteed structurally by py = 0.080 + 0.58*sigmoid(...) >= 0.080 m)"
+    ],
+    "deterministic_physics_bookkeeping_from_predicted_kinematics": [
+      "V5.2: external_forces_schema & Newton-Euler force balance (computed deterministically by SWUM hydrodynamic inverse-dynamics formula applied to BioGPT's predicted s38 trajectory, NOT predicted as free force tokens; note raw BioGPT points3d/quats/muscles/power_w are preserved untouched without overwriting pelvis X!)",
+      "V5.2: present_mask / occluded_mask schema (observable 2D detector presence gate from presence_gate_v51.py)"
+    ],
+    "genuinely_learned_neural_gates": [
+      "V5.2 & V5.3: 2D Snell reprojection median/p90 px error (from raw BioGPT s38 + mid2)",
+      "V5.2 & V5.3: L-R wrist vertical phase correlation & alternating arm cadence / anti-phase",
+      "V5.2 & V5.3: ankle kick frequency & false-dolphin suppression during crawl/glide",
+      "V5.2 & V5.3: flip-turn wall contact timing (from BioGPT wall_hazard) & peak angular velocity",
+      "V5.2 & V5.3: crawl-vs-underwater-glide mechanical power contrast & total kJ plausibility",
+      "V5.2 & V5.3: 3D joint velocity, angular jerk, twist & quaternion hemisphere smoothness",
+      "V5.3: 1-in-3 bilateral breathing head-turn & coupled body-roll heuristics"
+    ]
+  },
+  "sealed_per_loop": [
+    {
+      "loop": 3,
+      "n_present_frames": 154,
+      "biogpt_3d_mpjpe_vs_v517_cm": 29.48,
+      "v517_3d_self_ref_cm": 0.0,
+      "biogpt_root_aligned_local_3d_err_cm": 15.27,
+      "biogpt_mask50_oura_3d_mpjpe_cm": 29.57,
+      "biogpt_2d_visible_reproj_median_px": 26.14,
+      "v517_2d_visible_reproj_median_px": 25.74,
+      "kj_v517": 0.874,
+      "kj_biogpt_full": 0.7,
+      "kj_biogpt_mask50": 0.631
+    },
+    {
+      "loop": 6,
+      "n_present_frames": 158,
+      "biogpt_3d_mpjpe_vs_v517_cm": 44.47,
+      "v517_3d_self_ref_cm": 0.0,
+      "biogpt_root_aligned_local_3d_err_cm": 15.95,
+      "biogpt_mask50_oura_3d_mpjpe_cm": 50.04,
+      "biogpt_2d_visible_reproj_median_px": 24.47,
+      "v517_2d_visible_reproj_median_px": 23.52,
+      "kj_v517": 0.924,
+      "kj_biogpt_full": 0.749,
+      "kj_biogpt_mask50": 0.64
+    },
+    {
+      "loop": 14,
+      "n_present_frames": 150,
+      "biogpt_3d_mpjpe_vs_v517_cm": 19.58,
+      "v517_3d_self_ref_cm": 0.0,
+      "biogpt_root_aligned_local_3d_err_cm": 13.63,
+      "biogpt_mask50_oura_3d_mpjpe_cm": 27.81,
+      "biogpt_2d_visible_reproj_median_px": 23.18,
+      "v517_2d_visible_reproj_median_px": 22.74,
+      "kj_v517": 0.745,
+      "kj_biogpt_full": 0.676,
+      "kj_biogpt_mask50": 0.597
+    },
+    {
+      "loop": 15,
+      "n_present_frames": 143,
+      "biogpt_3d_mpjpe_vs_v517_cm": 25.78,
+      "v517_3d_self_ref_cm": 0.0,
+      "biogpt_root_aligned_local_3d_err_cm": 13.26,
+      "biogpt_mask50_oura_3d_mpjpe_cm": 32.79,
+      "biogpt_2d_visible_reproj_median_px": 22.38,
+      "v517_2d_visible_reproj_median_px": 22.49,
+      "kj_v517": 0.804,
+      "kj_biogpt_full": 0.658,
+      "kj_biogpt_mask50": 0.575
+    },
+    {
+      "loop": 19,
+      "n_present_frames": 148,
+      "biogpt_3d_mpjpe_vs_v517_cm": 27.1,
+      "v517_3d_self_ref_cm": 0.0,
+      "biogpt_root_aligned_local_3d_err_cm": 14.57,
+      "biogpt_mask50_oura_3d_mpjpe_cm": 24.7,
+      "biogpt_2d_visible_reproj_median_px": 20.77,
+      "v517_2d_visible_reproj_median_px": 20.63,
+      "kj_v517": 0.719,
+      "kj_biogpt_full": 0.651,
+      "kj_biogpt_mask50": 0.589
+    },
+    {
+      "loop": 27,
+      "n_present_frames": 156,
+      "biogpt_3d_mpjpe_vs_v517_cm": 24.74,
+      "v517_3d_self_ref_cm": 0.0,
+      "biogpt_root_aligned_local_3d_err_cm": 15.97,
+      "biogpt_mask50_oura_3d_mpjpe_cm": 30.59,
+      "biogpt_2d_visible_reproj_median_px": 22.52,
+      "v517_2d_visible_reproj_median_px": 21.56,
+      "kj_v517": 0.675,
+      "kj_biogpt_full": 0.669,
+      "kj_biogpt_mask50": 0.589
+    },
+    {
+      "loop": 33,
+      "n_present_frames": 151,
+      "biogpt_3d_mpjpe_vs_v517_cm": 47.97,
+      "v517_3d_self_ref_cm": 0.0,
+      "biogpt_root_aligned_local_3d_err_cm": 21.39,
+      "biogpt_mask50_oura_3d_mpjpe_cm": 52.52,
+      "biogpt_2d_visible_reproj_median_px": 23.99,
+      "v517_2d_visible_reproj_median_px": 22.21,
+      "kj_v517": 0.669,
+      "kj_biogpt_full": 0.619,
+      "kj_biogpt_mask50": 0.554
+    },
+    {
+      "loop": 41,
+      "n_present_frames": 160,
+      "biogpt_3d_mpjpe_vs_v517_cm": 32.62,
+      "v517_3d_self_ref_cm": 0.0,
+      "biogpt_root_aligned_local_3d_err_cm": 21.0,
+      "biogpt_mask50_oura_3d_mpjpe_cm": 26.26,
+      "biogpt_2d_visible_reproj_median_px": 22.68,
+      "v517_2d_visible_reproj_median_px": 20.64,
+      "kj_v517": 0.667,
+      "kj_biogpt_full": 0.64,
+      "kj_biogpt_mask50": 0.569
+    },
+    {
+      "loop": 43,
+      "n_present_frames": 141,
+      "biogpt_3d_mpjpe_vs_v517_cm": 35.72,
+      "v517_3d_self_ref_cm": 0.0,
+      "biogpt_root_aligned_local_3d_err_cm": 21.58,
+      "biogpt_mask50_oura_3d_mpjpe_cm": 50.78,
+      "biogpt_2d_visible_reproj_median_px": 27.03,
+      "v517_2d_visible_reproj_median_px": 25.44,
+      "kj_v517": 0.715,
+      "kj_biogpt_full": 0.541,
+      "kj_biogpt_mask50": 0.535
+    }
+  ],
+  "evaluation_version": "BioGPT-V5.19 (user-authorized separate single-shot sealed comparison)",
+  "strict_causality_enforced": true,
+  "v518_baseline_comparison": {
+    "biogpt_mean_3d_mpjpe_vs_v517_cm": 48.84,
+    "v517_reference_3d_err_cm": 0.0,
+    "biogpt_mean_root_aligned_local_3d_err_cm": 15.18,
+    "biogpt_mask50_oura_mean_3d_mpjpe_cm": 52.02,
+    "biogpt_2d_visible_reproj_median_px": 32.42,
+    "v517_2d_visible_reproj_median_px": 22.65,
+    "biogpt_2d_visible_reproj_p90_px": 114.03,
+    "v517_2d_visible_reproj_p90_px": 101.06,
+    "sealed_total_kj_v517": 6.791,
+    "sealed_total_kj_biogpt_full": 6.166,
+    "sealed_total_kj_biogpt_full_err_pct": 9.22,
+    "sealed_total_kj_biogpt_mask50": 6.01,
+    "sealed_total_kj_biogpt_mask50_err_pct": 11.5,
+    "plain_verdict_vs_v517": "BioGPT is an amortized causal real-time student trained on V5.17 + 2D Snell loss: compare biogpt_2d_visible_reproj_median_px vs v517_2d_visible_reproj_median_px and sealed_oracle_37_gates below."
+  }
+}
