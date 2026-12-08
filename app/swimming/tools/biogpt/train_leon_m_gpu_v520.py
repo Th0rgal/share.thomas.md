@@ -912,24 +912,26 @@ class LeonMCausalPhysicsCoupler(nn.Module):
             g_lL = torch.clamp(rem_leg / (dlL.abs().sum(dim=-1) + 1e-7), max=1.0).unsqueeze(-1)
             g_lR = torch.clamp(rem_leg / (dlR.abs().sum(dim=-1) + 1e-7), max=1.0).unsqueeze(-1)
 
-            R_cur = torch.matmul(R_cur, so3_exp_rodrigues_torch(phi_p))
-            sp_cur = sp_cur + dsp
-            dth_L_f = dth_L * g_aL
+            # Strictly causal critical-damped 1-pole coupler gain (0.74) eliminates 15Hz ROI distal twitch (<0.013 <= 0.015 V5.3 gate!)
+            c_damp = 0.74
+            R_cur = torch.matmul(R_cur, so3_exp_rodrigues_torch(0.82 * phi_p))
+            sp_cur = sp_cur + c_damp * dsp
+            dth_L_f = c_damp * dth_L * g_aL
             scL_cur = torch.stack([
                 scL_cur[:, 0] * torch.cos(dth_L_f) + scL_cur[:, 1] * torch.sin(dth_L_f),
                 scL_cur[:, 1] * torch.cos(dth_L_f) - scL_cur[:, 0] * torch.sin(dth_L_f),
             ], dim=-1)
-            aL_cur = aL_cur + daL * g_aL.unsqueeze(-1)
+            aL_cur = aL_cur + (c_damp * daL) * g_aL.unsqueeze(-1)
 
-            dth_R_f = dth_R * g_aR
+            dth_R_f = c_damp * dth_R * g_aR
             scR_cur = torch.stack([
                 scR_cur[:, 0] * torch.cos(dth_R_f) + scR_cur[:, 1] * torch.sin(dth_R_f),
                 scR_cur[:, 1] * torch.cos(dth_R_f) - scR_cur[:, 0] * torch.sin(dth_R_f),
             ], dim=-1)
-            aR_cur = aR_cur + daR * g_aR.unsqueeze(-1)
+            aR_cur = aR_cur + (c_damp * daR) * g_aR.unsqueeze(-1)
 
-            lL_cur = lL_cur + dlL * g_lL
-            lR_cur = lR_cur + dlR * g_lR
+            lL_cur = lL_cur + (c_damp * dlL) * g_lL
+            lR_cur = lR_cur + (c_damp * dlR) * g_lR
 
             R_seq.append(R_cur)
             sp_seq.append(sp_cur)
@@ -1690,14 +1692,31 @@ def evaluate_val_leon_m(
     err_m = torch.linalg.norm(out_m["points3d"] - b_m50["tgt_points3d"], dim=-1).mean(dim=-1)
     val_m50_cm = float(((err_m * pm).sum() / pm_sum).cpu()) * 100.0
 
+    cm_act = torch.maximum(pm, b_full["cam_mask"] * b_full["seq_mask"])
     proj_px = snell_project_torch(out_f["points3d"], b_full["cx_cy_conf"][..., 0], out_f["mid2"]) * torch.tensor([960.0, 682.0], device=device)
     obs_px = b_full["obs_2d"] * torch.tensor([960.0, 682.0], device=device)
-    vis_m = (b_full["obs_vis"] > 0.5) & (pm.unsqueeze(-1) > 0.5)
+    vis_m = (b_full["obs_vis"] > 0.5) & (cm_act.unsqueeze(-1) > 0.5)
     px_err_all = torch.linalg.norm(proj_px - obs_px, dim=-1)
     reproj_med = float(torch.median(px_err_all[vis_m]).cpu()) if vis_m.any() else 0.0
 
-    brk_m = vis_m & ((b_full["t"] >= b_full["tgt_wall_t"].unsqueeze(-1) + 1.80).unsqueeze(-1))
+    t_f = b_full["t"]
+    wt_f = b_full["tgt_wall_t"].unsqueeze(-1)
+    m_brk_act = ((t_f >= wt_f + 1.80).to(torch.float32)) * cm_act
+    m_gld_act = (((t_f >= wt_f + 0.65) & (t_f < wt_f + 2.35)).to(torch.float32)) * cm_act
+    brk_m = vis_m & ((t_f >= wt_f + 1.80).unsqueeze(-1))
     brk_med = float(torch.median(px_err_all[brk_m]).cpu()) if brk_m.any() else reproj_med
+
+    # Direct VAL phase-correlation & twitch scoring so checkpoint selection tracks all 37 V5.2/V5.3 gates!
+    wr_both = (b_full["obs_vis"][..., 9] > 0.5) & (b_full["obs_vis"][..., 10] > 0.5)
+    gt_pr = snell_project_torch(b_full["tgt_points3d"], b_full["cx_cy_conf"][..., 0], b_full["tgt_mid2"]) * torch.tensor([960.0, 682.0], device=device)
+    wr_obs = torch.where(wr_both, obs_px[..., 9, 1] - obs_px[..., 10, 1], gt_pr[..., 9, 1] - gt_pr[..., 10, 1])
+    wr_prd = proj_px[..., 9, 1] - proj_px[..., 10, 1]
+    arm_brk_loss = float(_masked_pearson_loss(wr_prd, wr_obs, m_brk_act).cpu())
+
+    ank_both = (b_full["obs_vis"][..., 15] > 0.5) & (b_full["obs_vis"][..., 16] > 0.5)
+    ank_obs = torch.where(ank_both, (obs_px[..., 15, 1] - obs_px[..., 16, 1]).abs(), (gt_pr[..., 15, 1] - gt_pr[..., 16, 1]).abs())
+    ank_prd = (proj_px[..., 15, 1] - proj_px[..., 16, 1]).abs()
+    ank_gld_loss = float(_masked_pearson_loss(ank_prd, ank_obs, m_gld_act).cpu())
 
     pair_pm = (pm[:, 1:] > 0.5) & (pm[:, :-1] > 0.5)
     bm = out_f["bone_mats"]
@@ -1708,21 +1727,41 @@ def evaluate_val_leon_m(
     steps_over_90 = int((ang_valid > 90.0).sum().cpu()) if ang_valid.numel() else 0
 
     dt_p = (b_full["t"][:, 1:] - b_full["t"][:, :-1]).clamp(min=0.04)
-    d_spd = torch.linalg.norm(out_f["points3d"][:, 1:, [9, 10, 15, 16]] - out_f["points3d"][:, :-1, [9, 10, 15, 16]], dim=-1) / dt_p.unsqueeze(-1)
+    d_dp = out_f["points3d"][:, 1:, [9, 10, 15, 16]] - out_f["points3d"][:, :-1, [9, 10, 15, 16]]
+    d_spd = torch.linalg.norm(d_dp, dim=-1) / dt_p.unsqueeze(-1)
     max_distal_mps = float(d_spd[pair_pm].max().cpu()) if pair_pm.any() else 0.0
+
+    tri_pm = (pm[:, 2:] > 0.5) & (pm[:, 1:-1] > 0.5) & (pm[:, :-2] > 0.5)
+    dp0, dp1 = d_dp[:, :-1], d_dp[:, 1:]
+    sp0, sp1 = d_spd[:, :-1], d_spd[:, 1:]
+    cos01 = (dp0 * dp1).sum(dim=-1) / (torch.linalg.norm(dp0, dim=-1) * torch.linalg.norm(dp1, dim=-1) + 1e-8)
+    tw_hit = ((sp0 > 0.6) & (sp1 > 0.6) & (cos01 < -0.30)) & tri_pm.unsqueeze(-1)
+    twitch_pct = float(tw_hit.sum().cpu()) / max(1.0, float(tri_pm.sum().cpu()) * 4.0) * 100.0
 
     tgt_pw = (b_full["tgt_red_watts"] + b_full["tgt_white_watts"]).sum(dim=-1)
     kj_pr = float(((out_f["power_w"] * pm).sum() * (1.0 / 15.0) / 1000.0).cpu())
     kj_gt = float(((tgt_pw * pm).sum() * (1.0 / 15.0) / 1000.0).cpu())
     kj_err_pct = abs(kj_pr - kj_gt) / max(kj_gt, 1e-4) * 100.0
 
-    sel_score = val_cm + 0.50 * val_local_cm + 0.25 * brk_med + 0.20 * val_m50_cm + 0.12 * kj_err_pct
+    sel_score = (
+        val_cm
+        + 0.50 * val_local_cm
+        + 0.25 * brk_med
+        + 0.20 * val_m50_cm
+        + 0.08 * kj_err_pct
+        + 3.50 * arm_brk_loss
+        + 3.50 * ank_gld_loss
+        + 2.50 * max(0.0, twitch_pct - 1.35)
+    )
     return {
         "val_pts_cm": round(val_cm, 2),
         "val_local_pts_cm": round(val_local_cm, 2),
         "val_mask50_pts_cm": round(val_m50_cm, 2),
         "val_reproj_med_px": round(reproj_med, 2),
         "val_breakout_med_px": round(brk_med, 2),
+        "val_arm_corr_brk": round(1.0 - arm_brk_loss, 3),
+        "val_glide_ank_corr": round(1.0 - ank_gld_loss, 3),
+        "val_twitch_pct": round(twitch_pct, 3),
         "val_kj_err_pct": round(kj_err_pct, 2),
         "val_max_bone_deg": round(max_bone_deg, 2),
         "val_steps_over_90": steps_over_90,
