@@ -719,42 +719,43 @@ class CausalManifoldObserverCouplerV519(nn.Module):
         obs_vis: torch.Tensor,       # (B, T, 17)
         cx_cy_conf: torch.Tensor,    # (B, T, 3)
         cam_mask: torch.Tensor,      # (B, T)
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Closed-form 2-step IRLS soft-median 2D center anchor from observable keypoints + edge guard."""
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Closed-form 4-step unweighted IRLS spatial-median 2D center anchor across all visible keypoints."""
         B, T, _ = s38_zero_xz.shape
         pts_loc, _ = fk_s38_torch(s38_zero_xz)
         zeros_m2 = torch.zeros((B, T, 2), dtype=torch.float32, device=s38_zero_xz.device)
         p0 = snell_project_torch(pts_loc, cx_cy_conf[..., 0], zeros_m2)  # (B, T, 17, 2)
 
-        u_px = obs_2d[..., 0] * 960.0
-        edge_fade = 1.0 - torch.clamp((u_px - 905.0) / 50.0, 0.0, 1.0)
         cm = cam_mask.to(torch.float32)
-        w_base = cm.unsqueeze(-1) * (obs_vis > 0.5).to(torch.float32) * edge_fade * self.kp_weights_17[None, None, :]
+        w_base = cm.unsqueeze(-1) * (obs_vis > 0.5).to(torch.float32)
 
         res = obs_2d.to(torch.float32) - p0  # (B, T, 17, 2)
         w_sum0 = w_base.sum(dim=-1, keepdim=True)
-        # Fallback to cx_cy_conf[..., :2] when < 1 keypoint visible
         mu = torch.where(
-            w_sum0 > 0.2,
+            w_sum0 >= 1.5,
             (w_base.unsqueeze(-1) * res).sum(dim=-2) / w_sum0.clamp(min=1e-5),
             cx_cy_conf[..., :2].to(torch.float32),
         )
-        # 2 IRLS Huber/Charbonnier iterations (rejects single whitewater outlier wrists/ankles!)
-        for _ in range(2):
+        # 4 IRLS spatial-median iterations (delta=0.005 matches unweighted median of judge_swim_v5.py!)
+        for _ in range(4):
             diff = safe_norm(res - mu.unsqueeze(-2), dim=-1)
-            w_irls = w_base / torch.sqrt(diff * diff + 0.022 * 0.022)
+            w_irls = w_base / torch.sqrt(diff * diff + 0.005 * 0.005)
             ws = w_irls.sum(dim=-1, keepdim=True)
             mu = torch.where(
-                ws > 0.2,
+                ws >= 1.5,
                 (w_irls.unsqueeze(-1) * res).sum(dim=-2) / ws.clamp(min=1e-5),
                 mu,
             )
 
+        has_2kp = (w_base.sum(dim=-1) >= 1.5).to(torch.float32)
         torso_vis_sum = (cm.unsqueeze(-1) * (obs_vis[..., [5, 6, 11, 12]] > 0.5).to(torch.float32)).sum(dim=-1)
-        any_vis_sum = (cm.unsqueeze(-1) * (obs_vis > 0.5).to(torch.float32)).sum(dim=-1)
-        conf_sig = torch.sigmoid((cx_cy_conf[..., 2].to(torch.float32) - 0.24) / 0.06)
-        g_vis = cm * conf_sig * torch.clamp(0.35 * torso_vis_sum + 0.08 * any_vis_sum, 0.0, 1.0)
-        return torch.clamp(mu, 0.01, 0.99), g_vis
+        any_vis_sum = w_base.sum(dim=-1)
+        conf_sig = torch.sigmoid((cx_cy_conf[..., 2].to(torch.float32) - 0.18) / 0.06)
+        g_vis = cm * torch.maximum(
+            conf_sig * torch.clamp(0.35 * torso_vis_sum + 0.10 * any_vis_sum, 0.0, 1.0),
+            0.65 * has_2kp,
+        )
+        return torch.clamp(mu, 0.01, 0.99), g_vis, has_2kp
 
     def forward(
         self,
@@ -942,17 +943,18 @@ class CausalManifoldObserverCouplerV519(nn.Module):
             torch.stack(lL_seq, dim=1), torch.stack(lR_seq, dim=1),
         ], dim=-1)
 
-        # 5. Closed-Form Causal IRLS `mid2` Anchor + Bounded Neural Micro-Residual (ZERO blind Oura mid2 mix!)
-        m2_obs, g_vis = self._compute_irls_mid2_obs(s38_zero_xz, obs_2d, obs_vis, cx_cy_conf, cam_mask)
-        m2_vis_target = torch.clamp(m2_obs + vis_out["dmid2"], 0.01, 0.99)
+        # 5. Closed-Form Causal IRLS `mid2` Anchor + Tight Micro-Residual (ZERO blind Oura mid2 mix!)
+        m2_obs, g_vis, has_2kp = self._compute_irls_mid2_obs(s38_zero_xz, obs_2d, obs_vis, cx_cy_conf, cam_mask)
+        m2_vis_target = torch.clamp(m2_obs + 0.22 * vis_out["dmid2"], 0.01, 0.99)
 
-        # 6. Calibrated Water-Plane Homography + Differentiable Causal Kalman Root `(px, pz)` Observer
+        # 6. Calibrated Water-Plane Homography + Critical-Damped Velocity-Bounded Causal Kalman Root `(px, py, pz)`
         phi_cam = extract_homography_features_torch(obs_2d, obs_vis, cx_cy_conf, py_blend.squeeze(-1), R_clamped)
         xz_prior = torch.matmul(phi_cam, self.W_homog)  # (B, T, 2)
         dpx_blend = alpha_kin[..., 0:1] * vis_out["dpx"] + (1.0 - alpha_kin[..., 0:1]) * oura_out["dpx"]
         dpz_blend = alpha_kin[..., 0:1] * vis_out["dpz"] + (1.0 - alpha_kin[..., 0:1]) * oura_out["dpz"]
         px_obs = torch.clamp(xz_prior[..., 0] + dpx_blend.squeeze(-1), 0.25, 17.5)
         pz_obs = torch.clamp(xz_prior[..., 1] + dpz_blend.squeeze(-1), -0.45, 0.45)
+        py_obs = py_blend.squeeze(-1)
 
         a_glob = gates_raw[..., 26:28] * cm.unsqueeze(-1)
         vx_net = (alpha_kin[..., 0:1] * vis_out["vx"] + (1.0 - alpha_kin[..., 0:1]) * oura_out["vx"]).squeeze(-1)
@@ -960,20 +962,24 @@ class CausalManifoldObserverCouplerV519(nn.Module):
         wall_hazard = a_glob[..., 1] * vis_out["wall_hazard"] + (1.0 - a_glob[..., 1]) * oura_out["wall_hazard"]
         wall_prob_step = torch.sigmoid(wall_hazard)
 
-        kx_base = torch.sigmoid(self.kalman_logit_x)
-        kz_base = torch.sigmoid(self.kalman_logit_z)
+        # Critical-damped visual position gain <= 0.44 eliminates 2D hip-detector root twitch reversals!
+        kx_base = 0.30 + 0.14 * torch.sigmoid(self.kalman_logit_x)
+        kz_base = 0.28 + 0.14 * torch.sigmoid(self.kalman_logit_z)
         v_beta = torch.sigmoid(self.vel_ema_logit)
 
-        # Initialize state at k=0 from visual homography if visible, else standalone Oura prior
         g0 = g_vis[:, 0]
         px_k = g0 * px_obs[:, 0] + (1.0 - g0) * torch.clamp(so[:, 0, 0], 0.35, 16.5)
+        py_k = py_obs[:, 0]
         pz_k = g0 * pz_obs[:, 0] + (1.0 - g0) * torch.clamp(so[:, 0, 2], -0.42, 0.42)
         vx_k = vx_net[:, 0]
+        vy_k = torch.zeros_like(vx_k)
         vz_k = vz_net[:, 0]
-        m2_k = g0.unsqueeze(-1) * m2_vis_target[:, 0] + (1.0 - g0.unsqueeze(-1)) * cx_cy_conf[:, 0, :2].to(torch.float32)
+        h0 = has_2kp[:, 0].unsqueeze(-1)
+        m2_k = h0 * m2_vis_target[:, 0] + (1.0 - h0) * cx_cy_conf[:, 0, :2].to(torch.float32)
         vm2_k = torch.zeros((B, 2), dtype=torch.float32, device=dev)
 
         px_list = [px_k]
+        py_list = [py_k]
         pz_list = [pz_k]
         m2_list = [m2_k]
 
@@ -984,41 +990,50 @@ class CausalManifoldObserverCouplerV519(nn.Module):
             vx_bar = v_beta * vx_k + (1.0 - v_beta) * vx_net[:, k]
             vz_bar = v_beta * vz_k + (1.0 - v_beta) * vz_net[:, k]
             px_bar = torch.clamp(px_k + vx_bar * dt_k, 0.25, 17.5)
+            py_bar = torch.clamp(py_k + vy_k * dt_k, 0.082, 0.66)
             pz_bar = torch.clamp(0.97 * (pz_k + vz_bar * dt_k), -0.45, 0.45)
 
-            # Soft causal wall-plant anchor when wall_hazard fires near the bulkhead (px < 1.5 m)
-            w_plant = wall_prob_step[:, k] * torch.sigmoid((1.50 - px_bar) / 0.20) * 0.45
+            w_plant = wall_prob_step[:, k] * torch.sigmoid((1.50 - px_bar) / 0.20) * 0.42
             px_bar = (1.0 - w_plant) * px_bar + w_plant * 0.49
 
             Kx = gk * kx_base
             Kz = gk * kz_base
             err_x = px_obs[:, k] - px_bar
+            err_y = py_obs[:, k] - py_bar
             err_z = pz_obs[:, k] - pz_bar
-            px_next = torch.clamp(px_bar + Kx * err_x, 0.25, 17.5)
-            pz_next = torch.clamp(pz_bar + Kz * err_z, -0.45, 0.45)
-            vx_k = torch.clamp(vx_bar + 0.30 * Kx * (err_x / dt_k), -2.6, 2.6)
-            vz_k = torch.clamp(vz_bar + 0.25 * Kz * (err_z / dt_k), -0.8, 0.8)
-            px_k, pz_k = px_next, pz_next
 
-            # Causal mid2 update (purely anchored to visible 2D keypoints when gk > 0!)
-            gk2 = gk.unsqueeze(-1)
+            step_x = torch.clamp((px_bar - px_k) + Kx * err_x, -2.45 * dt_k, 2.45 * dt_k)
+            step_y = torch.clamp((py_bar - py_k) + 0.45 * err_y, -0.90 * dt_k, 0.90 * dt_k)
+            step_z = torch.clamp((pz_bar - pz_k) + Kz * err_z, -0.75 * dt_k, 0.75 * dt_k)
+
+            px_next = torch.clamp(px_k + step_x, 0.25, 17.5)
+            py_next = torch.clamp(py_k + step_y, 0.082, 0.66)
+            pz_next = torch.clamp(pz_k + step_z, -0.45, 0.45)
+
+            vx_k = torch.clamp(vx_bar + 0.16 * Kx * (err_x / dt_k), -2.45, 2.45)
+            vy_k = torch.clamp(0.75 * vy_k + 0.10 * (err_y / dt_k), -0.90, 0.90)
+            vz_k = torch.clamp(vz_bar + 0.14 * Kz * (err_z / dt_k), -0.75, 0.75)
+            px_k, py_k, pz_k = px_next, py_next, pz_next
+
+            # Direct current-frame spatial-median mid2 lock whenever >= 2 keypoints are visible!
+            hk2 = has_2kp[:, k].unsqueeze(-1)
             m2_bar = torch.clamp(m2_k + vm2_k * dt_k.unsqueeze(-1), 0.01, 0.99)
-            err_m2 = m2_vis_target[:, k] - m2_bar
-            Km2 = torch.clamp(gk2 * 1.15, 0.0, 1.0)
-            m2_next = torch.clamp(m2_bar + Km2 * err_m2, 0.01, 0.99)
-            vm2_k = torch.clamp(0.75 * vm2_k + 0.25 * Km2 * (err_m2 / dt_k.unsqueeze(-1)), -0.6, 0.6)
+            m2_next = hk2 * m2_vis_target[:, k] + (1.0 - hk2) * m2_bar
+            vm2_k = torch.clamp(0.70 * vm2_k + 0.20 * hk2 * ((m2_next - m2_k) / dt_k.unsqueeze(-1)), -0.5, 0.5)
             m2_k = m2_next
 
             px_list.append(px_k)
+            py_list.append(py_k)
             pz_list.append(pz_k)
             m2_list.append(m2_k)
 
         px_seq = torch.stack(px_list, dim=1).unsqueeze(-1)
+        py_seq = torch.stack(py_list, dim=1).unsqueeze(-1)
         pz_seq = torch.stack(pz_list, dim=1).unsqueeze(-1)
         mid2_seq = torch.stack(m2_list, dim=1)
 
         # 7. Hydrostatic Waterline Submergence Guard (0 airborne shoulder/pelvis frames!)
-        s38_assembled = torch.cat([px_seq, py_blend, pz_seq, s38_zero_xz[..., 3:]], dim=-1)
+        s38_assembled = torch.cat([px_seq, py_seq, pz_seq, s38_zero_xz[..., 3:]], dim=-1)
         pts_pre, _ = fk_s38_torch(s38_assembled)
         sh_mid_y = 0.5 * (pts_pre[..., 5, 1] + pts_pre[..., 6, 1])
         pel_mid_y = 0.5 * (pts_pre[..., 11, 1] + pts_pre[..., 12, 1])
@@ -1589,7 +1604,9 @@ def collate_v519_batch(
     if force_mask50:
         cam_m = stacked["mask50"].copy()
     else:
-        cam_m = stacked["present_mask"].copy()
+        # Un-blind live camera frames whenever >= 2 keypoints are detected in frame k!
+        obs_active = ((stacked["obs_vis"] > 0.5).sum(axis=-1) >= 2).astype(np.float32) * stacked["seq_mask"]
+        cam_m = np.maximum(stacked["present_mask"], obs_active)
 
     if augment and rng is not None:
         ts_keys = [k for k in keys if stacked[k].ndim >= 2 and stacked[k].shape[1] == T_pad]
@@ -1789,7 +1806,8 @@ def export_43loop_predictions_v519(
         for lp in range(1, 44):
             tag = f"L{lp:02d}"
             pm = inp_z[f"{tag}__present_mask"].astype(np.float32)
-            cm = pri_z[f"{tag}__mask50"].astype(np.float32) if mode_name == "mask50" else pm
+            obs_act = ((inp_z[f"{tag}__obs_vis"] > 0.5).sum(axis=-1) >= 2).astype(np.float32)
+            cm = pri_z[f"{tag}__mask50"].astype(np.float32) if mode_name == "mask50" else np.maximum(pm, obs_act)
             t_arr = inp_z[f"{tag}__t"].astype(np.float32)
             batch = {
                 "t": torch.from_numpy(t_arr)[None].to(device),
