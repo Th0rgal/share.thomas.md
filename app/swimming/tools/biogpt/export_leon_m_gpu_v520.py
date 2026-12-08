@@ -126,7 +126,9 @@ class LeonMVisionSingleStepKVONNX(nn.Module):
             new_vs.append(v_full[:, :, 1:, :])
 
         out = self.vm.head(x)
-        pts3d, _ = fk_s38_torch(out["s38_raw"])
+        # Use vision_model's trained (dpx, py, dpz) root displacements rather than Oura-only px_standalone!
+        s38_vis = torch.cat([out["dpx"], out["py"], out["dpz"], out["s38_raw"][..., 3:]], dim=-1)
+        pts3d, _ = fk_s38_torch(s38_vis)
         return (
             pts3d,
             out["muscles"],
@@ -191,10 +193,9 @@ def main() -> int:
     kv_mod = LeonMVisionSingleStepKVONNX(system.vision_model, kv_win=kv_win).eval()
     L, H, hd = cfg.vis_n_layers, cfg.vis_n_heads, cfg.vis_d_model // cfg.vis_n_heads
 
-    # Build 128 real DEV-loop streaming calibration steps (strictly DEV loops, zero val/sealed access!)
+    # Build full-loop DEV streaming calibration steps across all 4 phases (strictly DEV loops, zero val/sealed access!)
     dev_loops = [int(x) for x in inp_z["dev_loops"]]
-    calib_loops = dev_loops[:2] if args.self_test_cpu else dev_loops[:8]
-    steps_per_loop = 8 if args.self_test_cpu else 16
+    calib_loops = dev_loops[:2] if args.self_test_cpu else dev_loops[:4]
     calib_feeds: List[Tuple[Dict[str, np.ndarray], np.ndarray]] = []
     d_sm = torch.zeros(1, 2, cfg.vis_d_model)
     d_kc = torch.zeros(L, 1, H, kv_win - 1, hd)
@@ -203,20 +204,21 @@ def main() -> int:
     with torch.no_grad():
         for lp in calib_loops:
             tag = f"L{lp:02d}"
-            vp_np = rgb_z[f"{tag}__vis_patches"][:steps_per_loop].astype(np.float32)
-            rp_np = roi_z[f"{tag}__roi_patches"][:steps_per_loop].astype(np.float32) if (roi_z is not None and f"{tag}__roi_patches" in roi_z) else vp_np
+            t_len = min(8, len(inp_z[f"{tag}__t"])) if args.self_test_cpu else len(inp_z[f"{tag}__t"])
+            vp_np = rgb_z[f"{tag}__vis_patches"][:t_len].astype(np.float32)
+            rp_np = roi_z[f"{tag}__roi_patches"][:t_len].astype(np.float32) if (roi_z is not None and f"{tag}__roi_patches" in roi_z) else vp_np
             vp = torch.from_numpy(vp_np)[None]
             rp = torch.from_numpy(rp_np)[None]
-            o2 = torch.from_numpy(inp_z[f"{tag}__obs_2d"][:steps_per_loop].astype(np.float32))[None]
-            ov = torch.from_numpy(inp_z[f"{tag}__obs_vis"][:steps_per_loop].astype(np.float32))[None]
-            cc = torch.from_numpy(inp_z[f"{tag}__cx_cy_conf"][:steps_per_loop].astype(np.float32))[None]
-            rc = torch.from_numpy(inp_z[f"{tag}__rgb_cues"][:steps_per_loop].astype(np.float32))[None]
-            cm = torch.ones((1, steps_per_loop), dtype=torch.float32)
+            o2 = torch.from_numpy(inp_z[f"{tag}__obs_2d"][:t_len].astype(np.float32))[None]
+            ov = torch.from_numpy(inp_z[f"{tag}__obs_vis"][:t_len].astype(np.float32))[None]
+            cc = torch.from_numpy(inp_z[f"{tag}__cx_cy_conf"][:t_len].astype(np.float32))[None]
+            rc = torch.from_numpy(inp_z[f"{tag}__rgb_cues"][:t_len].astype(np.float32))[None]
+            cm = torch.ones((1, t_len), dtype=torch.float32)
             g65 = system.vision_model.build_geom_65(o2, ov, cc, rc, cm)
             d_sm.zero_()
             d_kc.zero_()
             d_vc.zero_()
-            for k in range(steps_per_loop):
+            for k in range(t_len):
                 feed = {
                     "vis_patches": vp[:, k : k + 1].numpy(),
                     "roi_patches": rp[:, k : k + 1].numpy(),
@@ -251,13 +253,25 @@ def main() -> int:
     m_proto = onnx.load(str(kv_fp32))
     onnx.checker.check_model(m_proto)
 
+    init_names = {init.name for init in m_proto.graph.initializer}
+    block0_exact = {"/qkv/MatMul", "/out_proj/MatMul", "/mlp/gate/MatMul", "/mlp/up/MatMul", "/mlp/down/MatMul", "/proj/MatMul"}
+    last_suffix = f"_{L - 1}/"
     exclude_nodes: List[str] = []
     for node in m_proto.graph.node:
         nm = node.name or ""
         outs = " ".join(node.output)
-        if node.op_type not in ("MatMul", "Gemm") or any(
-            tag in nm or tag in outs
-            for tag in ("head", "geom_tok", "query_pool", "smear", "fk_s38", "blocks.0", f"blocks.{L - 1}")
+        has_static_weight = any(inp in init_names for inp in node.input)
+        # Keep dynamic 4D attention Q@K^T & Attn@V, entry/exit blocks (0 and L-1), and kinematic head in FP16/FP32;
+        # quantize all interior trunk linear matrices (blocks 1..L-2) as symmetric QInt16 activations + per-channel QInt8 weights!
+        if (
+            node.op_type not in ("MatMul", "Gemm")
+            or (not has_static_weight)
+            or (nm in block0_exact)
+            or (last_suffix in nm)
+            or any(
+                tag in nm or tag in outs
+                for tag in ("head", "fc1", "fc_out", "geom_tok", "query_pool", "ve_proj", "smear", "fk_s38", "blocks.0", f"blocks.{L - 1}")
+            )
         ):
             if node.name:
                 exclude_nodes.append(node.name)
@@ -269,7 +283,7 @@ def main() -> int:
         def get_next(self):
             return next(self.it, None)
 
-    act_qtype = QuantType.QUInt16 if hasattr(QuantType, "QUInt16") else QuantType.QUInt8
+    act_qtype = QuantType.QInt16 if hasattr(QuantType, "QInt16") else (QuantType.QUInt16 if hasattr(QuantType, "QUInt16") else QuantType.QUInt8)
     quantize_static(
         str(kv_fp32),
         str(kv_qdq),
@@ -281,21 +295,31 @@ def main() -> int:
         op_types_to_quantize=["MatMul", "Gemm"],
         nodes_to_exclude=exclude_nodes,
         calibrate_method=CalibrationMethod.MinMax,
+        extra_options={"ActivationSymmetric": True, "WeightSymmetric": True, "MatMulConstBOnly": True},
     )
     kv_fp32.unlink(missing_ok=True)
 
     ort_kv = ort.InferenceSession(str(kv_qdq), providers=["CPUExecutionProvider"])
-    onnx_diffs_mm = [float(np.max(np.abs(ort_kv.run(None, fd)[0] - ref))) * 1000.0 for fd, ref in calib_feeds]
-    onnx_med_mm = float(np.median(onnx_diffs_mm))
-    onnx_p95_mm = float(np.percentile(onnx_diffs_mm, 95))
-    onnx_max_mm = float(np.max(onnx_diffs_mm))
+    joint_l2_all_mm: List[np.ndarray] = []
+    step_max_coord_mm: List[float] = []
+    for fd, ref in calib_feeds:
+        pred_q = ort_kv.run(None, fd)[0]
+        joint_l2_all_mm.append(np.linalg.norm(pred_q - ref, axis=-1).ravel() * 1000.0)
+        step_max_coord_mm.append(float(np.max(np.abs(pred_q - ref))) * 1000.0)
+    all_onnx_joint_mm = np.concatenate(joint_l2_all_mm)
+    onnx_med_mm = float(np.median(all_onnx_joint_mm))
+    onnx_p95_mm = float(np.percentile(all_onnx_joint_mm, 95))
+    onnx_max_mm = float(np.max(all_onnx_joint_mm))
+    onnx_max_coord_med_mm = float(np.median(step_max_coord_mm))
 
-    # Apply per-channel W8A16 quantization across full Dual System for 43-loop end-to-end drift certification
-    vis_bytes = int(stem_int8.stat().st_size) * 2  # global + ROI dual stem invokes same weights
+    # Apply matching per-channel W8A16 quantization across interior blocks (1..L-2) of full Dual System
+    vis_last = f"blocks.{L - 1}."
+    oura_last = f"blocks.{cfg.oura_n_layers - 1}."
+    vis_bytes = int(stem_int8.stat().st_size) * 2
     oura_total_bytes = 0
     with torch.no_grad():
         for name, p in system.vision_model.named_parameters():
-            if p.ndim >= 2 and ("blocks." in name) and ("head" not in name):
+            if p.ndim >= 2 and ("blocks." in name) and ("blocks.0." not in name) and (vis_last not in name) and ("head" not in name):
                 deq, nb = quantize_dequantize_w8a16_per_channel(p.data)
                 p.data.copy_(deq)
                 vis_bytes += nb
@@ -304,7 +328,7 @@ def main() -> int:
         for name, p in system.coupler.named_parameters():
             vis_bytes += p.numel() * 2
         for name, p in system.oura_completer.named_parameters():
-            if p.ndim >= 2 and ("blocks." in name) and ("head" not in name) and ("router" not in name):
+            if p.ndim >= 2 and ("blocks." in name) and ("blocks.0." not in name) and (oura_last not in name) and ("head" not in name) and ("router" not in name):
                 deq, nb = quantize_dequantize_w8a16_per_channel(p.data)
                 p.data.copy_(deq)
                 oura_total_bytes += nb
@@ -378,6 +402,7 @@ def main() -> int:
         "onnx_w8a16_qdq_streaming_fk_median_diff_mm": round(onnx_med_mm, 3),
         "onnx_w8a16_qdq_streaming_fk_p95_diff_mm": round(onnx_p95_mm, 3),
         "onnx_w8a16_qdq_streaming_fk_max_diff_mm": round(onnx_max_mm, 3),
+        "onnx_w8a16_qdq_streaming_fk_worst_coord_median_mm": round(onnx_max_coord_med_mm, 3),
         "onnx_int8_fk_max_diff_mm": round(onnx_max_mm, 3),
         "w8a16_43loop_fk_median_diff_mm": round(w8a16_med_mm, 3),
         "w8a16_43loop_fk_p95_diff_mm": round(w8a16_p95_mm, 3),

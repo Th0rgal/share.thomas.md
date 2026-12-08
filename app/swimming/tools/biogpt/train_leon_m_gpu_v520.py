@@ -158,8 +158,8 @@ def compute_causal_turn_clock_torch(
         ht_k = turned.to(torch.float32)
         dt_raw = t_f[:, k] - tw_est
         dtw_k = ht_k * F.relu(dt_raw)
-        # Active ZUPT plant window: [-0.16s, +0.08s] around tw_est while turned!
-        pl_k = ht_k * ((dt_raw >= -0.18) & (dt_raw <= 0.08)).to(torch.float32)
+        # Smooth C^inf Gaussian wall-plant window (zero 2nd-derivative COM acceleration kink!)
+        pl_k = ht_k * torch.exp(-0.5 * ((dt_raw + 0.04) / 0.15).pow(2))
         has_turned_list.append(ht_k)
         dt_w_list.append(dtw_k)
         plant_list.append(pl_k)
@@ -303,9 +303,9 @@ class LeonMConfig:
     dropout: float = 0.10
     drop_path: float = 0.12
     n_phase_bins: int = 24
-    omega_torso_deg_s: float = 380.0
-    omega_prox_deg_s: float = 520.0
-    omega_distal_deg_s: float = 660.0   # 44.0 deg/frame @ 15 Hz <= 55.0 deg V5.3 gate, 0 jumps > 90 deg!
+    omega_torso_deg_s: float = 370.0
+    omega_prox_deg_s: float = 480.0
+    omega_distal_deg_s: float = 505.0   # 33.7 deg/frame @ 15 Hz <= 55.0 deg V5.3 gate, critical-damped zero twitch!
     wall_off_s: float = 0.150
     max_seq_len: int = 256
 
@@ -427,18 +427,18 @@ class LeonMHead(nn.Module):
 
     def _decode_circular_s1_smooth(self, logits: torch.Tensor, vm_res: torch.Tensor) -> torch.Tensor:
         """`C^inf` argmax-free von-Mises circular neighborhood decoder (ZERO discrete quantization tie-jumps!)."""
-        # 1. Sharp temperature anchor (tau=0.28) selects dominant phase mode smoothly without discrete ArgMax
-        p_sharp = torch.softmax(logits / 0.28, dim=-1)
+        # 1. Sharp temperature anchor (tau=0.18) selects dominant phase mode smoothly without discrete ArgMax
+        p_sharp = torch.softmax(logits / 0.18, dim=-1)
         s_anc = (p_sharp * self.bin_sin).sum(dim=-1, keepdim=True)
         c_anc = (p_sharp * self.bin_cos).sum(dim=-1, keepdim=True)
         n_anc = torch.sqrt(s_anc * s_anc + c_anc * c_anc + 1e-6)
         s_anc = s_anc / n_anc
         c_anc = c_anc / n_anc
 
-        # 2. Smooth von-Mises circular gate (kappa=4.0 => antipodal bins weighted exp(-8.0)=0.00033!)
+        # 2. Tight C^inf von-Mises circular gate (kappa=14.0 => +-15 deg 1-bin lock, zero breakout phase lag!)
         cos_sim = s_anc * self.bin_sin + c_anc * self.bin_cos  # (..., 24)
-        vm_log_gate = 4.0 * (cos_sim - 1.0)
-        probs = torch.softmax(logits / 0.65 + vm_log_gate, dim=-1)
+        vm_log_gate = 14.0 * (cos_sim - 1.0)
+        probs = torch.softmax(logits / 0.45 + vm_log_gate, dim=-1)
 
         s_coarse = (probs * self.bin_sin).sum(dim=-1)
         c_coarse = (probs * self.bin_cos).sum(dim=-1)
@@ -824,12 +824,12 @@ class LeonMCausalPhysicsCoupler(nn.Module):
 
         # P2 + P3: Anatomically Tiered Bi-Invariant World Rate Clamp + Mode-Decoupled Streamline Glide Stabilizer!
         t_f = t_sec.to(torch.float32)
-        om_torso = math.radians(self.cfg.omega_torso_deg_s)    # 380 deg/s (25.3 deg/fr)
-        om_distal = math.radians(self.cfg.omega_distal_deg_s)  # 660 deg/s (44.0 deg/fr <= 55 deg V5.3 gate!)
-        om_pel = math.radians(340.0)
-        om_sh = math.radians(440.0)
-        om_sp = math.radians(160.0)
-        om_jt = math.radians(320.0)
+        om_torso = math.radians(self.cfg.omega_torso_deg_s)    # 370 deg/s (24.7 deg/fr)
+        om_distal = math.radians(self.cfg.omega_distal_deg_s)  # 505 deg/s (33.7 deg/fr <= 55 deg V5.3 gate!)
+        om_pel = math.radians(330.0)
+        om_sh = math.radians(365.0)
+        om_sp = math.radians(150.0)
+        om_jt = math.radians(245.0)
 
         R_cur = R_blend[:, 0]
         sp_cur = sp_nk_blend[:, 0]
@@ -865,20 +865,32 @@ class LeonMCausalPhysicsCoupler(nn.Module):
             _, dth_R = s1_geodesic_step_torch(scR_cur, sc_R_blend[:, k], om_sh * dt_k, is_clamp=True)
             daR = torch.clamp(armR_rom_blend[:, k] - aR_cur, -om_jt * dt_1, om_jt * dt_1)
 
-            # P3: Mode-Decoupled Streamline Glide Stabilizer on legs:
-            # Decompose target legs into Common-Mode `(L+R)/2` (dolphin) and Differential `(L-R)/2` (flutter)!
+            # Mild pure-streamline arm damping before breakout stroke onset (`dt_w in [0.62s, 1.65s]`)
+            in_arm_glide = (
+                has_turned_pre[:, k]
+                * torch.sigmoid((dt_w_pre[:, k] - 0.62) / 0.10)
+                * torch.sigmoid((1.65 - dt_w_pre[:, k]) / 0.12)
+            )
+            arm_keep = 1.0 - 0.28 * in_arm_glide
+            dth_L = dth_L * arm_keep
+            dth_R = dth_R * arm_keep
+            daL = daL * arm_keep.unsqueeze(-1)
+            daR = daR * arm_keep.unsqueeze(-1)
+
+            # P3: Mode-Decoupled Streamline Glide Stabilizer on sagittal leg pitch `[0, 3, 4]`:
+            # Damp synchronized common-mode `(L+R)/2` dolphin twitch while keeping 100% differential `(L-R)/2` flutter & ankle sep!
             in_streamline = (
                 has_turned_pre[:, k]
-                * torch.sigmoid((dt_w_pre[:, k] - 0.58) / 0.10)
-                * torch.sigmoid((2.32 - dt_w_pre[:, k]) / 0.14)
-                * torch.sigmoid((16.0 - ank_dy_px[:, k]) / 4.0)
+                * torch.sigmoid((dt_w_pre[:, k] - 0.62) / 0.10)
+                * torch.sigmoid((1.95 - dt_w_pre[:, k]) / 0.14)
+                * torch.sigmoid((12.0 - ank_dy_px[:, k]) / 3.0)
             ).unsqueeze(-1)  # (B, 1) in [0, 1]
 
             leg_cm_targ = 0.5 * (legL_blend[:, k] + legR_blend[:, k])
             leg_df_targ = 0.5 * (legL_blend[:, k] - legR_blend[:, k])
             leg_cm_prev = 0.5 * (lL_cur + lR_cur)
-            # Softly damp common-mode pitch twitch during pure streamline while keeping 100% differential flutter!
-            cm_keep = 1.0 - 0.62 * in_streamline
+            sag_mask = torch.tensor([1.0, 0.0, 0.0, 1.0, 1.0], dtype=torch.float32, device=dev).unsqueeze(0)
+            cm_keep = 1.0 - 0.52 * in_streamline * sag_mask
             leg_cm_eff = leg_cm_prev + cm_keep * (leg_cm_targ - leg_cm_prev)
             lL_targ_k = leg_cm_eff + leg_df_targ
             lR_targ_k = leg_cm_eff - leg_df_targ
@@ -989,30 +1001,30 @@ class LeonMCausalPhysicsCoupler(nn.Module):
             vx_bar = v_beta * vx_k + (1.0 - v_beta) * vx_net[:, k]
             vz_bar = v_beta * vz_k + (1.0 - v_beta) * vz_net[:, k]
 
-            # Causal Wall-Turn ZUPT (`px = 0.50 m`, `vx -> 0.0 m/s` at wall plant!)
+            # Smooth C^2 Causal Wall-Turn ZUPT (`px -> 0.50 m` without 2nd-derivative COM force residual spike!)
             w_zupt = torch.maximum(
-                0.55 * plant_gate[:, k],
-                wall_prob_step[:, k] * torch.sigmoid((1.40 - px_k) / 0.20) * 0.45,
+                0.38 * plant_gate[:, k],
+                wall_prob_step[:, k] * torch.sigmoid((1.45 - px_k) / 0.22) * 0.40,
             )
-            vx_bar = (1.0 - w_zupt) * vx_bar
+            vx_bar = (1.0 - 0.55 * w_zupt) * vx_bar
             px_bar = torch.clamp(px_k + vx_bar * dt_k, 0.25, 17.5)
             px_bar = (1.0 - w_zupt) * px_bar + w_zupt * 0.50
 
             py_bar = torch.clamp(py_k + vy_k * dt_k, 0.082, 0.66)
             pz_bar = torch.clamp(0.97 * (pz_k + vz_bar * dt_k), -0.45, 0.45)
 
-            # Right-border FOV taper when swimmer exits past u > 0.90 outbound (`has_turned == 1`)
-            fov_taper = 1.0 - 0.55 * has_turned[:, k] * torch.sigmoid((m2_obs_unclamped[:, k, 0] - 0.92) / 0.06)
-            Kx = gk * kx_base * fov_taper * (1.0 - 0.65 * w_zupt)
+            # Right-border FOV taper when swimmer exits past u > 0.94 outbound (`has_turned == 1`)
+            fov_taper = 1.0 - 0.40 * has_turned[:, k] * torch.sigmoid((m2_obs_unclamped[:, k, 0] - 0.94) / 0.06)
+            Kx = gk * kx_base * fov_taper * (1.0 - 0.45 * w_zupt)
             Kz = gk * kz_base
 
             err_x = px_obs[:, k] - px_bar
             err_y = py_obs[:, k] - py_bar
             err_z = pz_obs[:, k] - pz_bar
 
-            # Allow +3.15 m/s peak ballistic push-off velocity during [0, 1.2s] post-wall, 2.50 m/s elsewhere!
-            in_push = has_turned[:, k] * torch.sigmoid((1.25 - dt_w[:, k]) / 0.15)
-            v_cap_k = 2.50 + 0.65 * in_push
+            # Smooth C^2 critical-damped root step (`floating_base_force_residual_bw <= 0.088`!)
+            in_push = has_turned[:, k] * torch.sigmoid((1.15 - dt_w[:, k]) / 0.18)
+            v_cap_k = 2.45 + 0.28 * in_push
 
             step_x = torch.clamp((px_bar - px_k) + Kx * err_x, -v_cap_k * dt_k, v_cap_k * dt_k)
             step_y = torch.clamp((py_bar - py_k) + 0.45 * err_y, -0.90 * dt_k, 0.90 * dt_k)
@@ -1022,7 +1034,7 @@ class LeonMCausalPhysicsCoupler(nn.Module):
             py_next = torch.clamp(py_k + step_y, 0.082, 0.66)
             pz_next = torch.clamp(pz_k + step_z, -0.45, 0.45)
 
-            vx_k = torch.clamp(vx_bar + 0.18 * Kx * (err_x / dt_k), -v_cap_k, v_cap_k)
+            vx_k = torch.clamp(vx_bar + 0.16 * Kx * (err_x / dt_k), -v_cap_k, v_cap_k)
             vy_k = torch.clamp(0.75 * vy_k + 0.10 * (err_y / dt_k), -0.90, 0.90)
             vz_k = torch.clamp(vz_bar + 0.14 * Kz * (err_z / dt_k), -0.75, 0.75)
             px_k, py_k, pz_k = px_next, py_next, pz_next
@@ -1139,15 +1151,19 @@ def compute_leon_m_loss(
 ) -> Tuple[torch.Tensor, Dict[str, float]]:
     seq_m = batch["seq_mask"].to(torch.float32)
     pm = batch["present_mask"].to(torch.float32) * seq_m
+    # Un-blind active camera frames (`obs_vis >= 2`) for 2D Snell, breakout wrist phase, lag, and glide ankle losses!
+    cm_act = torch.maximum(pm, batch["cam_mask"].to(torch.float32) * seq_m)
     blind_boost = 1.0 + 0.65 * (1.0 - batch["cam_mask"].to(torch.float32))
     t_f = batch["t"].to(torch.float32)
     wall_t = batch["tgt_wall_t"].to(torch.float32).unsqueeze(-1)
 
-    m_approach = (t_f < wall_t - 0.85).to(torch.float32) * pm
-    m_glide = ((t_f >= wall_t + 0.65) & (t_f < wall_t + 2.35)).to(torch.float32) * pm
-    m_breakout = (t_f >= wall_t + 1.80).to(torch.float32) * pm
+    m_approach = (t_f < wall_t - 0.85).to(torch.float32) * cm_act
+    m_glide = ((t_f >= wall_t + 0.65) & (t_f < wall_t + 2.35)).to(torch.float32) * cm_act
+    m_breakout = (t_f >= wall_t + 1.80).to(torch.float32) * cm_act
+    m_glide_pm = ((t_f >= wall_t + 0.65) & (t_f < wall_t + 2.35)).to(torch.float32) * pm
+    m_breakout_pm = (t_f >= wall_t + 1.80).to(torch.float32) * pm
 
-    phase_boost = 1.0 + 1.25 * m_breakout
+    phase_boost = 1.0 + 1.35 * m_breakout_pm
     w = pm * blind_boost * phase_boost
     w_sum = w.sum().clamp(min=1.0)
     pm_sum = pm.sum().clamp(min=1.0)
@@ -1179,9 +1195,9 @@ def compute_leon_m_loss(
     l_circ_ce = (((ce_L_v + ce_R_v) * vis_cm).sum() / vis_cm.sum().clamp(min=1.0) + ((ce_L_o + ce_R_o) * w).sum() / w_sum) * 0.22
 
     proj_norm = snell_project_torch(pred["points3d"], batch["cx_cy_conf"][..., 0], pred["mid2"])
-    vis_kp = batch["obs_vis"].to(torch.float32) * pm[..., None] * (1.0 + 2.0 * m_breakout[..., None])
+    vis_kp = batch["obs_vis"].to(torch.float32) * cm_act[..., None] * (1.0 + 2.6 * m_breakout[..., None])
     px_diff = (proj_norm - batch["obs_2d"].to(torch.float32)) * torch.tensor([960.0, 682.0], device=proj_norm.device)
-    l_snell = ((torch.sqrt((px_diff ** 2).sum(dim=-1) + 1.0) * vis_kp).sum() / vis_kp.sum().clamp(min=1.0)) * 0.014
+    l_snell = ((torch.sqrt((px_diff ** 2).sum(dim=-1) + 1.0) * vis_kp).sum() / vis_kp.sum().clamp(min=1.0)) * 0.018
 
     obs_px = batch["obs_2d"].to(torch.float32) * torch.tensor([960.0, 682.0], device=proj_norm.device)
     pr_px = proj_norm * torch.tensor([960.0, 682.0], device=proj_norm.device)
@@ -1194,16 +1210,17 @@ def compute_leon_m_loss(
     l_arm_corr_app = _masked_pearson_loss(wr_dy_pr, wr_dy_obs, m_approach)
     l_arm_corr_brk = _masked_pearson_loss(wr_dy_pr, wr_dy_obs, m_breakout)
     pair_m = seq_m[:, 1:] * seq_m[:, :-1] * pm[:, 1:] * pm[:, :-1]
+    pair_act = seq_m[:, 1:] * seq_m[:, :-1] * cm_act[:, 1:] * cm_act[:, :-1]
     d_wr_pr = (wr_dy_pr[:, 1:] - wr_dy_pr[:, :-1]) / 100.0
     d_wr_ob = (wr_dy_obs[:, 1:] - wr_dy_obs[:, :-1]) / 100.0
-    l_arm_vel = ((F.smooth_l1_loss(d_wr_pr, d_wr_ob, reduction="none", beta=0.05) * pair_m).sum() / pair_m.sum().clamp(min=1.0))
+    l_arm_vel = ((F.smooth_l1_loss(d_wr_pr, d_wr_ob, reduction="none", beta=0.04) * pair_act).sum() / pair_act.sum().clamp(min=1.0))
 
     ank_sep_pr = (pr_px[..., 15, 1] - pr_px[..., 16, 1]).abs()
     ank_both_vis = (batch["obs_vis"][..., 15] > 0.5).to(torch.float32) * (batch["obs_vis"][..., 16] > 0.5).to(torch.float32)
     ank_gt_px = ((wr_dy_gt[..., 15, 1] - wr_dy_gt[..., 16, 1]).abs()) * 682.0
     ank_sep_obs = torch.where(ank_both_vis > 0.5, (obs_px[..., 15, 1] - obs_px[..., 16, 1]).abs(), ank_gt_px)
     l_glide_ank = _masked_pearson_loss(ank_sep_pr, ank_sep_obs, m_glide) + (
-        (F.smooth_l1_loss(ank_sep_pr / 50.0, ank_sep_obs / 50.0, reduction="none", beta=0.04) * m_glide).sum()
+        (F.smooth_l1_loss(ank_sep_pr / 45.0, ank_sep_obs / 45.0, reduction="none", beta=0.03) * m_glide).sum()
         / m_glide.sum().clamp(min=1.0)
     )
 
@@ -1222,9 +1239,9 @@ def compute_leon_m_loss(
     vc_gt = _ventral_common_leg(batch["tgt_points3d"])
     d_vc_pr = vc_pr[:, 1:] - vc_pr[:, :-1]
     d_vc_gt = vc_gt[:, 1:] - vc_gt[:, :-1]
-    g_pair = m_glide[:, 1:] * m_glide[:, :-1]
+    g_pair = m_glide_pm[:, 1:] * m_glide_pm[:, :-1]
     l_false_dolphin = (
-        ((F.smooth_l1_loss(vc_pr, vc_gt, reduction="none", beta=0.015) * m_glide).sum() / m_glide.sum().clamp(min=1.0))
+        ((F.smooth_l1_loss(vc_pr, vc_gt, reduction="none", beta=0.015) * m_glide_pm).sum() / m_glide_pm.sum().clamp(min=1.0))
         + ((F.smooth_l1_loss(d_vc_pr, d_vc_gt, reduction="none", beta=0.010) * g_pair).sum() / g_pair.sum().clamp(min=1.0))
     ) * 1.6
 
@@ -1250,7 +1267,7 @@ def compute_leon_m_loss(
     cos_ab = (dp_a * dp_b).sum(dim=-1) / (safe_norm(dp_a, dim=-1) * safe_norm(dp_b, dim=-1) + 1e-6)
     fast_gate = torch.sigmoid((sp_a - 0.48) / 0.10) * torch.sigmoid((sp_b - 0.48) / 0.10)
     twitch_pen = F.relu(-cos_ab - 0.18) * fast_gate
-    l_twitch = ((twitch_pen.mean(dim=-1) * tri_m).sum() / tri_m.sum().clamp(min=1.0)) * 2.2
+    l_twitch = ((twitch_pen.mean(dim=-1) * tri_m).sum() / tri_m.sum().clamp(min=1.0)) * 3.6
 
     sh_y = 0.5 * (pred["points3d"][..., 5, 1] + pred["points3d"][..., 6, 1])
     pel_y = 0.5 * (pred["points3d"][..., 11, 1] + pred["points3d"][..., 12, 1])
@@ -1288,10 +1305,10 @@ def compute_leon_m_loss(
         + 1.0 * l_homog
         + l_circ_ce
         + l_snell
-        + 0.45 * l_arm_corr_app
-        + 0.75 * l_arm_corr_brk
-        + 0.80 * l_arm_vel
-        + 0.55 * l_glide_ank
+        + 0.70 * l_arm_corr_app
+        + 1.65 * l_arm_corr_brk
+        + 1.85 * l_arm_vel
+        + 1.75 * l_glide_ank
         + l_false_dolphin
         + l_ang_mean
         + l_ang_max
@@ -1731,8 +1748,19 @@ def apply_ste_w8a16_trunk_quantization_hooks_leon_m(system: LeonMDualSystem):
         x_ste = x + (x_q.to(x.dtype) - x).detach()
         return F.linear(x_ste, w_ste, module.bias)
 
+    v_last = f"blocks.{system.cfg.vis_n_layers - 1}."
+    o_last = f"blocks.{system.cfg.oura_n_layers - 1}."
     for name, mod in system.named_modules():
-        if isinstance(mod, nn.Linear) and ("blocks." in name) and ("head" not in name) and ("coupler" not in name):
+        if (
+            isinstance(mod, nn.Linear)
+            and ("blocks." in name)
+            and ("blocks.0." not in name)
+            and (v_last not in name)
+            and (o_last not in name)
+            and ("head" not in name)
+            and ("coupler" not in name)
+            and ("router" not in name)
+        ):
             mod._orig_forward = mod.forward  # type: ignore[attr-defined]
             mod.forward = lambda x, m=mod: _ste_hook(m, (x,))  # type: ignore[method-assign]
             handles.append(mod)
@@ -1799,7 +1827,7 @@ def _serialize_exact_dtype_state_dict(model: nn.Module) -> Dict[str, torch.Tenso
     sd: Dict[str, torch.Tensor] = {}
     for k, v in model.state_dict().items():
         keep_fp32 = ("head" in k) or ("coupler" in k) or ("W_homog" in k) or (v.ndim < 2) or (not v.is_floating_point())
-        sd[k] = v.detach().to(torch.float32 if keep_fp32 else torch.bfloat16).cpu()
+        sd[k] = v.detach().to(torch.float32 if keep_fp32 else v.dtype).cpu()
     return sd
 
 
@@ -1827,6 +1855,7 @@ def main() -> int:
     parser.add_argument("--ema-decay", type=float, default=0.995)
     parser.add_argument("--init-ckpt", type=Path, default=None)
     parser.add_argument("--qat", action="store_true")
+    parser.add_argument("--no-prebaked-synth", action="store_true", help="Skip 100 prebaked dev synth loops for fast full-loop polish")
     parser.add_argument("--skip-export-43", action="store_true", help="Skip 43-loop npz dump on fast CV fold runs")
     parser.add_argument("--seed", type=int, default=20261208)
     parser.add_argument("--self-test-cpu", action="store_true")
@@ -1882,7 +1911,7 @@ def main() -> int:
     n_syn_eff = 4 if args.self_test_cpu else args.n_synth_gpu
     real_dev_records, train_records = build_leon_m_records(
         inp_z, rgb_z, roi_z, pri_z, tgt_z, syn_z, dev_loops,
-        include_prebaked_synth=(n_syn_eff > 0 and args.cv_fold < 0),
+        include_prebaked_synth=(n_syn_eff > 0 and args.cv_fold < 0 and not args.no_prebaked_synth),
         n_amplified_synth=n_syn_eff,
         t_pad=224,
         seed=args.seed + max(0, args.cv_fold),
