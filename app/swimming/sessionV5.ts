@@ -869,6 +869,169 @@ export function slerpQuatXyzw(
   out[outOff + 3] = rw * invN
 }
 
+const _logPrev = new Float64Array(3)
+const _logCurr = new Float64Array(3)
+const _logNext = new Float64Array(3)
+
+/** Exact SO(3) logarithm Log(qA^-1 * qB) in R^3 (shortest-arc hemisphere aligned, zero heap allocation). */
+function quatRelLogXyzw(
+  ax: number, ay: number, az: number, aw: number,
+  bx: number, by: number, bz: number, bw: number,
+  out3: Float64Array,
+): void {
+  if (ax * bx + ay * by + az * bz + aw * bw < 0) {
+    bx = -bx
+    by = -by
+    bz = -bz
+    bw = -bw
+  }
+  // qRel = conj(qA) * qB (xyzw)
+  const rx = aw * bx - ax * bw - ay * bz + az * by
+  const ry = aw * by + ax * bz - ay * bw - az * bx
+  const rz = aw * bz - ax * by + ay * bx - az * bw
+  const rw = Math.max(-1, Math.min(1, aw * bw + ax * bx + ay * by + az * bz))
+  const vNorm = Math.hypot(rx, ry, rz)
+  if (vNorm < 1e-7) {
+    out3[0] = 2 * rx
+    out3[1] = 2 * ry
+    out3[2] = 2 * rz
+    return
+  }
+  const theta = 2 * Math.atan2(vNorm, Math.max(1e-12, rw))
+  const scale = theta / vNorm
+  out3[0] = rx * scale
+  out3[1] = ry * scale
+  out3[2] = rz * scale
+}
+
+/**
+ * 4-point C^1 Lie-algebra Cubic Hermite SO(3) quaternion spline (qPrev, qA, qB, qNext) at u in [0, 1].
+ * - Exact endpoint interpolation: q(0) = qA, q(1) = qB.
+ * - Reduces identically to geodesic SLERP(qA, qB, u) on constant-angular-velocity arcs.
+ * - Eliminates 15 Hz C^0 angular-velocity corners on 60-120 Hz WebGL displays with zero heap allocation.
+ */
+function cubicHermiteQuatXyzw(
+  quats: Float32Array,
+  oPrev: number,
+  oA: number,
+  oB: number,
+  oNext: number,
+  hasPrev: boolean,
+  hasNext: boolean,
+  u: number,
+  out: Float32Array,
+  outOff: number,
+): void {
+  const ax = quats[oA]
+  const ay = quats[oA + 1]
+  const az = quats[oA + 2]
+  const aw = quats[oA + 3]
+  const bx = quats[oB]
+  const by = quats[oB + 1]
+  const bz = quats[oB + 2]
+  const bw = quats[oB + 3]
+
+  quatRelLogXyzw(ax, ay, az, aw, bx, by, bz, bw, _logCurr)
+  let w0x = _logCurr[0]
+  let w0y = _logCurr[1]
+  let w0z = _logCurr[2]
+  if (hasPrev) {
+    quatRelLogXyzw(quats[oPrev], quats[oPrev + 1], quats[oPrev + 2], quats[oPrev + 3], ax, ay, az, aw, _logPrev)
+    w0x = 0.5 * (_logPrev[0] + _logCurr[0])
+    w0y = 0.5 * (_logPrev[1] + _logCurr[1])
+    w0z = 0.5 * (_logPrev[2] + _logCurr[2])
+  }
+
+  let w1x = _logCurr[0]
+  let w1y = _logCurr[1]
+  let w1z = _logCurr[2]
+  if (hasNext) {
+    quatRelLogXyzw(bx, by, bz, bw, quats[oNext], quats[oNext + 1], quats[oNext + 2], quats[oNext + 3], _logNext)
+    w1x = 0.5 * (_logCurr[0] + _logNext[0])
+    w1y = 0.5 * (_logCurr[1] + _logNext[1])
+    w1z = 0.5 * (_logCurr[2] + _logNext[2])
+  }
+
+  const u2 = u * u
+  const u3 = u2 * u
+  const h10 = u3 - 2 * u2 + u
+  const h01 = -2 * u3 + 3 * u2
+  const h11 = u3 - u2
+
+  const vx = h10 * w0x + h01 * _logCurr[0] + h11 * w1x
+  const vy = h10 * w0y + h01 * _logCurr[1] + h11 * w1y
+  const vz = h10 * w0z + h01 * _logCurr[2] + h11 * w1z
+
+  // q(u) = qA * Exp(v(u))
+  const theta = Math.hypot(vx, vy, vz)
+  let ex: number
+  let ey: number
+  let ez: number
+  let ew: number
+  if (theta < 1e-7) {
+    ex = 0.5 * vx
+    ey = 0.5 * vy
+    ez = 0.5 * vz
+    ew = 1
+  } else {
+    const half = 0.5 * theta
+    const s = Math.sin(half) / theta
+    ex = vx * s
+    ey = vy * s
+    ez = vz * s
+    ew = Math.cos(half)
+  }
+
+  const qx = aw * ex + ax * ew + ay * ez - az * ey
+  const qy = aw * ey - ax * ez + ay * ew + az * ex
+  const qz = aw * ez + ax * ey - ay * ex + az * ew
+  const qw = aw * ew - ax * ex - ay * ey - az * ez
+  const invN = 1 / Math.max(1e-12, Math.hypot(qx, qy, qz, qw))
+  out[outOff] = qx * invN
+  out[outOff + 1] = qy * invN
+  out[outOff + 2] = qz * invN
+  out[outOff + 3] = qw * invN
+}
+
+/**
+ * Fritsch-Carlson Monotone Cubic Hermite scalar interpolation (pPrev, pA, pB, pNext) at u in [0, 1].
+ * Guarantees C^1 velocity continuity with 0.000 m overshoot at turn walls and waterline extrema.
+ */
+function monotoneCubicHermite1D(
+  pPrev: number,
+  pA: number,
+  pB: number,
+  pNext: number,
+  hasPrev: boolean,
+  hasNext: boolean,
+  u: number,
+): number {
+  const d = pB - pA
+  if (Math.abs(d) < 1e-9) return pA
+  let m0 = d
+  if (hasPrev) {
+    const dPrev = pA - pPrev
+    m0 = dPrev * d <= 0 ? 0 : 0.5 * (dPrev + d)
+  }
+  let m1 = d
+  if (hasNext) {
+    const dNext = pNext - pB
+    m1 = d * dNext <= 0 ? 0 : 0.5 * (d + dNext)
+  }
+  // Fritsch-Carlson monotonicity clamp (alpha^2 + beta^2 <= 9)
+  const alpha = m0 / d
+  const beta = m1 / d
+  const hyp = Math.hypot(alpha, beta)
+  if (hyp > 3) {
+    const tau = 3 / hyp
+    m0 = tau * alpha * d
+    m1 = tau * beta * d
+  }
+  const u2 = u * u
+  const u3 = u2 * u
+  return (2 * u3 - 3 * u2 + 1) * pA + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * pB + (u3 - u2) * m1
+}
+
 /** Rotate vector v by unit quaternion q (xyzw) or its conjugate (conj = true). */
 function quatRotateVec(
   qx: number, qy: number, qz: number, qw: number,
@@ -1098,41 +1261,53 @@ export function sampleSwm5AtMediaTime(
   out.powerW = stream.powerW[lo] + (stream.powerW[hi] - stream.powerW[lo]) * u
   out.conf = stream.conf[lo] + (stream.conf[hi] - stream.conf[lo]) * u
 
-  // 1. SLERP all 13 canonical unit bone quaternions
+  // 1. C^1 4-point Lie-algebra Cubic Hermite SO(3) spline across all 13 canonical unit bone quaternions
+  //    (strictly within the active chapter segment; never crosses a montage cut!)
+  const hasPrevSeg = lo > 0 && stream.segmentIds[lo - 1] === segLo && ts[lo] - ts[lo - 1] <= 0.25
+  const hasNextSeg = hi + 1 < N && stream.segmentIds[hi + 1] === segLo && ts[hi + 1] - ts[hi] <= 0.25
+  const qBasePrev = (hasPrevSeg ? lo - 1 : lo) * 52
   const qBaseA = lo * 52
   const qBaseB = hi * 52
+  const qBaseNext = (hasNextSeg ? hi + 1 : hi) * 52
   for (let b = 0; b < 13; b++) {
     const o = b * 4
-    slerpQuatXyzw(
-      stream.quatsXyzw[qBaseA + o],
-      stream.quatsXyzw[qBaseA + o + 1],
-      stream.quatsXyzw[qBaseA + o + 2],
-      stream.quatsXyzw[qBaseA + o + 3],
-      stream.quatsXyzw[qBaseB + o],
-      stream.quatsXyzw[qBaseB + o + 1],
-      stream.quatsXyzw[qBaseB + o + 2],
-      stream.quatsXyzw[qBaseB + o + 3],
+    cubicHermiteQuatXyzw(
+      stream.quatsXyzw,
+      qBasePrev + o,
+      qBaseA + o,
+      qBaseB + o,
+      qBaseNext + o,
+      hasPrevSeg,
+      hasNextSeg,
       u,
       out.quatsXyzw,
       o,
     )
   }
 
-  // 2. Reconstruct 21 rigid joints from pelvis root + SLERPed bone quaternions (0 shrinkage!)
+  // 2. Reconstruct 21 rigid joints from Fritsch-Carlson C^1 monotone pelvis root + splined bone quaternions (0 shrinkage, 0 wall/water overshoot!)
+  const pPrev = (hasPrevSeg ? lo - 1 : lo) * 63
   const pA = lo * 63
   const pB = hi * 63
+  const pNext = (hasNextSeg ? hi + 1 : hi) * 63
 
   // Pelvis center = 0.5 * (hip_L [11] + hip_R [12])
+  const pelPrevX = 0.5 * (stream.points3d[pPrev + 33] + stream.points3d[pPrev + 36])
+  const pelPrevY = 0.5 * (stream.points3d[pPrev + 34] + stream.points3d[pPrev + 37])
+  const pelPrevZ = 0.5 * (stream.points3d[pPrev + 35] + stream.points3d[pPrev + 38])
   const pelAx = 0.5 * (stream.points3d[pA + 33] + stream.points3d[pA + 36])
   const pelAy = 0.5 * (stream.points3d[pA + 34] + stream.points3d[pA + 37])
   const pelAz = 0.5 * (stream.points3d[pA + 35] + stream.points3d[pA + 38])
   const pelBx = 0.5 * (stream.points3d[pB + 33] + stream.points3d[pB + 36])
   const pelBy = 0.5 * (stream.points3d[pB + 34] + stream.points3d[pB + 37])
   const pelBz = 0.5 * (stream.points3d[pB + 35] + stream.points3d[pB + 38])
+  const pelNextX = 0.5 * (stream.points3d[pNext + 33] + stream.points3d[pNext + 36])
+  const pelNextY = 0.5 * (stream.points3d[pNext + 34] + stream.points3d[pNext + 37])
+  const pelNextZ = 0.5 * (stream.points3d[pNext + 35] + stream.points3d[pNext + 38])
 
-  const pelX = pelAx + (pelBx - pelAx) * u
-  const pelY = pelAy + (pelBy - pelAy) * u
-  const pelZ = pelAz + (pelBz - pelAz) * u
+  const pelX = monotoneCubicHermite1D(pelPrevX, pelAx, pelBx, pelNextX, hasPrevSeg, hasNextSeg, u)
+  const pelY = monotoneCubicHermite1D(pelPrevY, pelAy, pelBy, pelNextY, hasPrevSeg, hasNextSeg, u)
+  const pelZ = monotoneCubicHermite1D(pelPrevZ, pelAz, pelBz, pelNextZ, hasPrevSeg, hasNextSeg, u)
 
   // Hips (11, 12) rigidly attached to R_pelvis (bone 0)
   for (const hJoint of [11, 12]) {
