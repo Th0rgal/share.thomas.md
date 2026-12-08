@@ -16,7 +16,7 @@ import {
   CONTINUOUS_VIDEO_URL,
   DEFAULT_SWIMMING_SESSION,
   SWM5_BIN_URL,
-  SWM5_BIOGPT_BIN_URL,
+  SWM5_LEON_M_BIN_URL,
 } from './sessionData'
 import {
   FALLBACK_CHAPTERS_V5,
@@ -114,7 +114,7 @@ export default function SwimmingSession() {
   videoFallbackRef.current = videoFallbackMode
   fallbackLoopRef.current = fallbackLoopNum
 
-  // 1. Load chapters_v5.json, V5.17 reference stream (default), and BioGPT-V5.19 41.1M causal stream (0 ms A/B toggle)
+  // 1. Load chapters_v5.json, V5.17 reference stream (default), and LEON-M (Leon Medium V5.20, 47.3M) causal stream (0 ms A/B toggle)
   useEffect(() => {
     const ctrl = new AbortController()
 
@@ -157,8 +157,8 @@ export default function SwimmingSession() {
         setSwm5Stream(buildFallbackSwm5FromLegacyLoops(seed, chaptersRef.current))
       })
 
-    // Background-cache BioGPT-V5.19 stream for 0 ms instant A/B toggling
-    fetch(SWM5_BIOGPT_BIN_URL, { signal: ctrl.signal })
+    // Background-cache LEON-M (Leon Medium, 47.3M) stream for 0 ms instant A/B toggling
+    fetch(SWM5_LEON_M_BIN_URL, { signal: ctrl.signal })
       .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then(buf => {
         if (ctrl.signal.aborted) return
@@ -629,7 +629,7 @@ export default function SwimmingSession() {
                   ? inCameraZone
                     ? PHASE_LABELS[currentPhase]
                     : modelSource === 'biogpt' && biogptAvailable
-                      ? `5.5–${POOL_LENGTH_M} m continuation (BioGPT V5.19 + Oura)`
+                      ? `5.5–${POOL_LENGTH_M} m continuation (LEON-M + Oura)`
                       : `5.5–${POOL_LENGTH_M} m continuation (Oura + std. swim)`
                   : `5.5–${POOL_LENGTH_M} m pool (Oura HR est.)`}
               </span>
@@ -704,10 +704,10 @@ export default function SwimmingSession() {
                       syncAtExactMediaTime(videoRef.current?.currentTime ?? mediaTime, true)
                     }
                   }}
-                  title="BioGPT-V5.19 41.1M Strictly Causal Dual-Model AI (37/37 sealed gates · 31.9 cm 3D / 23.6 px 2D · W8A16 44.6 MB · ~1.3 ms Hexagon HTP ESTIMATE)"
+                  title="LEON-M (Leon Medium V5.20) 47.3M Strictly Causal Dual-Scale ROI AI (17/17 V5.3 · 1.1% kJ err · 16.8 cm local / 23.8 px 2D · Static W8A16 QDQ 2.8 mm drift · 62.3 MB · ~1.5 ms Hexagon HTP ESTIMATE)"
                 >
                   <i className="swim-v5-npu-dot" aria-hidden="true" />
-                  BioGPT V5.19
+                  LEON-M
                 </button>
               </div>
             )}
@@ -1034,7 +1034,7 @@ export default function SwimmingSession() {
             <span>3D biomechanical model</span>
             <strong>
               {modelSource === 'biogpt' && biogptAvailable
-                ? 'BioGPT-V5.19 · 41.1M Causal (19.9M Vision + 21.0M Oura)'
+                ? 'LEON-M (Leon Medium) · 47.3M Causal (22.8M Vision + 24.3M Oura)'
                 : 'V5.17 Physics · 33-DOF Newton-Euler'}{' '}
               · {swm5Stream ? `${swm5Stream.header.nFrames.toLocaleString('en-US')} frames` : 'Loading'}
             </strong>
@@ -1042,7 +1042,7 @@ export default function SwimmingSession() {
           <div>
             <span>Edge NPU runtime</span>
             <strong>
-              Razr 60 Ultra · W8A16 · 44.6 MB · ~1.3 ms Hexagon HTP (ESTIMATE)
+              Razr 60 Ultra · W8A16 QDQ · 62.3 MB · ~1.5 ms Hexagon HTP (ESTIMATE)
             </strong>
           </div>
         </div>

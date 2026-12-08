@@ -1,0 +1,33 @@
+Tue Dec  8 17:38:40 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 580.95.05              Driver Version: 580.95.05      CUDA Version: 13.0     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GB10                    On  |   0000000F:01:00.0 Off |                  N/A |
+| N/A   61C    P0             16W /  N/A  | Not Supported          |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|    0   N/A  N/A          154165      C   ...spark-vanity/bin/create3-gb10        172MiB |
+|    0   N/A  N/A         2154590      C   VLLM::Worker                          92645MiB |
+|    0   N/A  N/A         2155272      C   /usr/bin/python3                        298MiB |
+|    0   N/A  N/A         3573768      C   /usr/bin/python3                        170MiB |
+|    0   N/A  N/A         3574653      C   VLLM::EngineCore                       2261MiB |
++-----------------------------------------------------------------------------------------+
+NVIDIA GB10
+[ACCELERATOR] nvidia-smi: 0, NVIDIA GB10, [N/A], 580.95.05 | torch.cuda.get_device_name(0): NVIDIA GB10 | dtype=torch.bfloat16
+{"event": "LEON_M_INIT", "model_name": "LEON-M", "tier": "leon_m", "cv_fold": -1, "n_dev_loops": 25, "n_val_loops": 9, "roi_shards_loaded": true, "wall_off_s": 0.1993, "params": {"vision_params": 22813855, "oura_moe_params": 24309704, "coupler_params": 169527, "total_params": 47293086}, "trainable_frames": 5540, "amplified_train_pool_sequences": 85, "amplified_train_pool_frames": 13838, "synth_gen_s": 1.26, "params_per_trainable_frame": 8536.7, "qat_enabled": true}
+{"event": "INIT_FROM_CKPT", "init_ckpt": "/var/lib/sandboxed-node/leon_m_v520_gb10/runs/leon_m_stage3b/ckpt_best.pt", "src_val_pts_cm": 30.34}
+{"step": 1, "model": "LEON-M", "cv_fold": -1, "train_loss": 7.8156, "train_pts_cm": 25.57, "val_pts_cm": 30.38, "val_local_pts_cm": 15.3, "val_mask50_pts_cm": 32.89, "val_reproj_med_px": 24.46, "val_breakout_med_px": 46.15, "val_arm_corr_brk": 0.354, "val_glide_ank_corr": 0.384, "val_twitch_pct": 1.373, "val_kj_err_pct": 5.9, "val_max_bone_deg": 18.85, "val_steps_over_90": 0, "val_max_distal_mps": 4.82, "val_sel_score": 61.097, "best_val_pts_cm": 30.38, "best_sel_score": 61.097, "best_step": 0, "used_ema": false, "lr_muon": 1.8e-05, "lr_adamw": 2e-06, "throughput_fps": 431.2, "gpu_mem_mb": 546.8, "gpu_peak_mb": 2308.5, "patience_used": 0, "elapsed_s": 3.1}
+{"step": 50, "model": "LEON-M", "cv_fold": -1, "train_loss": 7.7992, "train_pts_cm": 25.41, "val_pts_cm": 30.67, "val_local_pts_cm": 15.3, "val_mask50_pts_cm": 33.26, "val_reproj_med_px": 24.44, "val_breakout_med_px": 45.94, "val_arm_corr_brk": 0.342, "val_glide_ank_corr": 0.385, "val_twitch_pct": 1.446, "val_kj_err_pct": 5.87, "val_max_bone_deg": 19.36, "val_steps_over_90": 0, "val_max_distal_mps": 4.79, "val_sel_score": 61.627, "best_val_pts_cm": 30.31, "best_sel_score": 60.957, "best_step": 20, "used_ema": false, "lr_muon": 3.1e-05, "lr_adamw": 4e-06, "throughput_fps": 463.7, "gpu_mem_mb": 546.8, "gpu_peak_mb": 2423.6, "patience_used": 0, "elapsed_s": 138.0}
+{"event": "RELOAD_PARITY_CHECK", "saved_val_pts_cm": 30.31, "reloaded_val_pts_cm": 30.38, "parity_diff_cm": 0.07}
+{"event": "LEON_M_TRAINING_FINISHED", "cv_fold": -1, "reloaded_val": {"val_pts_cm": 30.38, "val_local_pts_cm": 15.32, "val_mask50_pts_cm": 32.95, "val_reproj_med_px": 24.48, "val_breakout_med_px": 46.04, "val_arm_corr_brk": 0.349, "val_glide_ank_corr": 0.386, "val_twitch_pct": 1.428, "val_kj_err_pct": 4.22, "val_max_bone_deg": 19.33, "val_steps_over_90": 0, "val_max_distal_mps": 4.86, "val_sel_score": 61.102}, "stop_reason": "wall_budget_2.3m_reached"}
+EXIT=0

@@ -1,0 +1,2144 @@
+{
+  "schema": "swim-v53-oracle-1",
+  "verdict": "FAIL",
+  "v52_verdict": "FAIL",
+  "v53_verdict": "PASS",
+  "v52_summary": {
+    "all": {
+      "verdict": "PASS",
+      "composite_score": 77.38,
+      "reasons": []
+    },
+    "dev": {
+      "verdict": "PASS",
+      "composite_score": 78.81,
+      "reasons": []
+    },
+    "sealed": {
+      "verdict": "FAIL",
+      "composite_score": 72.97,
+      "reasons": [
+        "arm_lag_abs_ms: FAIL (199.95652173913038; le 150.0)",
+        "arm_corr_breakout: FAIL (0.15883379591524607; ge 0.3)",
+        "glide_ankle_sep_corr: FAIL (0.11997434953926617; ge 0.2)"
+      ]
+    },
+    "val": {
+      "verdict": "FAIL",
+      "composite_score": 71.23,
+      "reasons": [
+        "reproj_breakout_exit_px: FAIL (50.55831464168062; le 50.0)",
+        "arm_lag_abs_ms: FAIL (199.9830508474576; le 150.0)",
+        "arm_corr_breakout: FAIL (0.18208301306037594; ge 0.3)",
+        "glide_ankle_sep_corr: FAIL (0.05950100421189261; ge 0.2)"
+      ]
+    }
+  },
+  "v53_splits": {
+    "dev": {
+      "verdict": "PASS",
+      "gates_passed": "17/17",
+      "n_loops": 25,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "estimate": 12.39306,
+          "median": 12.39306,
+          "p95": 13.39481,
+          "max": 13.59555
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "estimate": 17.98436,
+          "median": 16.85712,
+          "p95": 17.7989,
+          "max": 17.98436
+        },
+        "limb_ang_step_p95_deg": {
+          "estimate": 13.23895,
+          "median": 13.23895,
+          "p95": 13.94968,
+          "max": 14.21847
+        },
+        "limb_ang_step_max_deg": {
+          "estimate": 20.49103,
+          "median": 17.99987,
+          "p95": 19.22741,
+          "max": 20.49103
+        },
+        "world_bone_steps_over_90deg": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "estimate": 8.49578,
+          "median": 8.49578,
+          "p95": 8.85244,
+          "max": 8.93133
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "estimate": 3.6039,
+          "median": 3.6039,
+          "p95": 8.48887,
+          "max": 12.26793
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "estimate": 10.56135,
+          "median": 10.56135,
+          "p95": 12.68682,
+          "max": 13.03064
+        },
+        "distal_joint_speed_p99_m_s": {
+          "estimate": 3.53904,
+          "median": 3.53904,
+          "p95": 3.83823,
+          "max": 3.88055
+        },
+        "distal_joint_speed_max_m_s": {
+          "estimate": 5.0432,
+          "median": 4.19175,
+          "p95": 4.6932,
+          "max": 5.0432
+        },
+        "distal_twitch_reversal_rate": {
+          "estimate": 0.00181,
+          "median": 0.00171,
+          "p95": 0.00356,
+          "max": 0.00667
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "estimate": 0.18588,
+          "median": 0.18588,
+          "p95": 0.27928,
+          "max": 0.3768
+        },
+        "hydro_force_non_wall_max_bw": {
+          "estimate": 0.84874,
+          "median": 0.28102,
+          "p95": 0.50231,
+          "max": 0.84874
+        },
+        "glide_net_thrust_bw_p95": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "estimate": 0.98508,
+          "median": 0.98508,
+          "p95": 0.98608,
+          "max": 0.98613
+        },
+        "foot_dorsal_bend_rate": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        }
+      },
+      "gates": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 18.0,
+          "actual": 12.39306
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 40.0,
+          "actual": 17.98436
+        },
+        "limb_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 32.0,
+          "actual": 13.23895
+        },
+        "limb_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 55.0,
+          "actual": 20.49103
+        },
+        "world_bone_steps_over_90deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 20.0,
+          "actual": 8.49578
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 10.0,
+          "actual": 3.6039
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 12.0,
+          "actual": 10.56135
+        },
+        "distal_joint_speed_p99_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 6.5,
+          "actual": 3.53904
+        },
+        "distal_joint_speed_max_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 8.5,
+          "actual": 5.0432
+        },
+        "distal_twitch_reversal_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.015,
+          "actual": 0.00181
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.65,
+          "actual": 0.18588
+        },
+        "hydro_force_non_wall_max_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 1.65,
+          "actual": 0.84874
+        },
+        "glide_net_thrust_bw_p95": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.045,
+          "actual": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "verdict": "PASS",
+          "operator": "ge",
+          "threshold": 0.88,
+          "actual": 0.98508
+        },
+        "foot_dorsal_bend_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.01,
+          "actual": 0.0
+        }
+      },
+      "reasons": []
+    },
+    "val": {
+      "verdict": "PASS",
+      "gates_passed": "17/17",
+      "n_loops": 9,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "estimate": 12.07933,
+          "median": 12.07933,
+          "p95": 12.70603,
+          "max": 12.7229
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "estimate": 18.17507,
+          "median": 16.17306,
+          "p95": 17.95292,
+          "max": 18.17507
+        },
+        "limb_ang_step_p95_deg": {
+          "estimate": 13.22813,
+          "median": 13.22813,
+          "p95": 13.67769,
+          "max": 13.71885
+        },
+        "limb_ang_step_max_deg": {
+          "estimate": 19.36865,
+          "median": 18.51953,
+          "p95": 19.24117,
+          "max": 19.36865
+        },
+        "world_bone_steps_over_90deg": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "estimate": 8.4661,
+          "median": 8.4661,
+          "p95": 9.05596,
+          "max": 9.06294
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "estimate": 5.12597,
+          "median": 5.12597,
+          "p95": 6.08021,
+          "max": 6.13017
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "estimate": 10.42004,
+          "median": 10.42004,
+          "p95": 11.47527,
+          "max": 11.65849
+        },
+        "distal_joint_speed_p99_m_s": {
+          "estimate": 3.65696,
+          "median": 3.65696,
+          "p95": 3.85438,
+          "max": 3.8687
+        },
+        "distal_joint_speed_max_m_s": {
+          "estimate": 4.87236,
+          "median": 4.11588,
+          "p95": 4.69934,
+          "max": 4.87236
+        },
+        "distal_twitch_reversal_rate": {
+          "estimate": 0.01495,
+          "median": 0.01258,
+          "p95": 0.02852,
+          "max": 0.02972
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "estimate": 0.19729,
+          "median": 0.19729,
+          "p95": 0.23115,
+          "max": 0.23989
+        },
+        "hydro_force_non_wall_max_bw": {
+          "estimate": 0.33263,
+          "median": 0.28391,
+          "p95": 0.31581,
+          "max": 0.33263
+        },
+        "glide_net_thrust_bw_p95": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "estimate": 0.98538,
+          "median": 0.98538,
+          "p95": 0.98596,
+          "max": 0.98606
+        },
+        "foot_dorsal_bend_rate": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        }
+      },
+      "gates": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 18.0,
+          "actual": 12.07933
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 40.0,
+          "actual": 18.17507
+        },
+        "limb_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 32.0,
+          "actual": 13.22813
+        },
+        "limb_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 55.0,
+          "actual": 19.36865
+        },
+        "world_bone_steps_over_90deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 20.0,
+          "actual": 8.4661
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 10.0,
+          "actual": 5.12597
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 12.0,
+          "actual": 10.42004
+        },
+        "distal_joint_speed_p99_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 6.5,
+          "actual": 3.65696
+        },
+        "distal_joint_speed_max_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 8.5,
+          "actual": 4.87236
+        },
+        "distal_twitch_reversal_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.015,
+          "actual": 0.01495
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.65,
+          "actual": 0.19729
+        },
+        "hydro_force_non_wall_max_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 1.65,
+          "actual": 0.33263
+        },
+        "glide_net_thrust_bw_p95": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.045,
+          "actual": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "verdict": "PASS",
+          "operator": "ge",
+          "threshold": 0.88,
+          "actual": 0.98538
+        },
+        "foot_dorsal_bend_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.01,
+          "actual": 0.0
+        }
+      },
+      "reasons": []
+    },
+    "sealed": {
+      "verdict": "PASS",
+      "gates_passed": "17/17",
+      "n_loops": 9,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "estimate": 12.59058,
+          "median": 12.59058,
+          "p95": 13.50543,
+          "max": 13.61504
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "estimate": 17.74048,
+          "median": 17.04977,
+          "p95": 17.68978,
+          "max": 17.74048
+        },
+        "limb_ang_step_p95_deg": {
+          "estimate": 13.30781,
+          "median": 13.30781,
+          "p95": 13.72301,
+          "max": 13.85779
+        },
+        "limb_ang_step_max_deg": {
+          "estimate": 20.07675,
+          "median": 17.83314,
+          "p95": 19.6512,
+          "max": 20.07675
+        },
+        "world_bone_steps_over_90deg": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "estimate": 8.43027,
+          "median": 8.43027,
+          "p95": 8.9343,
+          "max": 8.99766
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "estimate": 4.8806,
+          "median": 4.8806,
+          "p95": 6.44738,
+          "max": 6.58815
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "estimate": 8.95832,
+          "median": 8.95832,
+          "p95": 11.75607,
+          "max": 12.66195
+        },
+        "distal_joint_speed_p99_m_s": {
+          "estimate": 3.67431,
+          "median": 3.67431,
+          "p95": 3.84732,
+          "max": 3.89826
+        },
+        "distal_joint_speed_max_m_s": {
+          "estimate": 4.98288,
+          "median": 4.1386,
+          "p95": 4.68579,
+          "max": 4.98288
+        },
+        "distal_twitch_reversal_rate": {
+          "estimate": 0.011,
+          "median": 0.00899,
+          "p95": 0.02796,
+          "max": 0.03289
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "estimate": 0.19601,
+          "median": 0.19601,
+          "p95": 0.27163,
+          "max": 0.28507
+        },
+        "hydro_force_non_wall_max_bw": {
+          "estimate": 0.49369,
+          "median": 0.31215,
+          "p95": 0.46205,
+          "max": 0.49369
+        },
+        "glide_net_thrust_bw_p95": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "estimate": 0.98551,
+          "median": 0.98551,
+          "p95": 0.98636,
+          "max": 0.98638
+        },
+        "foot_dorsal_bend_rate": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        }
+      },
+      "gates": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 18.0,
+          "actual": 12.59058
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 40.0,
+          "actual": 17.74048
+        },
+        "limb_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 32.0,
+          "actual": 13.30781
+        },
+        "limb_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 55.0,
+          "actual": 20.07675
+        },
+        "world_bone_steps_over_90deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 20.0,
+          "actual": 8.43027
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 10.0,
+          "actual": 4.8806
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 12.0,
+          "actual": 8.95832
+        },
+        "distal_joint_speed_p99_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 6.5,
+          "actual": 3.67431
+        },
+        "distal_joint_speed_max_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 8.5,
+          "actual": 4.98288
+        },
+        "distal_twitch_reversal_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.015,
+          "actual": 0.011
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.65,
+          "actual": 0.19601
+        },
+        "hydro_force_non_wall_max_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 1.65,
+          "actual": 0.49369
+        },
+        "glide_net_thrust_bw_p95": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.045,
+          "actual": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "verdict": "PASS",
+          "operator": "ge",
+          "threshold": 0.88,
+          "actual": 0.98551
+        },
+        "foot_dorsal_bend_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.01,
+          "actual": 0.0
+        }
+      },
+      "reasons": []
+    },
+    "all": {
+      "verdict": "PASS",
+      "gates_passed": "17/17",
+      "n_loops": 43,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "estimate": 12.28109,
+          "median": 12.28109,
+          "p95": 13.42382,
+          "max": 13.61504
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "estimate": 18.17507,
+          "median": 16.85712,
+          "p95": 17.91848,
+          "max": 18.17507
+        },
+        "limb_ang_step_p95_deg": {
+          "estimate": 13.24031,
+          "median": 13.24031,
+          "p95": 13.84389,
+          "max": 14.21847
+        },
+        "limb_ang_step_max_deg": {
+          "estimate": 20.49103,
+          "median": 18.02403,
+          "p95": 19.35896,
+          "max": 20.49103
+        },
+        "world_bone_steps_over_90deg": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "estimate": 8.45491,
+          "median": 8.45491,
+          "p95": 8.99102,
+          "max": 9.06294
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "estimate": 4.3867,
+          "median": 4.3867,
+          "p95": 8.08285,
+          "max": 12.26793
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "estimate": 10.05495,
+          "median": 10.05495,
+          "p95": 12.65749,
+          "max": 13.03064
+        },
+        "distal_joint_speed_p99_m_s": {
+          "estimate": 3.57676,
+          "median": 3.57676,
+          "p95": 3.86729,
+          "max": 3.89826
+        },
+        "distal_joint_speed_max_m_s": {
+          "estimate": 5.0432,
+          "median": 4.17666,
+          "p95": 4.85741,
+          "max": 5.0432
+        },
+        "distal_twitch_reversal_rate": {
+          "estimate": 0.00648,
+          "median": 0.00323,
+          "p95": 0.02611,
+          "max": 0.03289
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "estimate": 0.19601,
+          "median": 0.19601,
+          "p95": 0.27954,
+          "max": 0.3768
+        },
+        "hydro_force_non_wall_max_bw": {
+          "estimate": 0.84874,
+          "median": 0.28391,
+          "p95": 0.492,
+          "max": 0.84874
+        },
+        "glide_net_thrust_bw_p95": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "estimate": 0.98531,
+          "median": 0.98531,
+          "p95": 0.98612,
+          "max": 0.98638
+        },
+        "foot_dorsal_bend_rate": {
+          "estimate": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        }
+      },
+      "gates": {
+        "pelvis_thorax_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 18.0,
+          "actual": 12.28109
+        },
+        "pelvis_thorax_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 40.0,
+          "actual": 18.17507
+        },
+        "limb_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 32.0,
+          "actual": 13.24031
+        },
+        "limb_ang_step_max_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 55.0,
+          "actual": 20.49103
+        },
+        "world_bone_steps_over_90deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "limb_twist_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 20.0,
+          "actual": 8.45491
+        },
+        "glide_pelvis_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 10.0,
+          "actual": 4.3867
+        },
+        "glide_arm_ang_step_p95_deg": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 12.0,
+          "actual": 10.05495
+        },
+        "distal_joint_speed_p99_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 6.5,
+          "actual": 3.57676
+        },
+        "distal_joint_speed_max_m_s": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 8.5,
+          "actual": 5.0432
+        },
+        "distal_twitch_reversal_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.015,
+          "actual": 0.00648
+        },
+        "hydro_force_non_wall_p95_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.65,
+          "actual": 0.19601
+        },
+        "hydro_force_non_wall_max_bw": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 1.65,
+          "actual": 0.84874
+        },
+        "glide_net_thrust_bw_p95": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.045,
+          "actual": 0.0
+        },
+        "quat_hemisphere_sign_flips": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.0,
+          "actual": 0.0
+        },
+        "foot_streamline_cos_median": {
+          "verdict": "PASS",
+          "operator": "ge",
+          "threshold": 0.88,
+          "actual": 0.98531
+        },
+        "foot_dorsal_bend_rate": {
+          "verdict": "PASS",
+          "operator": "le",
+          "threshold": 0.01,
+          "actual": 0.0
+        }
+      },
+      "reasons": []
+    }
+  },
+  "loops": [
+    {
+      "loop": 1,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.727513463389133,
+        "pelvis_thorax_ang_step_max_deg": 17.938252634918083,
+        "limb_ang_step_p95_deg": 14.218469929620287,
+        "limb_ang_step_max_deg": 17.979614215767878,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.81677483380021,
+        "glide_pelvis_ang_step_p95_deg": 3.16652693505295,
+        "glide_arm_ang_step_p95_deg": 8.5284343343055,
+        "distal_joint_speed_p99_m_s": 3.533992750191154,
+        "distal_joint_speed_max_m_s": 4.722819034518122,
+        "distal_twitch_reversal_rate": 0.001851851851851852,
+        "hydro_force_non_wall_p95_bw": 0.22250954369350923,
+        "hydro_force_non_wall_max_bw": 0.2629621686756569,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9831916367618923,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 15,
+        "i_out": 151,
+        "n_rejected": 41,
+        "n_occluded": 8,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 2,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.94794589789396,
+        "pelvis_thorax_ang_step_max_deg": 17.21258439140985,
+        "limb_ang_step_p95_deg": 13.30068559936509,
+        "limb_ang_step_max_deg": 18.598428923087454,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.64849332737128,
+        "glide_pelvis_ang_step_p95_deg": 5.110183535540675,
+        "glide_arm_ang_step_p95_deg": 7.7902774829252746,
+        "distal_joint_speed_p99_m_s": 3.5609049067082643,
+        "distal_joint_speed_max_m_s": 4.479868763694538,
+        "distal_twitch_reversal_rate": 0.0,
+        "hydro_force_non_wall_p95_bw": 0.2798058075259511,
+        "hydro_force_non_wall_max_bw": 0.37386610470213255,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9861265409759021,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 150,
+        "n_rejected": 40,
+        "n_occluded": 2,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 3,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.910126509271354,
+        "pelvis_thorax_ang_step_max_deg": 15.513679845200908,
+        "limb_ang_step_p95_deg": 13.117021694024878,
+        "limb_ang_step_max_deg": 17.692199836633645,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.454914181298689,
+        "glide_pelvis_ang_step_p95_deg": 4.576502383865177,
+        "glide_arm_ang_step_p95_deg": 7.285113099269209,
+        "distal_joint_speed_p99_m_s": 3.6503156397820753,
+        "distal_joint_speed_max_m_s": 3.944759918372471,
+        "distal_twitch_reversal_rate": 0.03289473684210526,
+        "hydro_force_non_wall_p95_bw": 0.17357712015998575,
+        "hydro_force_non_wall_max_bw": 0.37256286187180376,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9863262580865668,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 153,
+        "n_rejected": 0,
+        "n_occluded": 13,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 4,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 13.12831478533047,
+        "pelvis_thorax_ang_step_max_deg": 16.583562092605963,
+        "limb_ang_step_p95_deg": 12.938247115759443,
+        "limb_ang_step_max_deg": 19.271738778733443,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.762191073669726,
+        "glide_pelvis_ang_step_p95_deg": 2.035853239973939,
+        "glide_arm_ang_step_p95_deg": 9.821580432524675,
+        "distal_joint_speed_p99_m_s": 3.158900700680541,
+        "distal_joint_speed_max_m_s": 3.683438222003694,
+        "distal_twitch_reversal_rate": 0.0035714285714285713,
+        "hydro_force_non_wall_p95_bw": 0.15280461182874808,
+        "hydro_force_non_wall_max_bw": 0.18146342319935266,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9855786250688627,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 141,
+        "n_rejected": 12,
+        "n_occluded": 11,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 5,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.907726005136222,
+        "pelvis_thorax_ang_step_max_deg": 17.241514228094523,
+        "limb_ang_step_p95_deg": 13.688708681581224,
+        "limb_ang_step_max_deg": 18.02402610328826,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.573759799834802,
+        "glide_pelvis_ang_step_p95_deg": 3.1182903619081936,
+        "glide_arm_ang_step_p95_deg": 12.617365232243362,
+        "distal_joint_speed_p99_m_s": 3.76229665067586,
+        "distal_joint_speed_max_m_s": 4.326605641762115,
+        "distal_twitch_reversal_rate": 0.006666666666666667,
+        "hydro_force_non_wall_p95_bw": 0.2673852309534798,
+        "hydro_force_non_wall_max_bw": 0.47676054237937565,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9850795119021365,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 10,
+        "i_out": 161,
+        "n_rejected": 36,
+        "n_occluded": 11,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 6,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.611758463938159,
+        "pelvis_thorax_ang_step_max_deg": 16.92147911376205,
+        "limb_ang_step_p95_deg": 13.256447251577926,
+        "limb_ang_step_max_deg": 19.012876289054326,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.347943818090618,
+        "glide_pelvis_ang_step_p95_deg": 5.657706995367279,
+        "glide_arm_ang_step_p95_deg": 8.958315478443712,
+        "distal_joint_speed_p99_m_s": 3.6801809092483198,
+        "distal_joint_speed_max_m_s": 4.176664061812652,
+        "distal_twitch_reversal_rate": 0.003205128205128205,
+        "hydro_force_non_wall_p95_bw": 0.20368940785810424,
+        "hydro_force_non_wall_max_bw": 0.3405167051753488,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9854425171587244,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 157,
+        "n_rejected": 41,
+        "n_occluded": 8,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 7,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.680710985505028,
+        "pelvis_thorax_ang_step_max_deg": 15.139493749798246,
+        "limb_ang_step_p95_deg": 13.71884717727469,
+        "limb_ang_step_max_deg": 18.59607559312654,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 9.062937844915405,
+        "glide_pelvis_ang_step_p95_deg": 3.0264052459420503,
+        "glide_arm_ang_step_p95_deg": 10.92586381784355,
+        "distal_joint_speed_p99_m_s": 3.726202860155504,
+        "distal_joint_speed_max_m_s": 4.872361092785532,
+        "distal_twitch_reversal_rate": 0.02972027972027972,
+        "hydro_force_non_wall_p95_bw": 0.19729323504327173,
+        "hydro_force_non_wall_max_bw": 0.2858884538782877,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9860552085729448,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 16,
+        "i_out": 160,
+        "n_rejected": 57,
+        "n_occluded": 0,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 8,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.883531860370686,
+        "pelvis_thorax_ang_step_max_deg": 16.32250870781359,
+        "limb_ang_step_p95_deg": 13.043106820669648,
+        "limb_ang_step_max_deg": 19.049958147030416,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.390232446808472,
+        "glide_pelvis_ang_step_p95_deg": 6.13016569280579,
+        "glide_arm_ang_step_p95_deg": 11.658485097513868,
+        "distal_joint_speed_p99_m_s": 3.5100336708579687,
+        "distal_joint_speed_max_m_s": 4.43981711267816,
+        "distal_twitch_reversal_rate": 0.010416666666666666,
+        "hydro_force_non_wall_p95_bw": 0.18879173040730907,
+        "hydro_force_non_wall_max_bw": 0.24619190763509555,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9858146026900217,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 145,
+        "n_rejected": 0,
+        "n_occluded": 10,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 9,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 13.177105965330206,
+        "pelvis_thorax_ang_step_max_deg": 16.538374003696557,
+        "limb_ang_step_p95_deg": 13.661310116464458,
+        "limb_ang_step_max_deg": 19.050082096200054,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.653530536477154,
+        "glide_pelvis_ang_step_p95_deg": 1.4890278448169252,
+        "glide_arm_ang_step_p95_deg": 12.485982393289884,
+        "distal_joint_speed_p99_m_s": 3.766883627057092,
+        "distal_joint_speed_max_m_s": 4.574700692948596,
+        "distal_twitch_reversal_rate": 0.0034965034965034965,
+        "hydro_force_non_wall_p95_bw": 0.37679974166997277,
+        "hydro_force_non_wall_max_bw": 0.8487386665451845,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9854894881906202,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 144,
+        "n_rejected": 0,
+        "n_occluded": 0,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 10,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.87979086429866,
+        "pelvis_thorax_ang_step_max_deg": 15.41506517266592,
+        "limb_ang_step_p95_deg": 12.652529253852409,
+        "limb_ang_step_max_deg": 16.590553743521564,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 7.852407390189582,
+        "glide_pelvis_ang_step_p95_deg": 7.751345574082049,
+        "glide_arm_ang_step_p95_deg": 10.931846764367439,
+        "distal_joint_speed_p99_m_s": 3.3457265510141894,
+        "distal_joint_speed_max_m_s": 3.8505780275249744,
+        "distal_twitch_reversal_rate": 0.0017482517482517483,
+        "hydro_force_non_wall_p95_bw": 0.20459352291085403,
+        "hydro_force_non_wall_max_bw": 0.3153126890706092,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9855520764368235,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 144,
+        "n_rejected": 0,
+        "n_occluded": 0,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 11,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.607812657183485,
+        "pelvis_thorax_ang_step_max_deg": 17.22732731952333,
+        "limb_ang_step_p95_deg": 13.25461167764997,
+        "limb_ang_step_max_deg": 17.981634855435953,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.857628089438405,
+        "glide_pelvis_ang_step_p95_deg": 4.4975843103575155,
+        "glide_arm_ang_step_p95_deg": 12.704185902638446,
+        "distal_joint_speed_p99_m_s": 3.5362155564877473,
+        "distal_joint_speed_max_m_s": 3.992530126601046,
+        "distal_twitch_reversal_rate": 0.0,
+        "hydro_force_non_wall_p95_bw": 0.252441890673328,
+        "hydro_force_non_wall_max_bw": 0.40376361969546254,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9857161155675516,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 146,
+        "n_rejected": 46,
+        "n_occluded": 4,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 12,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.393062977287332,
+        "pelvis_thorax_ang_step_max_deg": 16.42671573306676,
+        "limb_ang_step_p95_deg": 13.42368601467184,
+        "limb_ang_step_max_deg": 16.71633415960959,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.576380055548094,
+        "glide_pelvis_ang_step_p95_deg": 12.267926964536253,
+        "glide_arm_ang_step_p95_deg": 11.41489771083642,
+        "distal_joint_speed_p99_m_s": 3.8546005151086327,
+        "distal_joint_speed_max_m_s": 4.238796395597118,
+        "distal_twitch_reversal_rate": 0.0,
+        "hydro_force_non_wall_p95_bw": 0.23111220334782698,
+        "hydro_force_non_wall_max_bw": 0.3054191429343633,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.985451322160475,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 146,
+        "n_rejected": 21,
+        "n_occluded": 1,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 13,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.18811361508245,
+        "pelvis_thorax_ang_step_max_deg": 15.761566538904807,
+        "limb_ang_step_p95_deg": 13.022681237791637,
+        "limb_ang_step_max_deg": 18.724518450179286,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 9.045491340200163,
+        "glide_pelvis_ang_step_p95_deg": 5.12596509315362,
+        "glide_arm_ang_step_p95_deg": 6.60260541906613,
+        "distal_joint_speed_p99_m_s": 3.5028276342754956,
+        "distal_joint_speed_max_m_s": 4.247334784632568,
+        "distal_twitch_reversal_rate": 0.01644736842105263,
+        "hydro_force_non_wall_p95_bw": 0.23989265500658372,
+        "hydro_force_non_wall_max_bw": 0.2866785951389524,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9855671449666166,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 153,
+        "n_rejected": 16,
+        "n_occluded": 4,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 14,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.590575738051788,
+        "pelvis_thorax_ang_step_max_deg": 17.528852173277986,
+        "limb_ang_step_p95_deg": 13.319474341535779,
+        "limb_ang_step_max_deg": 17.83314375961951,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.479276066425584,
+        "glide_pelvis_ang_step_p95_deg": 6.588152644366232,
+        "glide_arm_ang_step_p95_deg": 9.728807519104329,
+        "distal_joint_speed_p99_m_s": 3.523441707548965,
+        "distal_joint_speed_max_m_s": 3.9952406425595903,
+        "distal_twitch_reversal_rate": 0.0,
+        "hydro_force_non_wall_p95_bw": 0.28507188014760415,
+        "hydro_force_non_wall_max_bw": 0.41459569698299586,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9853067903274508,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 149,
+        "n_rejected": 20,
+        "n_occluded": 10,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 15,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 13.34101722144664,
+        "pelvis_thorax_ang_step_max_deg": 17.613717966539788,
+        "limb_ang_step_p95_deg": 13.520845804798176,
+        "limb_ang_step_max_deg": 17.831968047262798,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.430269244033191,
+        "glide_pelvis_ang_step_p95_deg": 3.232465714224655,
+        "glide_arm_ang_step_p95_deg": 8.78499486633482,
+        "distal_joint_speed_p99_m_s": 3.8982588352340284,
+        "distal_joint_speed_max_m_s": 4.138596193095711,
+        "distal_twitch_reversal_rate": 0.0035460992907801418,
+        "hydro_force_non_wall_p95_bw": 0.13486060772738695,
+        "hydro_force_non_wall_max_bw": 0.25206401746943546,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9858187205683026,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 142,
+        "n_rejected": 0,
+        "n_occluded": 2,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 16,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.19693701452877,
+        "pelvis_thorax_ang_step_max_deg": 16.572336260081848,
+        "limb_ang_step_p95_deg": 12.67721830633943,
+        "limb_ang_step_max_deg": 17.999871988969865,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.553566727443568,
+        "glide_pelvis_ang_step_p95_deg": 4.386696200932312,
+        "glide_arm_ang_step_p95_deg": 9.183869295838964,
+        "distal_joint_speed_p99_m_s": 3.6383719146100284,
+        "distal_joint_speed_max_m_s": 4.261501290684428,
+        "distal_twitch_reversal_rate": 0.0016891891891891893,
+        "hydro_force_non_wall_p95_bw": 0.16766491125509694,
+        "hydro_force_non_wall_max_bw": 0.26279758740180614,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9852409870780818,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 149,
+        "n_rejected": 0,
+        "n_occluded": 4,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 17,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.722903956133612,
+        "pelvis_thorax_ang_step_max_deg": 17.61970496988973,
+        "limb_ang_step_p95_deg": 13.570048442058521,
+        "limb_ang_step_max_deg": 19.368651411854135,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.466104381359111,
+        "glide_pelvis_ang_step_p95_deg": 6.00528840936928,
+        "glide_arm_ang_step_p95_deg": 7.634487640466266,
+        "distal_joint_speed_p99_m_s": 3.706649984127999,
+        "distal_joint_speed_max_m_s": 4.197141160874437,
+        "distal_twitch_reversal_rate": 0.026729559748427674,
+        "hydro_force_non_wall_p95_bw": 0.2180423667904846,
+        "hydro_force_non_wall_max_bw": 0.33263438120061695,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9854399942412126,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 160,
+        "n_rejected": 19,
+        "n_occluded": 2,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 18,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.572017460415125,
+        "pelvis_thorax_ang_step_max_deg": 17.140701987843745,
+        "limb_ang_step_p95_deg": 13.228134304717587,
+        "limb_ang_step_max_deg": 17.347959876063733,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.2032761115882,
+        "glide_pelvis_ang_step_p95_deg": 5.870386829702262,
+        "glide_arm_ang_step_p95_deg": 8.052909452657847,
+        "distal_joint_speed_p99_m_s": 3.8686971263010097,
+        "distal_joint_speed_max_m_s": 4.107598035883503,
+        "distal_twitch_reversal_rate": 0.008012820512820512,
+        "hydro_force_non_wall_p95_bw": 0.14291563813483155,
+        "hydro_force_non_wall_max_bw": 0.2365951157538318,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9853805377245517,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 157,
+        "n_rejected": 0,
+        "n_occluded": 12,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 19,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.037920135829586,
+        "pelvis_thorax_ang_step_max_deg": 14.739698284816182,
+        "limb_ang_step_p95_deg": 13.381759536663447,
+        "limb_ang_step_max_deg": 17.11000855447652,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.351892815876528,
+        "glide_pelvis_ang_step_p95_deg": 4.176425014044862,
+        "glide_arm_ang_step_p95_deg": 9.71481517142679,
+        "distal_joint_speed_p99_m_s": 3.3688948980253777,
+        "distal_joint_speed_max_m_s": 4.060108022945228,
+        "distal_twitch_reversal_rate": 0.003424657534246575,
+        "hydro_force_non_wall_p95_bw": 0.15427268154249882,
+        "hydro_force_non_wall_max_bw": 0.2443693573319482,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9852858760221614,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 147,
+        "n_rejected": 0,
+        "n_occluded": 13,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 20,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.765115240007308,
+        "pelvis_thorax_ang_step_max_deg": 16.73517040520994,
+        "limb_ang_step_p95_deg": 13.050990878304544,
+        "limb_ang_step_max_deg": 17.02260524210629,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.142716354946918,
+        "glide_pelvis_ang_step_p95_deg": 8.11968232157267,
+        "glide_arm_ang_step_p95_deg": 11.330386184669239,
+        "distal_joint_speed_p99_m_s": 3.4782484621477368,
+        "distal_joint_speed_max_m_s": 3.8937988326205235,
+        "distal_twitch_reversal_rate": 0.0,
+        "hydro_force_non_wall_p95_bw": 0.1640289543276173,
+        "hydro_force_non_wall_max_bw": 0.24149423452331423,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9853512444374828,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 148,
+        "n_rejected": 6,
+        "n_occluded": 0,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 21,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.548644509515706,
+        "pelvis_thorax_ang_step_max_deg": 18.175068821430855,
+        "limb_ang_step_p95_deg": 13.580689181872085,
+        "limb_ang_step_max_deg": 18.156033218761642,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.512710763275223,
+        "glide_pelvis_ang_step_p95_deg": 3.0397291223275427,
+        "glide_arm_ang_step_p95_deg": 10.42004355025167,
+        "distal_joint_speed_p99_m_s": 3.6569603168215363,
+        "distal_joint_speed_max_m_s": 4.048236625265022,
+        "distal_twitch_reversal_rate": 0.012578616352201259,
+        "hydro_force_non_wall_p95_bw": 0.19999323382824571,
+        "hydro_force_non_wall_max_bw": 0.2905643721843847,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9850866200019064,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 160,
+        "n_rejected": 1,
+        "n_occluded": 12,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 22,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.266373410669164,
+        "pelvis_thorax_ang_step_max_deg": 17.984363827240312,
+        "limb_ang_step_p95_deg": 13.445638759043982,
+        "limb_ang_step_max_deg": 18.170877010597845,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 7.897940328429258,
+        "glide_pelvis_ang_step_p95_deg": 4.312921712790519,
+        "glide_arm_ang_step_p95_deg": 10.830867951061931,
+        "distal_joint_speed_p99_m_s": 3.5135467224847243,
+        "distal_joint_speed_max_m_s": 4.20858716275481,
+        "distal_twitch_reversal_rate": 0.0032258064516129032,
+        "hydro_force_non_wall_p95_bw": 0.18587581615706228,
+        "hydro_force_non_wall_max_bw": 0.263757916062115,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9845733460333044,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 156,
+        "n_rejected": 0,
+        "n_occluded": 8,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 23,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.882695534585247,
+        "pelvis_thorax_ang_step_max_deg": 17.08622690444757,
+        "limb_ang_step_p95_deg": 13.316626691092733,
+        "limb_ang_step_max_deg": 17.03794744885165,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.433390374664254,
+        "glide_pelvis_ang_step_p95_deg": 8.581165741228542,
+        "glide_arm_ang_step_p95_deg": 9.781638157568638,
+        "distal_joint_speed_p99_m_s": 3.39220048427807,
+        "distal_joint_speed_max_m_s": 4.190919967032817,
+        "distal_twitch_reversal_rate": 0.0016025641025641025,
+        "hydro_force_non_wall_p95_bw": 0.16321317462843096,
+        "hydro_force_non_wall_max_bw": 0.23113135555171602,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9860167908668823,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 157,
+        "n_rejected": 0,
+        "n_occluded": 12,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 24,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.539394082904634,
+        "pelvis_thorax_ang_step_max_deg": 17.20493718639369,
+        "limb_ang_step_p95_deg": 12.68943663534538,
+        "limb_ang_step_max_deg": 17.462761871783474,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 7.815422700794326,
+        "glide_pelvis_ang_step_p95_deg": 7.078113469483864,
+        "glide_arm_ang_step_p95_deg": 7.516435278068543,
+        "distal_joint_speed_p99_m_s": 3.880551305281517,
+        "distal_joint_speed_max_m_s": 4.400661136427845,
+        "distal_twitch_reversal_rate": 0.003289473684210526,
+        "hydro_force_non_wall_p95_bw": 0.17873567034159665,
+        "hydro_force_non_wall_max_bw": 0.22490788287188493,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9842991401222261,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 153,
+        "n_rejected": 33,
+        "n_occluded": 12,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 25,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 13.595549492630697,
+        "pelvis_thorax_ang_step_max_deg": 16.522571315754124,
+        "limb_ang_step_p95_deg": 14.014925916234635,
+        "limb_ang_step_max_deg": 18.363771368561906,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.35370419984991,
+        "glide_pelvis_ang_step_p95_deg": 3.067301249441343,
+        "glide_arm_ang_step_p95_deg": 10.81113023136765,
+        "distal_joint_speed_p99_m_s": 3.5767611867769693,
+        "distal_joint_speed_max_m_s": 4.191746779739657,
+        "distal_twitch_reversal_rate": 0.0033783783783783786,
+        "hydro_force_non_wall_p95_bw": 0.13061490000852125,
+        "hydro_force_non_wall_max_bw": 0.19436471891375418,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9851805251732071,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 149,
+        "n_rejected": 2,
+        "n_occluded": 7,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 26,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 13.150064377094342,
+        "pelvis_thorax_ang_step_max_deg": 16.857119353711393,
+        "limb_ang_step_p95_deg": 13.14970162612349,
+        "limb_ang_step_max_deg": 17.476169700477254,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.831696601765312,
+        "glide_pelvis_ang_step_p95_deg": 2.8092495056205027,
+        "glide_arm_ang_step_p95_deg": 11.502813061465991,
+        "distal_joint_speed_p99_m_s": 3.7191816502124855,
+        "distal_joint_speed_max_m_s": 5.043202708450522,
+        "distal_twitch_reversal_rate": 0.0017123287671232876,
+        "hydro_force_non_wall_p95_bw": 0.27716291484247635,
+        "hydro_force_non_wall_max_bw": 0.45102851931229754,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9848325515249559,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 147,
+        "n_rejected": 7,
+        "n_occluded": 0,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 27,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.157900167270482,
+        "pelvis_thorax_ang_step_max_deg": 17.062939687855888,
+        "limb_ang_step_p95_deg": 12.79727580352555,
+        "limb_ang_step_max_deg": 17.92999455368307,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.34022342836803,
+        "glide_pelvis_ang_step_p95_deg": 3.8614204452053422,
+        "glide_arm_ang_step_p95_deg": 10.397265177321831,
+        "distal_joint_speed_p99_m_s": 3.7074414093344696,
+        "distal_joint_speed_max_m_s": 4.982878632103811,
+        "distal_twitch_reversal_rate": 0.012987012987012988,
+        "hydro_force_non_wall_p95_bw": 0.19600523079903412,
+        "hydro_force_non_wall_max_bw": 0.3121545615178537,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9846094449975777,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 155,
+        "n_rejected": 0,
+        "n_occluded": 9,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 28,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 13.241955739794218,
+        "pelvis_thorax_ang_step_max_deg": 16.66970397370205,
+        "limb_ang_step_p95_deg": 13.372384026802672,
+        "limb_ang_step_max_deg": 16.08118693918305,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.495777643326933,
+        "glide_pelvis_ang_step_p95_deg": 2.659419027093396,
+        "glide_arm_ang_step_p95_deg": 7.528696897789278,
+        "distal_joint_speed_p99_m_s": 3.493385046855933,
+        "distal_joint_speed_max_m_s": 4.33436792101718,
+        "distal_twitch_reversal_rate": 0.0017123287671232876,
+        "hydro_force_non_wall_p95_bw": 0.23249300199469564,
+        "hydro_force_non_wall_max_bw": 0.28101994029634997,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9849689129863517,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 147,
+        "n_rejected": 0,
+        "n_occluded": 7,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 29,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.659585668190218,
+        "pelvis_thorax_ang_step_max_deg": 14.496535543655515,
+        "limb_ang_step_p95_deg": 12.663785066276848,
+        "limb_ang_step_max_deg": 18.262281125593685,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.006816021365722,
+        "glide_pelvis_ang_step_p95_deg": 2.5090989839010254,
+        "glide_arm_ang_step_p95_deg": 10.054950253319781,
+        "distal_joint_speed_p99_m_s": 3.287856590445454,
+        "distal_joint_speed_max_m_s": 3.680245969645261,
+        "distal_twitch_reversal_rate": 0.0031645569620253164,
+        "hydro_force_non_wall_p95_bw": 0.15545649085029864,
+        "hydro_force_non_wall_max_bw": 0.17957180019306868,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.984848194404272,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 159,
+        "n_rejected": 0,
+        "n_occluded": 7,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 30,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.079331703865344,
+        "pelvis_thorax_ang_step_max_deg": 15.842309367787845,
+        "limb_ang_step_p95_deg": 12.641133729553134,
+        "limb_ang_step_max_deg": 18.519532819005548,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.503137906232013,
+        "glide_pelvis_ang_step_p95_deg": 5.500419145731626,
+        "glide_arm_ang_step_p95_deg": 11.200436958189163,
+        "distal_joint_speed_p99_m_s": 3.285203663257823,
+        "distal_joint_speed_max_m_s": 3.589472722740667,
+        "distal_twitch_reversal_rate": 0.0033112582781456954,
+        "hydro_force_non_wall_p95_bw": 0.16142001336289552,
+        "hydro_force_non_wall_max_bw": 0.28390756355430236,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9850444505132174,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 152,
+        "n_rejected": 0,
+        "n_occluded": 0,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 31,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.183770134438028,
+        "pelvis_thorax_ang_step_max_deg": 17.07473131948291,
+        "limb_ang_step_p95_deg": 12.969307458773761,
+        "limb_ang_step_max_deg": 18.289285156500654,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.573364205750698,
+        "glide_pelvis_ang_step_p95_deg": 4.552040173961317,
+        "glide_arm_ang_step_p95_deg": 13.0306431269912,
+        "distal_joint_speed_p99_m_s": 3.6072426239806936,
+        "distal_joint_speed_max_m_s": 3.8609124500514653,
+        "distal_twitch_reversal_rate": 0.0,
+        "hydro_force_non_wall_p95_bw": 0.1513548358549734,
+        "hydro_force_non_wall_max_bw": 0.26861984923202514,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9849441094926958,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 149,
+        "n_rejected": 0,
+        "n_occluded": 0,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 32,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.270315183316349,
+        "pelvis_thorax_ang_step_max_deg": 17.07967342755493,
+        "limb_ang_step_p95_deg": 12.654061598073723,
+        "limb_ang_step_max_deg": 18.418198458491123,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.011159440926756,
+        "glide_pelvis_ang_step_p95_deg": 3.620635433089143,
+        "glide_arm_ang_step_p95_deg": 8.178347376858142,
+        "distal_joint_speed_p99_m_s": 3.6775899011174586,
+        "distal_joint_speed_max_m_s": 4.040990388877741,
+        "distal_twitch_reversal_rate": 0.0,
+        "hydro_force_non_wall_p95_bw": 0.152576883822497,
+        "hydro_force_non_wall_max_bw": 0.2569075929888942,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9848614017195515,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 158,
+        "n_rejected": 0,
+        "n_occluded": 1,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 33,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.849924209875995,
+        "pelvis_thorax_ang_step_max_deg": 17.04977366543216,
+        "limb_ang_step_p95_deg": 13.091006219965795,
+        "limb_ang_step_max_deg": 18.642342417109376,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.13332719826392,
+        "glide_pelvis_ang_step_p95_deg": 6.2362300838462215,
+        "glide_arm_ang_step_p95_deg": 12.66194802335842,
+        "distal_joint_speed_p99_m_s": 3.4643742677548337,
+        "distal_joint_speed_max_m_s": 3.9350951039329263,
+        "distal_twitch_reversal_rate": 0.013422818791946308,
+        "hydro_force_non_wall_p95_bw": 0.1802916910715774,
+        "hydro_force_non_wall_max_bw": 0.24650360756219697,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9855100896753242,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 150,
+        "n_rejected": 0,
+        "n_occluded": 4,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 34,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.412972602117902,
+        "pelvis_thorax_ang_step_max_deg": 16.767374459693514,
+        "limb_ang_step_p95_deg": 12.964191268696634,
+        "limb_ang_step_max_deg": 18.734043548729034,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.220257533848706,
+        "glide_pelvis_ang_step_p95_deg": 3.603901677748706,
+        "glide_arm_ang_step_p95_deg": 10.561347511895043,
+        "distal_joint_speed_p99_m_s": 3.539038849128488,
+        "distal_joint_speed_max_m_s": 4.337731700969904,
+        "distal_twitch_reversal_rate": 0.0,
+        "hydro_force_non_wall_p95_bw": 0.20581581160794152,
+        "hydro_force_non_wall_max_bw": 0.3222539194719487,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9854757137805998,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 165,
+        "n_rejected": 23,
+        "n_occluded": 1,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 35,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.556987432987347,
+        "pelvis_thorax_ang_step_max_deg": 15.552142654644044,
+        "limb_ang_step_p95_deg": 12.513895686632903,
+        "limb_ang_step_max_deg": 17.653432763798346,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 7.695952046306759,
+        "glide_pelvis_ang_step_p95_deg": 4.506264671915069,
+        "glide_arm_ang_step_p95_deg": 11.090490656698659,
+        "distal_joint_speed_p99_m_s": 3.503730108646066,
+        "distal_joint_speed_max_m_s": 4.0006055937796825,
+        "distal_twitch_reversal_rate": 0.00909090909090909,
+        "hydro_force_non_wall_p95_bw": 0.19006442011260494,
+        "hydro_force_non_wall_max_bw": 0.25376059943018453,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9849762671821207,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 166,
+        "n_rejected": 0,
+        "n_occluded": 1,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 36,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.472378582926583,
+        "pelvis_thorax_ang_step_max_deg": 16.515670877388484,
+        "limb_ang_step_p95_deg": 13.238953589403684,
+        "limb_ang_step_max_deg": 20.49102819602008,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.347578749743244,
+        "glide_pelvis_ang_step_p95_deg": 3.540211263841272,
+        "glide_arm_ang_step_p95_deg": 10.199419873072818,
+        "distal_joint_speed_p99_m_s": 3.772764918659998,
+        "distal_joint_speed_max_m_s": 4.285415172685003,
+        "distal_twitch_reversal_rate": 0.0030120481927710845,
+        "hydro_force_non_wall_p95_bw": 0.24010748799331114,
+        "hydro_force_non_wall_max_bw": 0.3796452460243142,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9846762790756466,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 167,
+        "n_rejected": 3,
+        "n_occluded": 0,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 37,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.4709437065537,
+        "pelvis_thorax_ang_step_max_deg": 15.985760951045512,
+        "limb_ang_step_p95_deg": 12.561677969683833,
+        "limb_ang_step_max_deg": 18.644431952932624,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.931325600213826,
+        "glide_pelvis_ang_step_p95_deg": 2.7081541242168172,
+        "glide_arm_ang_step_p95_deg": 12.30524459108947,
+        "distal_joint_speed_p99_m_s": 3.5280938583839263,
+        "distal_joint_speed_max_m_s": 4.033738767303934,
+        "distal_twitch_reversal_rate": 0.0016233766233766235,
+        "hydro_force_non_wall_p95_bw": 0.20345100196031643,
+        "hydro_force_non_wall_max_bw": 0.2589551717998532,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9849188233423383,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 155,
+        "n_rejected": 0,
+        "n_occluded": 7,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 38,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.590495793451826,
+        "pelvis_thorax_ang_step_max_deg": 17.003789908081956,
+        "limb_ang_step_p95_deg": 12.948277808467715,
+        "limb_ang_step_max_deg": 17.606327999416916,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.713274695576697,
+        "glide_pelvis_ang_step_p95_deg": 5.024419198457109,
+        "glide_arm_ang_step_p95_deg": 5.782848339670496,
+        "distal_joint_speed_p99_m_s": 3.5043976241820767,
+        "distal_joint_speed_max_m_s": 3.755956186437546,
+        "distal_twitch_reversal_rate": 0.0016778523489932886,
+        "hydro_force_non_wall_p95_bw": 0.14975720617888627,
+        "hydro_force_non_wall_max_bw": 0.3832133744034845,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9848571192909823,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 150,
+        "n_rejected": 0,
+        "n_occluded": 1,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 39,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 13.43302044565701,
+        "pelvis_thorax_ang_step_max_deg": 17.093553863931188,
+        "limb_ang_step_p95_deg": 13.240312413497154,
+        "limb_ang_step_max_deg": 17.973673716835606,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.347379055117898,
+        "glide_pelvis_ang_step_p95_deg": 3.486479920229729,
+        "glide_arm_ang_step_p95_deg": 11.363151428658375,
+        "distal_joint_speed_p99_m_s": 3.436787903418115,
+        "distal_joint_speed_max_m_s": 3.971850917466405,
+        "distal_twitch_reversal_rate": 0.0018248175182481751,
+        "hydro_force_non_wall_p95_bw": 0.18581155270371386,
+        "hydro_force_non_wall_max_bw": 0.3555552670459498,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9860960465497581,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 138,
+        "n_rejected": 0,
+        "n_occluded": 4,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 40,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 11.67343588193509,
+        "pelvis_thorax_ang_step_max_deg": 16.8771281381034,
+        "limb_ang_step_p95_deg": 13.50926004103802,
+        "limb_ang_step_max_deg": 17.610690049047427,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.030251184993478,
+        "glide_pelvis_ang_step_p95_deg": 1.9817686355885844,
+        "glide_arm_ang_step_p95_deg": 5.660428057506507,
+        "distal_joint_speed_p99_m_s": 3.6065430133621215,
+        "distal_joint_speed_max_m_s": 4.189644269456925,
+        "distal_twitch_reversal_rate": 0.0,
+        "hydro_force_non_wall_p95_bw": 0.16708162838044743,
+        "hydro_force_non_wall_max_bw": 0.5086975156732673,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9850005454881637,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 163,
+        "n_rejected": 0,
+        "n_occluded": 29,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 41,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.543469613755844,
+        "pelvis_thorax_ang_step_max_deg": 15.887360421711378,
+        "limb_ang_step_p95_deg": 13.307813076317137,
+        "limb_ang_step_max_deg": 20.076751750168004,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.839261300179835,
+        "glide_pelvis_ang_step_p95_deg": 4.880604235902983,
+        "glide_arm_ang_step_p95_deg": 8.224199177339724,
+        "distal_joint_speed_p99_m_s": 3.7709195675999787,
+        "distal_joint_speed_max_m_s": 4.240152128963522,
+        "distal_twitch_reversal_rate": 0.020569620253164556,
+        "hydro_force_non_wall_p95_bw": 0.25146782148850405,
+        "hydro_force_non_wall_max_bw": 0.4936887810827978,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9858228121551555,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 159,
+        "n_rejected": 0,
+        "n_occluded": 12,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 42,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 12.281090037138748,
+        "pelvis_thorax_ang_step_max_deg": 16.173055865430833,
+        "limb_ang_step_p95_deg": 13.615953660502653,
+        "limb_ang_step_max_deg": 18.31331181977126,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.397706496475827,
+        "glide_pelvis_ang_step_p95_deg": 2.984065116754619,
+        "glide_arm_ang_step_p95_deg": 9.81231613228083,
+        "distal_joint_speed_p99_m_s": 3.8328985748552906,
+        "distal_joint_speed_max_m_s": 4.115877030642928,
+        "distal_twitch_reversal_rate": 0.01824817518248175,
+        "hydro_force_non_wall_p95_bw": 0.2064788633598107,
+        "hydro_force_non_wall_max_bw": 0.2719364381118494,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.9851658927121582,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 138,
+        "n_rejected": 0,
+        "n_occluded": 25,
+        "mid_loop_toggles": 0
+      }
+    },
+    {
+      "loop": 43,
+      "metrics": {
+        "pelvis_thorax_ang_step_p95_deg": 13.61503924148343,
+        "pelvis_thorax_ang_step_max_deg": 17.74048420668127,
+        "limb_ang_step_p95_deg": 13.857786554857682,
+        "limb_ang_step_max_deg": 17.822709499408653,
+        "world_bone_steps_over_90deg": 0.0,
+        "limb_twist_step_p95_deg": 8.997656141430037,
+        "glide_pelvis_ang_step_p95_deg": 5.6751006374257305,
+        "glide_arm_ang_step_p95_deg": 8.742181254199853,
+        "distal_joint_speed_p99_m_s": 3.6743053152955603,
+        "distal_joint_speed_max_m_s": 4.1443542123639725,
+        "distal_twitch_reversal_rate": 0.008992805755395683,
+        "hydro_force_non_wall_p95_bw": 0.2070800642502377,
+        "hydro_force_non_wall_max_bw": 0.265518859517552,
+        "glide_net_thrust_bw_p95": 0.0,
+        "quat_hemisphere_sign_flips": 0.0,
+        "foot_streamline_cos_median": 0.986380233538835,
+        "foot_dorsal_bend_rate": 0.0
+      },
+      "presence": {
+        "i_in": 0,
+        "i_out": 140,
+        "n_rejected": 0,
+        "n_occluded": 24,
+        "mid_loop_toggles": 0
+      }
+    }
+  ]
+}
