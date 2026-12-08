@@ -223,7 +223,7 @@ html.dark .swimming,
   background: var(--sw-surface);
 }
 
-/* 3D Engine Switcher Pill (BioGPT 2.4B <-> V5.17 Reference) */
+/* 3D Engine Switcher Pill (V5.17 Reference <-> BioGPT V5.19 Causal Twin) */
 .swim-v5-model-toggle {
   position: absolute;
   top: 0.6rem;
@@ -253,6 +253,7 @@ html.dark .swimming,
   display: inline-flex;
   align-items: center;
   gap: 0.32rem;
+  white-space: nowrap;
   cursor: pointer;
   transition: color 120ms ease, background 120ms ease;
 }

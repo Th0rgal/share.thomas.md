@@ -1,0 +1,22 @@
+{
+ "winner_ckpt": "runs/v519_37of37_refine/ckpt_best.pt (init v519_student_32m_stage2, train script cfb07fa)",
+ "winner_val_sel_score": 54.154,
+ "winner_val_pts_cm": 29.37,
+ "winner_val_reproj_med_px": 23.39,
+ "candidates_val_sel_score": {
+  "v519_student_32m": 57.439,
+  "v519_student_32m_stage2": 55.861,
+  "v519_student_60m": 60.83,
+  "v519_winner_qat": 55.912,
+  "v519_37of37_refine": 54.154,
+  "v519_37of37_qat": 54.154
+ },
+ "qat_choice": "37of37 QAT (3 min wall) tied at 54.154, not better; pre-QAT refine ckpt exported",
+ "notes": [
+  "refine capped at --max-wall-minutes 6 (not 9) and QAT at 3 (not 6) to fit the 11:38 deadline",
+  "v519_student_60m_stage2 skipped (B1 finished after 11:08 gate)",
+  "pre-37of37 scores computed with bba0152 observer; refine/qat with cfb07fa"
+ ],
+ "export": "razr60_ultra_edge_v519 from refine ckpt: w8a16 val_sel 54.149; onnx_int8_fk_max_diff_mm 9.868; w8a16_43loop_fk p99 25.62mm max 237.92mm",
+ "drift_gate_5mm": "FAILED for all exported candidates (see prev_exports/)"
+}

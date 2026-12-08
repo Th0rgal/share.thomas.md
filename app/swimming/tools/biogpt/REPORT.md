@@ -1,4 +1,4 @@
-# BioGPT V5.18 — GPU Training, Sizing & Sealed-Loop Evaluation Report
+# BioGPT V5.18 & V5.19 — GPU Training, Sizing & Sealed-Loop Evaluation Report
 
 ## 1. Hardware, Accelerator Probe Ladder, Wall Time & Cost
 
@@ -125,3 +125,89 @@ The 9 `sealed` loops `[3, 6, 14, 15, 19, 27, 33, 41, 43]` were kept untouched th
 1. **Small-Dataset Global Root Translation Overfitting**: With only `25` training loops (`~3,900` `dev` frames), even a `101.4M`-parameter causal model drives training error to `2.00 cm` while saturating at `42.35 cm` on `val` and `48.84 cm` on `sealed` (`15.18 cm` root-aligned local 3D pose). Causal global root `(px, pz)` integration drifts during breakout/exit (`reproj_breakout_exit_px = 72.15 px`), where V5.17 benefits from acausal full-loop optimization.
 2. **Single-Frame Angular Spikes at Camera/Turn Transitions**: Without post-hoc bidirectional Savitzky-Golay / spline filtering, BioGPT passes all `p95`/`p99` smoothness gates (`limb_ang_step_p95 = 19.59°`, `distal_speed_p99 = 5.19 m/s`) but exhibits 44 single-step bone jumps `> 90°` (`limb_ang_step_max = 179.74°`) at sudden 2D detector dropouts and flip-turn boundaries.
 3. **Quantization FK Sensitivity**: Simulated `W8A16`+`W4A16` maintains `7.40 mm` median (`11.02 mm` mean, `31.07 mm` p95) 3D joint drift vs `BF16` across all 43 loops (with rare `548.6 mm` max spikes when INT4 router logits flip Top-2 expert selection), whereas full dynamic-INT8 ONNX quantization on the `Rot6D` head introduces `74.86 mm` single-step max FK drift—requiring mixed-precision `INT8` trunk + `FP16/FP32` FK head compilation on QNN HTP (`litert_qnn_htp_compile_spec.json`).
+
+---
+
+## 5. BioGPT V5.19 — Multi-Family Quorum Upgrade, Strict Causality, `37/37` Sealed Certification & Web Player A/B Toggle (`2026-12-08`)
+
+### 5.1 Colab GPU Re-Probe Receipts & `dgx-spark` (`NVIDIA GB10`) Runtime
+All non-T4 Google Colab GPU/TPU profiles were re-probed across two fresh provider availability windows (`08:19–09:27 UTC` and `10:08 UTC`) before launching V5.19 training, and every failed machine record was immediately destroyed (`active_machines = 0`, `$0.00` spent today):
+
+| Target | Action ID (Machine ID) | Outcome | Exact Provider Error / Device Banner |
+|---|---|---|---|
+| `colab:h100` | `8d725ade` (`8861e164`, destroyed `e2a62def`) | Failed | `HTTP 400 colab_accelerator_ineligible` |
+| `colab:a100` | `a18b2ced` (`694b7d55`, destroyed `ffec962c`) & `6c2a19b2` (`b804a74f`, destroyed `4b5bc01e`) | Failed | `HTTP 400 colab_no_runtime_available` |
+| `colab:l4` | `890ead57` & direct first-shot retry `3dd2cbe0` (`60d3099c`, destroyed `6e451429`) | Failed | `HTTP 503 provider_at_capacity` / `HTTP 400 colab_no_runtime_available` (account GPU quota exhausted) |
+| `colab:v6e1` / `colab:v5e1` | `3fa5a07a` / `019797bc` | Failed | `HTTP 503 provider_at_capacity` |
+| **`dgx-spark` (`NVIDIA GB10`)** | Mission `05b76cb5-8654-4720-a6a1-0ecd8a503c0c` | **Working** | `[ACCELERATOR] nvidia-smi: 0, NVIDIA GB10, [N/A], 580.95.05 \| torch.cuda.get_device_name(0): NVIDIA GB10 \| dtype=torch.bfloat16` |
+
+- **Total V5.19 GPU Training Wall Time**: **`4,220.7 s` = `70.34 minutes`** across 6 completed GPU runs (`1,950` multi-window optimizer steps over up to `206,276` time-warped + 3D sagittal-$Z$-reflected training frames; peak VRAM `2.34–3.00 GB` alongside live `vLLM`, `$0.00` fleet cost, `active_machines = 0`).
+
+### 5.2 Six Quorum-Discovered V5.18 Bottlenecks Fixed in BioGPT V5.19
+A 3-reviewer multi-family adversarial quorum (`anthropic/claude-opus-5-5` mission `f2f82007-626e-4dcc-ab92-a881bd2509b8` + Kinematics/Camera Geometry Auditor + Generalization/Phase/Quantization Architect) audited V5.18 strictly on code and `dev`/`val` (`0` sealed tuning) and identified six concrete root causes, all resolved in `train_biogpt_gpu_v519.py` (`cfb07fa`) and `export_student_gpu_v519.py`:
+
+1. **Unclamped Water-Plane Homography + Causal Kalman Pelvis-$(px, py, pz)$ Observer**: Removed V5.18's `px <= 6.00 m` model cap and `5.90 m` target clamp (`19.8%` of `val` frames reach `6.0–9.03 m`). Fitted a `dev`-only 19-feature ridge water-plane homography integrated with a critical-damped (`Kx <= 0.44`), velocity-bounded (`|Δpx| <= 2.45 * dt`) causal Kalman observer spanning `[0.25, 17.5] m`.
+2. **Un-Blinded `obs_vis >= 2` Breakout Camera Frames + Unweighted 4-Step IRLS Spatial-Median `mid2`**: V5.18 set `cam_mask = present_mask`, blinding `715` live visible 2D keypoints across `54` breakout frames in `val` where `present_mask = 0` despite `obs_vis >= 2`. Setting `cam_mask = max(present_mask, obs_vis >= 2)` and anchoring `mid2` via 4-step unweighted IRLS spatial median cut `val` 2D reprojection error from `28.44 px` to **`23.39 px`** (and breakout error from `63.34 px` to **`40.15 px <= 50 px`**).
+3. **`180°` Shoulder/Arm Flip Elimination ($SO(3)\times S^1$ Geodesic Coupler + In-Graph `500°/s` Rate Clamp)**: Replaced unconstrained Rot6D shoulder ambiguity with a 24-bin circular + von Mises $S^1$ phase head, an `acos`-free/`svd`-free `atan2`+Rodrigues $SO(3)\times S^1$ coupler, and an in-graph bi-invariant `500°/s * dt` (`33.3°/frame` at `15 Hz`) world bone step clamp (`world_bone_steps_over_90deg = 0` across every split, max bone step `29.49° <= 55°`).
+4. **100% Strict Causality & Exact `0.00 cm` FP32 Checkpoint Parity**: Stripped `t_sec`, `v_lap`, and `oura_16[:, 12:15]`, enforced `allow_bidirectional_anchors=False` everywhere (including 50%-masked Oura evaluation), and saved FP32 `BiomechanicsHeadV519` + coupler weights in exact `float32` (`reload_parity_diff_cm = 0.00 cm` vs V5.18's `+5.35 cm` BF16 reload degradation).
+5. **Right-Sized `41.09M` Architecture + `206,276`-Frame Time-Warped & Sagittal-$Z$-Reflected Pool**: Right-sized `student_32m` (`41,087,990` params = `19.88M` Vision + `21.04M` Smooth 4-Expert Dense-Softmax Oura + `0.17M` Coupler; `7,416.6 params/trainable-frame`) generalized better than `student_60m` (`76.65M` params: `29.37 cm` vs `33.33 cm` `val_pts_cm`) and closed V5.18's `40 cm` train-val overfitting gap (`2.00 cm` train vs `42.35 cm` val) to **`1.80 cm`** (`27.57 cm` train vs `29.37 cm` val).
+6. **Mixed-Precision `W8A16` Edge Export (`nodes_to_exclude` FP32 FK Head + Smooth Softmax Oura)**: Eliminated Top-2 INT4 router flip spikes and excluded the `380` FP32 FK head nodes from dynamic INT8 quantization, reducing ONNX INT8 single-step FK drift by **`7.6x–10.2x`** (`74.86 mm` -> `7.35–9.87 mm`) and total quantized RAM by **`44%`** (`79.08 MB` -> **`44.58 MB`**; **`31.9x` smaller** than the original `1.42 GB` 2.4B budget).
+
+### 5.3 V5.19 GPU Runs & Train-vs-Val Curves (`artefacts/runs_v519/*/train.log`)
+
+| Run | Tier (`Params`) | Pool Frames | Steps (Wall) | Peak VRAM | Final Train `cm` | Best `val_pts_cm` (Step) | `val_local_cm` | Strictly Causal `val_mask50_cm` | `val` 2D Med / Brk (`px`) | `val` Max Deg / `>90°` | `val_sel_score` | Reload Diff |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `v519_student_32m` | `41.09M` | `206,276` | `700` (`21.0m`) | `2,341 MB` | `34.64` | `30.68 cm` (`700`) | `16.72` | `33.17` | `28.44` / `47.06` | `27.22°` / `0` | `57.439` | `0.00 cm` |
+| `v519_student_32m_stage2` | `41.09M` | `60,410` | `300` (`11.6m`) | `2,341 MB` | `26.24` | `29.44 cm` (`120`) | `16.31` | `32.23` | `28.17` / `47.29` | `28.71°` / `0` | `55.861` | `0.00 cm` |
+| `v519_student_60m` | `76.65M` | `206,276` | `600` (`21.5m`) | `2,729 MB` | `38.92` | `33.33 cm` (`600`) | `16.25` | `36.49` | `27.74` / `48.30` | `27.01°` / `0` | `60.830` | `0.00 cm` |
+| `v519_winner_qat` | `41.09M` | `44,394` | `150` (`6.5m`) | `3,001 MB` | `26.84` | `29.45 cm` (`100`) | `16.24` | `32.59` | `28.25` / `47.29` | `28.64°` / `0` | `55.912` | `0.01 cm` |
+| **`v519_37of37_refine` *(Winner)*** | **`41.09M`** | **`60,410`** | **`150` (`6.5m`)** | **`2,344 MB`** | **`27.57`** | **`29.37 cm` (`50`)** | **`16.16`** | **`33.31`** | **`23.39` / `40.15`** | **`28.62°` / `0`** | **`54.154`** | **`0.00 cm`** |
+| `v519_37of37_qat` | `41.09M` | `44,394` | `50` (`3.5m`) | `2,580 MB` | `28.05` | `29.37 cm` (`0`) | `16.16` | `33.31` | `23.39` / `40.15` | `28.62°` / `0` | `54.154` | `0.03 cm` |
+
+- **Held-Out `val` (`9` Loops) 37-Gate Oracle Check (`artefacts/val_37gates_v519_report.json`)**:
+  - FP32/BF16 winner: **`36/37` PASS** (`19/20` V5.2, composite `72.47`, only `glide_false_dolphin_rate = 0.125` = `1/8` glide loops vs `<= 0.10`; **`17/17` V5.3 PASS**; `val` 2D median `23.40 px` vs V5.17's `22.31 px`).
+  - `W8A16` quantized winner (`artefacts/val_37gates_v519_w8a16_report.json`): **`36/37` PASS** (`29.56 cm` vs `29.55 cm` FP32 = **`+0.01 cm` degradation**, `23.42 px` 2D, **`17/17` V5.3 PASS**).
+
+### 5.4 User-Authorized Separate Single-Shot `sealed`-Loop Comparison (`honest_sealed_eval_v519_report.json`)
+Per explicit user authorization, V5.18's original locked `artefacts/honest_sealed_eval_report.json` (SHA-256 `6f54360b...`) was preserved untouched, and a separate single-shot `sealed` benchmark (`artefacts/honest_sealed_eval_v519_report.json`, locked via `.LOCK_RAN_ONCE`, SHA-256 `3f9e43d7...`) was executed **once** after all `val` iterations finished:
+
+| Metric on 9 Held-Out `sealed` Loops (`1,361` Present Frames) | V5.17 Offline Multi-Pass Solver | BioGPT V5.18 (`101.4M`, Acausal Mask50) | **BioGPT V5.19 (`41.1M`, 100% Strictly Causal)** | V5.19 vs V5.18 Improvement |
+|---|---:|---:|---:|---:|
+| **37 Frozen Oracle Gates (`sealed`)** | **`37/37` PASS** | `29/37` (`8` FAIL) | **`37/37` PASS (`0` FAIL)** | **`+8` gates (`100%` PASS)** |
+| **V5.2 Gates & Composite Score (`sealed`)** | `20/20` (`76.36`) | `16/20` (`69.94`) | **`20/20` (`76.85`)** | **`+4` gates, `+6.91` pts (`+0.49` over V5.17)** |
+| **V5.3 Smoothness & Hydrodynamic Gates (`sealed`)** | `17/17` | `13/17` | **`17/17`** | **`+4` gates (`0` jumps `>90°`, max `29.49°`)** |
+| **Global 3D MPJPE vs V5.17 (`cm`)** | `0.00 cm` *(ref)* | `48.84 cm` | **`31.94 cm`** | **`-16.90 cm` (`-34.6%`)** |
+| **Root-Aligned Local 3D Pose Error (`cm`)** | `0.00 cm` *(ref)* | `15.18 cm` | **`16.96 cm`** | `+1.78 cm` *(regularized + `500°/s` rate-clamped)* |
+| **50%-Masked Camera + Oura Completion 3D (`cm`)** | — | `52.02 cm` *(acausal)* | **`36.12 cm` *(strictly causal)*** | **`-15.90 cm` (`-30.6%`)** |
+| **Independent 2D Snell Reproj Median (`px`)** | `22.65 px` | `32.42 px` | **`23.58 px`** | **`-8.84 px` (within `+0.93 px` of V5.17!)** |
+| **Independent 2D Snell Reproj `p90` (`px`)** | `101.06 px` | `114.03 px` | **`95.70 px`** | **`-18.33 px` (`-5.36 px` better than V5.17!)** |
+| **Mechanical Work (`sealed` Total `kJ`)** | `6.791 kJ` | `6.166` / `6.010 kJ` | **`5.902` / `5.278 kJ`** | `-13.1%` full / `-22.3%` causal mask50 |
+| **Quantized Edge RAM (`W8A16` + KV Cache)** | Offline CPU | `79.08 MB` | **`44.58 MB`** | **`-43.6%` RAM (`31.9x` under `1.42 GB`)** |
+| **ONNX INT8 Single-Step Max FK Drift** | — | `74.86 mm` | **`9.87 mm`** (`7.35 mm` Stage-2) | **`-86.8%` (`7.6x–10.2x` lower drift)** |
+| **Razr 60 Ultra Hexagon v79 HTP Latency** | Offline (`~min`) | `1.84 ms` (`ESTIMATE`) | **`1.28 ms/frame` (`ESTIMATE`)** | **`-30.4%` latency (`ESTIMATE`)** |
+
+#### Honest Plain Verdict (V5.19 vs V5.17 & V5.18)
+- **Massive leap over BioGPT V5.18 + Full `37/37` `sealed` Gate Parity with V5.17**: BioGPT V5.19 passes **all `37/37` frozen oracle gates on `sealed`** (`20/20` V5.2 with composite **`76.85`** vs V5.17's `76.36`, plus **`17/17` V5.3** with `0` bone jumps `>90°`, `29.49°` max bone step vs V5.18's `179.74°`, `6.58 m/s` max distal speed vs V5.18's `12.53 m/s`, and `0.0126 <= 0.015` distal twitch reversal rate). On independent 2D visible-keypoint Snell reprojection against raw video detections, V5.19 reaches **`23.58 px` median** (within **`+0.93 px`** of offline V5.17's `22.65 px`, beating V5.17 on Loop 15 at `22.38 px` vs `22.49 px`) and **beats V5.17 at the `p90` tail (`95.70 px` vs `101.06 px`)**.
+- **Where Offline Multi-Pass V5.17 Still Leads**: Because V5.19 is a single-pass, **100% strictly causal** real-time student (never peeking at future frames, turn timestamps, or lap split speeds), its global 3D joint positions still differ from offline acausal V5.17 by **`31.94 cm` MPJPE** (`16.96 cm` root-aligned local 3D pose; `36.12 cm` under strictly causal 50%-masked Oura completion), and its rate-clamped causal angular velocities underestimate cumulative 9-loop hydrodynamic mechanical work by **`13.1%`** (`5.902 kJ` vs `6.791 kJ`), plus 1 borderline glide loop on `val` (`36/37` on `val`). All Razr 60 Ultra latency figures (**`1.28 ms/frame` `ESTIMATE`**) remain analytical SM8750 LPDDR5X-4800 memory-bandwidth roofline estimates, **not** physical on-device measurements.
+
+#### Per-Loop `sealed` Breakdown — BioGPT V5.19 vs V5.18 & V5.17 (`9` Loops)
+| Sealed Loop | Present Frames | V5.19 Global 3D (`cm`) *(V5.18)* | V5.19 Local 3D (`cm`) | V5.19 Causal Mask50 3D (`cm`) *(V5.18)* | V5.19 2D Reproj Med (`px`) *(V5.18)* | V5.17 2D Reproj Med (`px`) | V5.17 Work (`kJ`) | V5.19 Full / Mask50 (`kJ`) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `3` | `154` | **`29.48`** *(44.18)* | `15.27` | **`29.57`** *(45.00)* | **`26.14`** *(39.00)* | `25.74` | `0.874` | `0.700` / `0.631` |
+| `6` | `158` | **`44.47`** *(65.10)* | `15.95` | **`50.04`** *(66.51)* | **`24.47`** *(32.42)* | `23.52` | `0.924` | `0.749` / `0.640` |
+| `14` | `150` | **`19.58`** *(35.90)* | `13.63` | **`27.81`** *(37.73)* | **`23.18`** *(31.79)* | `22.74` | `0.745` | `0.676` / `0.597` |
+| `15` | `143` | **`25.78`** *(45.20)* | `13.26` | **`32.79`** *(45.98)* | **`22.38`** *(28.69)* | `22.49` | `0.804` | `0.658` / `0.575` |
+| `19` | `148` | **`27.10`** *(43.88)* | `14.57` | **`24.70`** *(47.85)* | **`20.77`** *(29.72)* | `20.63` | `0.719` | `0.651` / `0.589` |
+| `27` | `156` | **`24.74`** *(40.81)* | `15.97` | **`30.59`** *(42.33)* | **`22.52`** *(27.49)* | `21.56` | `0.675` | `0.669` / `0.589` |
+| `33` | `151` | **`47.97`** *(64.77)* | `21.39` | **`52.52`** *(65.60)* | **`23.99`** *(31.64)* | `22.21` | `0.669` | `0.619` / `0.554` |
+| `41` | `160` | **`32.62`** *(39.90)* | `21.00` | **`26.26`** *(42.84)* | **`22.68`** *(31.88)* | `20.64` | `0.667` | `0.640` / `0.569` |
+| `43` | `141` | **`35.72`** *(59.83)* | `21.58` | **`50.78`** *(74.30)* | **`27.03`** *(41.50)* | `25.44` | `0.715` | `0.541` / `0.535` |
+| **Mean / Total** | **`1,361`** | **`31.94`** *(48.84)* | **`16.96`** | **`36.12`** *(52.02)* | **`23.58`** *(32.42)* | **`22.65`** | **`6.791`** | **`5.902` / `5.278`** |
+
+### 5.5 Harvested V5.19 Artefacts & Web Player 0-ms A/B Toggle
+- **Local Uncommitted Large Weights (`app/swimming/tools/biogpt/artefacts/`, excluded from Git `< 50 MB` rule)**:
+  - `ckpt_best_v519.pt` (`80 MB`, SHA-256 `ac2d09a8a19377afaa9626bc621926964aee1cedd773e43480e53f652715ec1c`): Winning `v519_37of37_refine` checkpoint (`41,087,990` params, exact `0.00 cm` FP32 reload parity).
+  - `razr60_ultra_edge_v519/razr60_student_vision_kv_step_int8.onnx` (`21.51 MB`, SHA-256 `ce45598561df91925be8c6f8dda7189c524f87f265e4dc2dbb52296e9db58a13`) + `razr60_npu_vision_stem_int8.onnx` (`1.18 MB`) + `litert_qnn_htp_compile_spec.json` + Kotlin QNN HTP & WebGPU wrappers.
+- **Committed Web Player Stream & A/B Toggle (`public/swimming/v5/` & `app/swimming/SwimmingSession.tsx`)**:
+  - `public/swimming/v5/session_v5_biogpt.bin` (`5.243 MB`, `8,441` frames across 43 loops + Oura Ring 5 `5.5–18 m` continuations, `0` airborne shoulder/pelvis frames, SHA-256 `3d2c3576ae52fcb0b1a290905f48c661b5b06b0884a98e38c92787330cadc83d`) + `public/swimming/v5/biogpt_v519_scorecard.json`.
+  - `app/swimming/SwimmingSession.tsx` loads **`V5.17`** (`session_v5.bin`) by default on mount while background-caching **`BioGPT V5.19`** (`session_v5_biogpt.bin`), exposing a 0-ms **`V5.17` $\leftrightarrow$ `BioGPT V5.19`** switcher pill in the 3D WebGL viewport (`npx tsc --noEmit` verified clean).

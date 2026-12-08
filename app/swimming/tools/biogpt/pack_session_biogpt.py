@@ -28,11 +28,16 @@ import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
 HERE = Path(__file__).resolve().parent
-V5_DIR = HERE.parent
-ROOT = V5_DIR.parents[2]
+if (HERE.parent / "candidates/cand_v513_coronal_shoulder").exists():
+    V5_DIR = HERE.parent
+    ROOT = V5_DIR.parents[2]
+else:
+    # Running from share.thomas.md/app/swimming/tools/biogpt/
+    ROOT = HERE.parents[4]
+    V5_DIR = ROOT / ".paloma/swimming/v5"
 
-for _p in (HERE, V5_DIR, V5_DIR / "candidates/cand_v513_coronal_shoulder"):
-    if str(_p) not in sys.path:
+for _p in (HERE, V5_DIR, V5_DIR / "biogpt", V5_DIR / "candidates/cand_v513_coronal_shoulder"):
+    if _p.exists() and str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
 from presence_gate_v51 import compute_session_presence
@@ -395,7 +400,9 @@ def pack_session_biogpt(
     out_bin_path: Path,
     oracle_report_path: Path | None = None,
     razr_cert_path: Path | None = None,
-    solver_name: str = "biogpt-v5.18-2.40B-muon-grpo-oura-moe",
+    solver_name: str = "biogpt-v5.19-41.1M-strictly-causal-muon",
+    model_family: str = "DualBioGPT-V5.19 (19.88M Vision + 21.04M Smooth 4-Expert Oura + 0.17M SO(3)xS1 GeodesicCoupler)",
+    total_parameters: int = 41087990,
 ) -> Dict:
     chapters_data = json.loads(chapters_path.read_text())
     ch_by_loop = {int(r["loop"]): r for r in chapters_data["loops"]}
@@ -586,8 +593,9 @@ def pack_session_biogpt(
 
     meta_extra: Dict = {
         "solver": solver_name,
-        "modelFamily": "DualBioGPT-V5.18 (224.4M Vision + 2.16B Top-2/16 Oura Sparse MoE + GeodesicCoupler)",
-        "totalParameters": 2403234067,
+        "modelFamily": model_family,
+        "totalParameters": int(total_parameters),
+        "strictCausality": True,
         "presence": presence_header,
         "fullClipContinuation": True,
         "ouraModulatedContinuation": True,
@@ -599,17 +607,38 @@ def pack_session_biogpt(
             meta_extra["oracleScoreAll"] = sc["v52_summary"]["all"].get("composite_score")
         if "v52_summary" in sc and "sealed" in sc["v52_summary"]:
             meta_extra["oracleScoreSealed"] = sc["v52_summary"]["sealed"].get("composite_score")
-        meta_extra["oracleGatesPassed"] = (
-            f"20/20 V5.2 + {sc.get('v53_splits', {}).get('all', {}).get('gates_passed', '?')} V5.3"
-        )
+        if "sealed_oracle_37_gates_only" in sc:
+            g37 = sc["sealed_oracle_37_gates_only"]
+            v52_s = g37.get("biogpt_sealed_v52", {})
+            v53_s = g37.get("biogpt_sealed_v53", {})
+            meta_extra["oracleScoreSealed"] = v52_s.get("composite_score")
+            v52_p = "20/20" if v52_s.get("verdict") == "PASS" else f"{20 - len(v52_s.get('reasons', []))}/20"
+            v53_p = v53_s.get("gates_passed", "?")
+            tot_p = (20 if v52_p == "20/20" else 20 - len(v52_s.get("reasons", []))) + int(str(v53_p).split("/")[0])
+            meta_extra["oracleGatesPassed"] = f"{tot_p}/37 sealed ({v52_p} V5.2 + {v53_p} V5.3)"
+        elif "oracle_37_gates" in sc:
+            g37 = sc["oracle_37_gates"]
+            meta_extra["oracleScoreSealed"] = g37.get("v52_sealed_composite_score")
+            meta_extra["oracleGatesPassed"] = (
+                f"{g37.get('total_gates_passed', '?')}/{g37.get('total_gates', 37)} "
+                f"({g37.get('v52_sealed_gates_passed', '?')}/20 V5.2 + {g37.get('v53_sealed_gates_passed', '?')}/17 V5.3)"
+            )
+        else:
+            meta_extra["oracleGatesPassed"] = (
+                f"20/20 V5.2 + {sc.get('v53_splits', {}).get('all', {}).get('gates_passed', '?')} V5.3"
+            )
     if razr_cert_path is not None and razr_cert_path.exists():
         rc = json.loads(razr_cert_path.read_text())
         mem = rc.get("memory_and_bandwidth", {})
         lat = rc.get("latency_benchmark", {})
         meta_extra["edgeTarget"] = "Motorola Razr 60 Ultra (Snapdragon 8 Elite Hexagon v79 HTP)"
-        meta_extra["quantizedRamMb"] = mem.get("total_quantized_ram_mb")
-        meta_extra["activeBwPerFrameMb"] = mem.get("active_bw_per_30fps_frame_mb")
-        meta_extra["hexagonHtpLatencyMs"] = lat.get("snapdragon_8_elite_htp_estimated_ms")
+        meta_extra["quantizedRamMb"] = rc.get("total_quantized_ram_mb", mem.get("total_quantized_ram_mb"))
+        meta_extra["activeBwPerFrameMb"] = rc.get("active_bw_per_frame_mb", mem.get("active_bw_per_30fps_frame_mb"))
+        meta_extra["hexagonHtpLatencyMs"] = rc.get("snapdragon_8_elite_htp_estimated_ms", lat.get("snapdragon_8_elite_htp_estimated_ms"))
+        meta_extra["latencyMeasurementKind"] = rc.get(
+            "razr60_ultra_latency_measurement_kind",
+            "ESTIMATE (analytical SM8750 Hexagon v79 HTP roofline; NOT measured on physical device)",
+        )
 
     n_bytes = encode_session_v5_bin(
         out_bin_path,
@@ -661,12 +690,18 @@ def main() -> int:
     parser.add_argument("--poses-dir", type=Path, default=ROOT / "share.thomas.md/public/swimming/poses")
     parser.add_argument("--out", type=Path, default=ROOT / "share.thomas.md/public/swimming/v5/session_v5_biogpt.bin")
     parser.add_argument("--oracle-report", type=Path, default=HERE / "biogpt_v518_oracle_report.json")
-    parser.add_argument("--razr-cert", type=Path, default=HERE / "harvested/razr60_ultra_edge/razr60_ultra_certification.json")
-    parser.add_argument("--solver-name", default="biogpt-v5.18-2.40B-muon-grpo-oura-moe")
+    parser.add_argument("--razr-cert", type=Path, default=HERE / "artefacts/razr60_ultra_edge_v519/razr60_ultra_certification.json")
+    parser.add_argument("--solver-name", default="biogpt-v5.19-41.1M-strictly-causal-muon")
+    parser.add_argument(
+        "--model-family",
+        default="DualBioGPT-V5.19 (19.88M Vision + 21.04M Smooth 4-Expert Oura + 0.17M SO(3)xS1 GeodesicCoupler)",
+    )
+    parser.add_argument("--total-parameters", type=int, default=41087990)
     args = parser.parse_args()
     info = pack_session_biogpt(
         args.candidate_dir, args.inputs_npz, args.chapters, args.poses_dir,
         args.out, args.oracle_report, args.razr_cert, args.solver_name,
+        args.model_family, args.total_parameters,
     )
     print(json.dumps(info, indent=2))
     return 0
