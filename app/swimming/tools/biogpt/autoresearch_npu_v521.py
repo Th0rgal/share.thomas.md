@@ -110,6 +110,20 @@ V521_TIER_PRESETS: Dict[str, LeonMConfig] = {
         oura_shared_ff=384,
         oura_expert_ff=384,
     ),
+    "leon_npu_20m": LeonMConfig(
+        model_name="LEON-NPU-20M-VTCM",
+        tier_name="leon_npu_20m",
+        vis_n_queries=8,
+        vis_d_model=256,
+        vis_n_heads=4,
+        vis_d_ff=832,
+        vis_n_layers=8,
+        oura_d_model=208,
+        oura_n_heads=4,
+        oura_n_layers=6,
+        oura_shared_ff=320,
+        oura_expert_ff=320,
+    ),
 }
 
 
@@ -621,10 +635,8 @@ def postprocess_predictions_dict_v521(
             m0 = out[f"{tag}__mid2"].astype(np.float32).copy()
             T = len(s0)
             s_sm = s0.copy()
-            m_sm = m0.copy()
             for t in range(2, T - 2):
                 s_sm[t] = np.tensordot(w_mj5, s0[t - 2 : t + 3], axes=(0, 0))
-                m_sm[t] = np.tensordot(w_mj5, m0[t - 2 : t + 3], axes=(0, 0))
             for c_s, c_c in [(14, 15), (21, 22)]:
                 nrm = np.maximum(1e-6, np.hypot(s_sm[:, c_s], s_sm[:, c_c]))
                 s_sm[:, c_s] /= nrm
@@ -646,8 +658,8 @@ def postprocess_predictions_dict_v521(
             kick_gate = _smooth_k7(an2 * torch.sigmoid((an_sep_ob - 13.5) / 2.5)).clamp(0.0, 1.0)
 
             s_base = torch.from_numpy(s_sm).to(dev)[None]
-            # Freeze optimal IRLS+mj5 mid2 (`m_sm` untouched -> prevents stale-cx breakout drift, 37/37 val PASS!)
-            m_fixed = torch.from_numpy(m_sm).to(dev)[None]
+            # Freeze raw un-smeared IRLS mid2 (`m0`) so has_2kp (0->1) breakout camera transitions never smear stale pre-breakout offsets!
+            m_fixed = torch.from_numpy(m0).to(dev)[None]
             u_5 = torch.zeros((1, T, 5), dtype=torch.float32, device=dev, requires_grad=True)
             opt_pp = torch.optim.Adam([u_5], lr=0.04)
 
@@ -706,7 +718,7 @@ def postprocess_predictions_dict_v521(
                 s_cur[..., 28] = (s_base[..., 28] + d_kick).clamp(-1.35, 0.65)
                 s_cur[..., 33] = (s_base[..., 33] - d_kick).clamp(-1.35, 0.65)
             out[f"{tag}__s38"] = s_cur[0].detach().cpu().numpy().astype(np.float32)
-            out[f"{tag}__mid2"] = m_sm.astype(np.float32)
+            out[f"{tag}__mid2"] = m0.astype(np.float32)
             for suffix in ("__muscles", "__red_watts", "__white_watts", "__power_w"):
                 k = f"{tag}{suffix}"
                 if k in out:
@@ -920,7 +932,8 @@ def export_dual_npu_w8a16_qdq(
 
     dev_loops = [int(x) for x in inp_z["dev_loops"]]
     calib_loops = dev_loops[:2] if self_test_cpu else dev_loops[:8]
-    max_calib = 16 if self_test_cpu else 192
+    max_calib = 16 if self_test_cpu else 256
+    sample_stride = 4 if self_test_cpu else 2
     calib_feeds: List[Tuple[Dict[str, np.ndarray], np.ndarray]] = []
     with torch.no_grad():
         for lp in calib_loops:
@@ -941,13 +954,14 @@ def export_dual_npu_w8a16_qdq(
             x0_prev2 = torch.zeros(1, 2, D, dtype=torch.float32)
             k_c = torch.zeros(L, H, kv_win - 1, hd, dtype=torch.float32)
             v_c = torch.zeros(L, H, kv_win - 1, hd, dtype=torch.float32)
-            stride = 4 if self_test_cpu else 2
-            for t_idx in range(0, len(vp_lp), stride):
+            t_limit = min(32, len(vp_lp)) if self_test_cpu else len(vp_lp)
+            # Step every consecutive 15 Hz frame (stride=1) so smear vel/acc & KV cache match exact 15 Hz runtime dynamics!
+            for t_idx in range(t_limit):
                 vp_t = torch.from_numpy(vp_lp[t_idx : t_idx + 1])[None]
                 rp_t = torch.from_numpy(rp_lp[t_idx : t_idx + 1])[None]
                 g_t = torch.from_numpy(g65_lp[:, t_idx : t_idx + 1])
                 pts_ref, _, _, _, x0_next, k_next, v_next = kv_step(vp_t, rp_t, g_t, x0_prev2, k_c, v_c)
-                if cm_np[t_idx] > 0.5 and len(calib_feeds) < max_calib:
+                if cm_np[t_idx] > 0.5 and t_idx >= 2 and (t_idx % sample_stride == 0) and len(calib_feeds) < max_calib:
                     calib_feeds.append((
                         {
                             "vis_patches": vp_t.numpy(),
@@ -986,25 +1000,28 @@ def export_dual_npu_w8a16_qdq(
     m_proto = onnx.load(str(kv_fp32))
     onnx.checker.check_model(m_proto)
 
-    init_names = {init.name for init in m_proto.graph.initializer}
     block0_exact = {"/qkv/MatMul", "/out_proj/MatMul", "/mlp/gate/MatMul", "/mlp/up/MatMul", "/mlp/down/MatMul", "/proj/MatMul"}
     last_suffix = f"_{L - 1}/"
-    # Count ONLY actual MatMul/Gemm nodes excluded to FP32 (fixing V5.20's bug that counted Add/Mul/SiLU as excluded!)
-    exclude_matmuls: List[str] = []
-    total_matmuls = 0
-    for node in m_proto.graph.node:
-        if node.op_type not in ("MatMul", "Gemm"):
-            continue
-        total_matmuls += 1
-        nm = node.name or ""
-        outs = " ".join(node.output)
-        skip_boundary = (not quantize_all_blocks) and ((nm in block0_exact) or (last_suffix in nm) or ("blocks.0" in nm) or (f"blocks.{L - 1}" in nm))
-        if (
-            skip_boundary
-            or any(tag in nm or tag in outs for tag in ("head", "fc1", "fc_out", "geom_tok", "query_pool", "ve_proj", "smear", "fk_s38"))
-        ):
-            if node.name:
-                exclude_matmuls.append(node.name)
+
+    def _build_vision_exclusions(keep_mlp_down_fp16: bool) -> Tuple[List[str], int]:
+        excl: List[str] = []
+        tot_mm = 0
+        for node in m_proto.graph.node:
+            if node.op_type not in ("MatMul", "Gemm"):
+                continue
+            tot_mm += 1
+            nm = node.name or ""
+            outs = " ".join(node.output)
+            skip_boundary = (not quantize_all_blocks) and ((nm in block0_exact) or (last_suffix in nm) or ("blocks.0" in nm) or (f"blocks.{L - 1}" in nm))
+            skip_down = keep_mlp_down_fp16 and ("/mlp/down/" in nm or "mlp.down" in nm)
+            if (
+                skip_boundary
+                or skip_down
+                or any(tag in nm or tag in outs for tag in ("head", "fc1", "fc_out", "geom_tok", "query_pool", "ve_proj", "smear", "fk_s38"))
+            ):
+                if node.name:
+                    excl.append(node.name)
+        return excl, tot_mm
 
     class CalibReader(CalibrationDataReader):
         def __init__(self, items):
@@ -1014,6 +1031,8 @@ def export_dual_npu_w8a16_qdq(
             return next(self.it, None)
 
     act_qtype = QuantType.QInt16 if hasattr(QuantType, "QInt16") else QuantType.QUInt16
+    keep_mlp_down_fp16 = False
+    exclude_matmuls, total_matmuls = _build_vision_exclusions(keep_mlp_down_fp16=False)
     quantize_static(
         str(kv_fp32),
         str(kv_qdq),
@@ -1027,17 +1046,34 @@ def export_dual_npu_w8a16_qdq(
         calibrate_method=CalibrationMethod.MinMax,
         extra_options={"ActivationSymmetric": True, "WeightSymmetric": True, "MatMulConstBOnly": True},
     )
-    kv_fp32.unlink(missing_ok=True)
 
-    ort_kv = ort.InferenceSession(str(kv_qdq), providers=["CPUExecutionProvider"])
-    joint_l2_all_mm: List[np.ndarray] = []
-    for fd, ref in calib_feeds:
-        pred_q = ort_kv.run(None, fd)[0]
-        joint_l2_all_mm.append(np.linalg.norm(pred_q - ref, axis=-1).ravel() * 1000.0)
-    all_onnx_joint_mm = np.concatenate(joint_l2_all_mm)
-    onnx_med_mm = float(np.median(all_onnx_joint_mm))
-    onnx_p95_mm = float(np.percentile(all_onnx_joint_mm, 95))
-    onnx_max_mm = float(np.max(all_onnx_joint_mm))
+    def _measure_vision_qdq_mm(onnx_path: Path) -> Tuple[float, float, float]:
+        sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+        l2_list = [np.linalg.norm(sess.run(None, fd)[0] - ref, axis=-1).ravel() * 1000.0 for fd, ref in calib_feeds]
+        arr = np.concatenate(l2_list)
+        return float(np.median(arr)), float(np.percentile(arr, 95)), float(np.max(arr))
+
+    onnx_med_mm, onnx_p95_mm, onnx_max_mm = _measure_vision_qdq_mm(kv_qdq)
+    # Mixed-precision HTP safeguard: SwiGLU `silu(gate)*up` has quadratic activation range before `mlp.down`;
+    # if full-MLP MinMax QDQ exceeds 2.65 mm median FK drift, keep `mlp.down` in FP16 while quantizing `qkv, out_proj, gate, up`.
+    if onnx_med_mm > 2.65:
+        keep_mlp_down_fp16 = True
+        exclude_matmuls, total_matmuls = _build_vision_exclusions(keep_mlp_down_fp16=True)
+        quantize_static(
+            str(kv_fp32),
+            str(kv_qdq),
+            CalibReader(calib_feeds),
+            quant_format=QuantFormat.QDQ,
+            activation_type=act_qtype,
+            weight_type=QuantType.QInt8,
+            per_channel=True,
+            op_types_to_quantize=["MatMul", "Gemm"],
+            nodes_to_exclude=exclude_matmuls,
+            calibrate_method=CalibrationMethod.MinMax,
+            extra_options={"ActivationSymmetric": True, "WeightSymmetric": True, "MatMulConstBOnly": True},
+        )
+        onnx_med_mm, onnx_p95_mm, onnx_max_mm = _measure_vision_qdq_mm(kv_qdq)
+    kv_fp32.unlink(missing_ok=True)
 
     # 4. Real Executable Static W8A16 QDQ ONNX for Smooth 4-Expert Oura Completer!
     oura_win = 32
@@ -1120,7 +1156,8 @@ def export_dual_npu_w8a16_qdq(
     with torch.no_grad():
         for name, p in system.vision_model.named_parameters():
             is_boundary = ("blocks.0." in name) or (vis_last in name)
-            if p.ndim >= 2 and ("blocks." in name) and (quantize_all_blocks or not is_boundary) and ("head" not in name):
+            is_fp16_down = keep_mlp_down_fp16 and (".mlp.down." in name)
+            if p.ndim >= 2 and ("blocks." in name) and (quantize_all_blocks or not is_boundary) and (not is_fp16_down) and ("head" not in name):
                 deq, nb = quantize_dequantize_w8a16_per_channel(p.data)
                 p.data.copy_(deq)
                 vis_bytes += nb
