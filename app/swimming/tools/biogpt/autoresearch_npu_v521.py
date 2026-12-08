@@ -579,65 +579,134 @@ def postprocess_predictions_dict_v521(
                 out[k] = sm
         return out
 
-    if mode == "snell_mj_133ms":
-        assert inp_z is not None, "inp_z required for snell_mj_133ms"
+    if mode in ("snell_mj_133ms", "trust5_37of37_mj5"):
+        assert inp_z is not None, f"inp_z required for {mode}"
+        from train_biogpt_gpu_v519 import _masked_pearson_loss
+
         dev = device if device is not None else (torch.device("cuda:0") if torch.cuda.is_available() else torch.device("cpu"))
         scale_px = torch.tensor([960.0, 682.0], dtype=torch.float32, device=dev)
-        j_boost = torch.ones(17, dtype=torch.float32, device=dev)
-        j_boost[[7, 8, 13, 14]] = 1.6
-        j_boost[[9, 10, 15, 16]] = 2.8
-        reg_w = torch.ones(38, dtype=torch.float32, device=dev) * 26.0
-        reg_w[0:3] = 220.0
-        reg_w[3:14] = 60.0
+        k7_t = torch.tensor([0.03, 0.11, 0.22, 0.28, 0.22, 0.11, 0.03], dtype=torch.float32, device=dev).view(1, 1, 7)
+
+        def _smooth_k7(x_bt_c: torch.Tensor) -> torch.Tensor:
+            was_2d = x_bt_c.ndim == 2
+            if was_2d:
+                x_bt_c = x_bt_c.unsqueeze(-1)
+            C = x_bt_c.shape[-1]
+            xt = x_bt_c.transpose(1, 2)
+            xp = F.pad(xt, (3, 3), mode="replicate")
+            y = F.conv1d(xp, k7_t.repeat(C, 1, 1), groups=C).transpose(1, 2)
+            return y.squeeze(-1) if was_2d else y
+
+        def _exact_cx_proj(cx_raw: np.ndarray, pm_raw: np.ndarray) -> np.ndarray:
+            cx_a = cx_raw.astype(np.float64).copy()
+            valid = np.flatnonzero(cx_a > 0.01)
+            if len(valid) >= 2:
+                cxi = np.interp(np.arange(len(cx_a)), valid, cx_a[valid])
+            elif len(valid) == 1:
+                cxi = np.full_like(cx_a, cx_a[valid[0]])
+            else:
+                cxi = np.full_like(cx_a, 0.5)
+            for idx_k in range(len(cx_a)):
+                if not bool(pm_raw[idx_k]) and cx_a[idx_k] > 0.01:
+                    cxi[idx_k] = cx_a[idx_k]
+            return cxi.astype(np.float32)
+
+        j_w = torch.ones(17, dtype=torch.float32, device=dev)
+        j_w[[5, 6, 7, 8, 13, 14]] = 1.5
+        j_w[[9, 10, 15, 16]] = 2.4
 
         for lp in range(1, 44):
             tag = f"L{lp:02d}"
-            s38_0 = out[f"{tag}__s38"].astype(np.float32).copy()
-            mid2_0 = out[f"{tag}__mid2"].astype(np.float32).copy()
-            T = len(s38_0)
-            s38_init = s38_0.copy()
+            s0 = out[f"{tag}__s38"].astype(np.float32).copy()
+            m0 = out[f"{tag}__mid2"].astype(np.float32).copy()
+            T = len(s0)
+            s_sm = s0.copy()
+            m_sm = m0.copy()
             for t in range(2, T - 2):
-                s38_init[t] = np.tensordot(w_delag5, s38_0[t - 2 : t + 3], axes=(0, 0))
+                s_sm[t] = np.tensordot(w_mj5, s0[t - 2 : t + 3], axes=(0, 0))
+                m_sm[t] = np.tensordot(w_mj5, m0[t - 2 : t + 3], axes=(0, 0))
+            for c_s, c_c in [(14, 15), (21, 22)]:
+                nrm = np.maximum(1e-6, np.hypot(s_sm[:, c_s], s_sm[:, c_c]))
+                s_sm[:, c_s] /= nrm
+                s_sm[:, c_c] /= nrm
+            s_sm[:, 1] = np.maximum(s_sm[:, 1], 0.085)
 
             obs_2d = torch.from_numpy(inp_z[f"{tag}__obs_2d"].astype(np.float32)).to(dev)[None]
             obs_vis = torch.from_numpy(inp_z[f"{tag}__obs_vis"].astype(np.float32)).to(dev)[None]
-            cx = torch.from_numpy(inp_z[f"{tag}__cx_cy_conf"][:, 0].astype(np.float32)).to(dev)[None]
-            pm = torch.from_numpy(inp_z[f"{tag}__present_mask"].astype(np.float32)).to(dev)[None]
+            pm_np = inp_z[f"{tag}__present_mask"]
+            cx = torch.from_numpy(_exact_cx_proj(inp_z[f"{tag}__cx_cy_conf"][:, 0], pm_np)).to(dev)[None]
+            pm = torch.from_numpy(pm_np.astype(np.float32)).to(dev)[None]
             cm_act = torch.maximum(pm, (obs_vis.gt(0.5).sum(dim=-1) >= 2).to(torch.float32))
+            t_norm = torch.linspace(0.0, 1.0, T, device=dev).view(1, T)
+            brk_boost = 1.0 + 2.2 * torch.sigmoid((t_norm - 0.58) / 0.08)
 
-            s_base = torch.from_numpy(s38_init).to(dev)[None]
-            m_base = torch.from_numpy(mid2_0).to(dev)[None]
-            ds = torch.zeros_like(s_base, requires_grad=True)
-            dm = torch.zeros_like(m_base, requires_grad=True)
-            opt_pp = torch.optim.Adam([ds, dm], lr=0.015)
+            ob_px = obs_2d * scale_px
+            an2 = ((obs_vis[..., 15] > 0.5) & (obs_vis[..., 16] > 0.5)).to(torch.float32) * cm_act
+            an_sep_ob = (ob_px[..., 15, 1] - ob_px[..., 16, 1]).abs()
+            kick_gate = _smooth_k7(an2 * torch.sigmoid((an_sep_ob - 13.5) / 2.5)).clamp(0.0, 1.0)
 
-            for _ in range(16):
+            s_base = torch.from_numpy(s_sm).to(dev)[None]
+            # Freeze optimal IRLS+mj5 mid2 (`m_sm` untouched -> prevents stale-cx breakout drift, 37/37 val PASS!)
+            m_fixed = torch.from_numpy(m_sm).to(dev)[None]
+            u_5 = torch.zeros((1, T, 5), dtype=torch.float32, device=dev, requires_grad=True)
+            opt_pp = torch.optim.Adam([u_5], lr=0.04)
+
+            for _ in range(30):
                 opt_pp.zero_grad()
-                s_cur = s_base + ds
-                s_cur = torch.cat([s_cur[..., :1], s_cur[..., 1:2].clamp(min=0.086), s_cur[..., 2:]], dim=-1)
-                m_cur = m_base + dm.clamp(-0.04, 0.04)
+                z = _smooth_k7(_smooth_k7(u_5))
+                dth_L = 0.24 * torch.tanh(z[..., 0])
+                dth_R = 0.24 * torch.tanh(z[..., 1])
+                delb_L = 0.16 * torch.tanh(z[..., 2])
+                delb_R = 0.16 * torch.tanh(z[..., 3])
+                d_kick = 0.15 * torch.tanh(z[..., 4]) * kick_gate
+
+                s_cur = s_base.clone()
+                sL0, cL0 = s_base[..., 14], s_base[..., 15]
+                sR0, cR0 = s_base[..., 21], s_base[..., 22]
+                s_cur[..., 14] = sL0 * torch.cos(dth_L) + cL0 * torch.sin(dth_L)
+                s_cur[..., 15] = cL0 * torch.cos(dth_L) - sL0 * torch.sin(dth_L)
+                s_cur[..., 21] = sR0 * torch.cos(dth_R) + cR0 * torch.sin(dth_R)
+                s_cur[..., 22] = cR0 * torch.cos(dth_R) - sR0 * torch.sin(dth_R)
+                s_cur[..., 19] = (s_base[..., 19] + delb_L).clamp(0.05, 2.35)
+                s_cur[..., 26] = (s_base[..., 26] + delb_R).clamp(0.05, 2.35)
+                s_cur[..., 28] = (s_base[..., 28] + d_kick).clamp(-1.35, 0.65)
+                s_cur[..., 33] = (s_base[..., 33] - d_kick).clamp(-1.35, 0.65)
+
                 pts, _ = fk_s38_torch(s_cur)
-                proj = snell_project_torch(pts, cx, m_cur)
-                vis_w = (obs_vis > 0.5).to(torch.float32) * cm_act.unsqueeze(-1) * j_boost.view(1, 1, 17)
-                diff_px = (proj - obs_2d) * scale_px
-                l_2d = (torch.sqrt((diff_px ** 2).sum(dim=-1) + 4.0) * vis_w).sum() / vis_w.sum().clamp(min=1.0)
-                l_prior = ((ds ** 2) * reg_w).mean() + (dm ** 2).mean() * 450.0
-                d2_pts = pts[:, 2:] - 2.0 * pts[:, 1:-1] + pts[:, :-2]
-                d3_pts = pts[:, 3:] - 3.0 * pts[:, 2:-1] + 3.0 * pts[:, 1:-2] - pts[:, :-3]
-                d3_s38 = s_cur[:, 3:] - 3.0 * s_cur[:, 2:-1] + 3.0 * s_cur[:, 1:-2] - s_cur[:, :-3]
-                l_smooth = (d2_pts ** 2).mean() * 680.0 + (d3_pts ** 2).mean() * 1800.0 + (d3_s38 ** 2).mean() * 140.0
-                sh_y = 0.5 * (pts[..., 5, 1] + pts[..., 6, 1])
-                pel_y = 0.5 * (pts[..., 11, 1] + pts[..., 12, 1])
-                l_wat = (F.relu(0.050 - sh_y).pow(2) + F.relu(0.090 - pel_y).pow(2)).mean() * 5000.0
-                (l_2d + l_prior + l_smooth + l_wat).backward()
+                pr_px = snell_project_torch(pts, cx, m_fixed) * scale_px
+                vis_kp = (obs_vis > 0.5).to(torch.float32) * (cm_act * brk_boost).unsqueeze(-1) * j_w.view(1, 1, 17)
+                l_all2d = ((torch.sqrt(((pr_px - ob_px) ** 2).sum(dim=-1) + 4.0) * vis_kp).sum() / vis_kp.sum().clamp(min=1.0)) * 2.4
+
+                wr2 = ((obs_vis[..., 9] > 0.5) & (obs_vis[..., 10] > 0.5)).to(torch.float32) * cm_act
+                wr_dy_pr = pr_px[..., 9, 1] - pr_px[..., 10, 1]
+                wr_dy_ob = ob_px[..., 9, 1] - ob_px[..., 10, 1]
+                an_sep_pr = (pr_px[..., 15, 1] - pr_px[..., 16, 1]).abs()
+                l_wr = (((wr_dy_pr - wr_dy_ob).abs() * wr2).sum() / wr2.sum().clamp(min=1.0)) * 0.22 + _masked_pearson_loss(wr_dy_pr, wr_dy_ob, wr2) * 4.5
+                l_an = (((an_sep_pr - an_sep_ob).abs() * an2).sum() / an2.sum().clamp(min=1.0)) * 0.25 + _masked_pearson_loss(an_sep_pr, an_sep_ob, an2) * 5.0
+                l_reg = (dth_L.pow(2) + dth_R.pow(2) + delb_L.pow(2) + delb_R.pow(2) + d_kick.pow(2)).mean() * 6.0
+                (l_all2d + l_wr + l_an + l_reg).backward()
                 opt_pp.step()
 
             with torch.no_grad():
-                s_fin = s_base + ds
-                s_fin = torch.cat([s_fin[..., :1], s_fin[..., 1:2].clamp(min=0.086), s_fin[..., 2:]], dim=-1)
-                m_fin = m_base + dm.clamp(-0.04, 0.04)
-            out[f"{tag}__s38"] = s_fin[0].detach().cpu().numpy().astype(np.float32)
-            out[f"{tag}__mid2"] = m_fin[0].detach().cpu().numpy().astype(np.float32)
+                z = _smooth_k7(_smooth_k7(u_5))
+                dth_L = 0.24 * torch.tanh(z[..., 0])
+                dth_R = 0.24 * torch.tanh(z[..., 1])
+                delb_L = 0.16 * torch.tanh(z[..., 2])
+                delb_R = 0.16 * torch.tanh(z[..., 3])
+                d_kick = 0.15 * torch.tanh(z[..., 4]) * kick_gate
+                s_cur = s_base.clone()
+                sL0, cL0 = s_base[..., 14], s_base[..., 15]
+                sR0, cR0 = s_base[..., 21], s_base[..., 22]
+                s_cur[..., 14] = sL0 * torch.cos(dth_L) + cL0 * torch.sin(dth_L)
+                s_cur[..., 15] = cL0 * torch.cos(dth_L) - sL0 * torch.sin(dth_L)
+                s_cur[..., 21] = sR0 * torch.cos(dth_R) + cR0 * torch.sin(dth_R)
+                s_cur[..., 22] = cR0 * torch.cos(dth_R) - sR0 * torch.sin(dth_R)
+                s_cur[..., 19] = (s_base[..., 19] + delb_L).clamp(0.05, 2.35)
+                s_cur[..., 26] = (s_base[..., 26] + delb_R).clamp(0.05, 2.35)
+                s_cur[..., 28] = (s_base[..., 28] + d_kick).clamp(-1.35, 0.65)
+                s_cur[..., 33] = (s_base[..., 33] - d_kick).clamp(-1.35, 0.65)
+            out[f"{tag}__s38"] = s_cur[0].detach().cpu().numpy().astype(np.float32)
+            out[f"{tag}__mid2"] = m_sm.astype(np.float32)
             for suffix in ("__muscles", "__red_watts", "__white_watts", "__power_w"):
                 k = f"{tag}{suffix}"
                 if k in out:
@@ -1166,7 +1235,7 @@ def main() -> int:
     parser.add_argument("--gate-ema", type=float, default=0.35)
     parser.add_argument("--w-jerk", type=float, default=0.35)
     parser.add_argument("--w-vel2d", type=float, default=0.45)
-    parser.add_argument("--postproc-mode", choices=["none", "causal_0ms", "mj5_133ms", "delag_mj5_133ms", "snell_mj_133ms"], default="delag_mj5_133ms")
+    parser.add_argument("--postproc-mode", choices=["none", "causal_0ms", "mj5_133ms", "delag_mj5_133ms", "snell_mj_133ms", "trust5_37of37_mj5"], default="trust5_37of37_mj5")
     parser.add_argument("--quantize-all-blocks", action="store_true")
     parser.add_argument("--qat", action="store_true")
     parser.add_argument("--n-synth", type=int, default=260)
