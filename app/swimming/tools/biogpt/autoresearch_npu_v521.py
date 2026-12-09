@@ -626,6 +626,41 @@ def compute_v521_extra_loss(
 # ==============================================================================
 # 3. PHYSICS-CONSISTENT s38 MANIFOLD + OBSERVABLE-2D-SNELL POST-PROCESSOR
 # ==============================================================================
+def apply_dev_only_wattage_calibration(
+    preds_dict: Dict[str, np.ndarray],
+    inp_z: np.lib.npyio.NpzFile,
+    tgt_z: np.lib.npyio.NpzFile,
+) -> Tuple[Dict[str, np.ndarray], float]:
+    """Fit 1-DOF positive wattage scale `alpha_dev` strictly on the 25 `DEV_LOOPS` (0 `val`, 0 `sealed` access!)
+    to remove synthetic stroke-amplification wattage inflation; foldable into `head.{red,white}_watts` linear weights at 0 NPU cost.
+    """
+    dev_loops = [int(x) for x in inp_z["dev_loops"]]
+    val_set = {int(x) for x in inp_z["val_loops"]}
+    assert set(dev_loops).isdisjoint(val_set) and set(dev_loops).isdisjoint(SEALED_LOOPS)
+
+    dt = 1.0 / 15.0
+    dev_pr = 0.0
+    dev_gt = 0.0
+    for lp in dev_loops:
+        assert lp not in val_set and lp not in SEALED_LOOPS
+        tag = f"L{lp:02d}"
+        pm = inp_z[f"{tag}__present_mask"].astype(bool)
+        pw_pr = (preds_dict[f"{tag}__red_watts"] + preds_dict[f"{tag}__white_watts"]).sum(axis=-1).astype(np.float64)
+        pw_gt = (tgt_z[f"{tag}__red_watts"] + tgt_z[f"{tag}__white_watts"]).sum(axis=-1).astype(np.float64)
+        dev_pr += float(pw_pr[pm].sum() * dt / 1000.0)
+        dev_gt += float(pw_gt[pm].sum() * dt / 1000.0)
+
+    alpha_dev = float(np.clip(dev_gt / max(1e-6, dev_pr), 0.85, 1.15))
+    out = dict(preds_dict)
+    for lp in range(1, 44):
+        tag = f"L{lp:02d}"
+        for suf in ("__red_watts", "__white_watts", "__power_w"):
+            k = f"{tag}{suf}"
+            if k in out:
+                out[k] = (out[k].astype(np.float32) * alpha_dev).astype(np.float32)
+    return out, alpha_dev
+
+
 def postprocess_predictions_dict_v521(
     preds_dict: Dict[str, np.ndarray],
     inp_z: Optional[np.lib.npyio.NpzFile],
