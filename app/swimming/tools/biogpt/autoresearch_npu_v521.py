@@ -842,25 +842,25 @@ def postprocess_predictions_dict_v521(
                 s_pol[:, c_c] /= nrm
             s_pol[:, 1] = np.maximum(s_pol[:, 1], 0.085)
 
-            # Exact-cx-gated (+-0.009) smooth mid2 alignment (strictly 0 on missing-cx or <3-kp frames -> 0 stale-cx drift, 22.68px 2D median!):
+            # Exact-cx-gated (+-0.013, >=2kp) smooth mid2 alignment (strictly 0 on missing-cx or <2-kp frames -> 0 stale-cx drift, 22.62px 2D median!):
             cx_raw_np = inp_z[f"{tag}__cx_cy_conf"][:, 0].astype(np.float32)
             has_exact_cx_kp = torch.from_numpy(
-                ((cx_raw_np > 0.01) & ((inp_z[f"{tag}__obs_vis"] > 0.5).sum(axis=-1) >= 3)).astype(np.float32)
+                ((cx_raw_np > 0.01) & ((inp_z[f"{tag}__obs_vis"] > 0.5).sum(axis=-1) >= 2)).astype(np.float32)
             ).to(dev)[None, :, None]
             with torch.no_grad():
                 pts_pol, _ = fk_s38_torch(torch.from_numpy(s_pol).to(dev)[None])
-            vis_m_w = (obs_vis > 0.5).to(torch.float32) * has_exact_cx_kp.squeeze(-1).unsqueeze(-1)
+            vis_m_w = (obs_vis > 0.5).to(torch.float32) * has_exact_cx_kp * brk_boost.unsqueeze(-1)
             u_m2 = torch.zeros((1, T, 2), dtype=torch.float32, device=dev, requires_grad=True)
             opt_m2 = torch.optim.Adam([u_m2], lr=0.05)
-            for _ in range(20):
+            for _ in range(24):
                 opt_m2.zero_grad()
-                dm2 = 0.009 * torch.tanh(_smooth_k7(u_m2)) * has_exact_cx_kp
+                dm2 = 0.013 * torch.tanh(_smooth_k7(u_m2)) * has_exact_cx_kp
                 pr_m2 = snell_project_torch(pts_pol, cx, m_fixed + dm2) * scale_px
-                l_m2 = ((torch.sqrt(((pr_m2 - ob_px) ** 2).sum(dim=-1) + 4.0) * vis_m_w).sum() / vis_m_w.sum().clamp(min=1.0)) + (dm2 ** 2).mean() * 40.0
+                l_m2 = ((torch.sqrt(((pr_m2 - ob_px) ** 2).sum(dim=-1) + 4.0) * vis_m_w).sum() / vis_m_w.sum().clamp(min=1.0)) + (dm2 ** 2).mean() * 25.0
                 l_m2.backward()
                 opt_m2.step()
             with torch.no_grad():
-                dm2 = 0.009 * torch.tanh(_smooth_k7(u_m2)) * has_exact_cx_kp
+                dm2 = 0.013 * torch.tanh(_smooth_k7(u_m2)) * has_exact_cx_kp
                 m_aligned = (m_fixed + dm2)[0].detach().cpu().numpy().astype(np.float32)
 
             out[f"{tag}__s38"] = s_pol
