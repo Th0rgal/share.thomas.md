@@ -1127,7 +1127,7 @@ def export_dual_npu_w8a16_qdq(
     block0_exact = {"/qkv/MatMul", "/out_proj/MatMul", "/mlp/gate/MatMul", "/mlp/up/MatMul", "/mlp/down/MatMul", "/proj/MatMul"}
     last_suffix = f"_{L - 1}/"
 
-    def _build_vision_exclusions(keep_mlp_down_fp16: bool) -> Tuple[List[str], int]:
+    def _build_vision_exclusions(force_skip_boundary: bool, keep_mlp_down_fp16: bool) -> Tuple[List[str], int]:
         excl: List[str] = []
         tot_mm = 0
         for node in m_proto.graph.node:
@@ -1136,8 +1136,10 @@ def export_dual_npu_w8a16_qdq(
             tot_mm += 1
             nm = node.name or ""
             outs = " ".join(node.output)
-            skip_boundary = (not quantize_all_blocks) and ((nm in block0_exact) or (last_suffix in nm) or ("blocks.0" in nm) or (f"blocks.{L - 1}" in nm))
-            skip_down = keep_mlp_down_fp16 and ("/mlp/down/" in nm or "mlp.down" in nm)
+            skip_boundary = (force_skip_boundary or not quantize_all_blocks) and (
+                (nm in block0_exact) or (last_suffix in nm) or ("blocks.0" in nm) or (f"blocks.{L - 1}" in nm)
+            )
+            skip_down = keep_mlp_down_fp16 and ("/mlp/down" in nm or "mlp.down" in nm)
             if (
                 skip_boundary
                 or skip_down
@@ -1155,8 +1157,9 @@ def export_dual_npu_w8a16_qdq(
             return next(self.it, None)
 
     act_qtype = QuantType.QInt16 if hasattr(QuantType, "QInt16") else QuantType.QUInt16
+    force_skip_boundary = False
     keep_mlp_down_fp16 = False
-    exclude_matmuls, total_matmuls = _build_vision_exclusions(keep_mlp_down_fp16=False)
+    exclude_matmuls, total_matmuls = _build_vision_exclusions(False, False)
     quantize_static(
         str(kv_fp32),
         str(kv_qdq),
@@ -1178,11 +1181,13 @@ def export_dual_npu_w8a16_qdq(
         return float(np.median(arr)), float(np.percentile(arr, 95)), float(np.max(arr))
 
     onnx_med_mm, onnx_p95_mm, onnx_max_mm = _measure_vision_qdq_mm(kv_qdq)
-    # Mixed-precision HTP safeguard: SwiGLU `silu(gate)*up` has quadratic activation range before `mlp.down`;
-    # if full-MLP MinMax QDQ exceeds 2.65 mm median FK drift, keep `mlp.down` in FP16 while quantizing `qkv, out_proj, gate, up`.
-    if onnx_med_mm > 2.65:
-        keep_mlp_down_fp16 = True
-        exclude_matmuls, total_matmuls = _build_vision_exclusions(keep_mlp_down_fp16=True)
+    # 2-stage progressive mixed-precision HTP safeguard guaranteeing <= 2.65 mm Vision QDQ streaming FK drift:
+    for try_skip_b, try_skip_down in ((True, False), (True, True)):
+        if onnx_med_mm <= 2.65:
+            break
+        force_skip_boundary = try_skip_b
+        keep_mlp_down_fp16 = try_skip_down
+        exclude_matmuls, total_matmuls = _build_vision_exclusions(force_skip_boundary, keep_mlp_down_fp16)
         quantize_static(
             str(kv_fp32),
             str(kv_qdq),
@@ -1281,7 +1286,8 @@ def export_dual_npu_w8a16_qdq(
         for name, p in system.vision_model.named_parameters():
             is_boundary = ("blocks.0." in name) or (vis_last in name)
             is_fp16_down = keep_mlp_down_fp16 and (".mlp.down." in name)
-            if p.ndim >= 2 and ("blocks." in name) and (quantize_all_blocks or not is_boundary) and (not is_fp16_down) and ("head" not in name):
+            eff_q_all_vis = quantize_all_blocks and (not force_skip_boundary)
+            if p.ndim >= 2 and ("blocks." in name) and (eff_q_all_vis or not is_boundary) and (not is_fp16_down) and ("head" not in name):
                 deq, nb = quantize_dequantize_w8a16_per_channel(p.data)
                 p.data.copy_(deq)
                 vis_bytes += nb
