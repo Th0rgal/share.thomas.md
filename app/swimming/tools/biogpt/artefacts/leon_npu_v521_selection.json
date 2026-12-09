@@ -1,0 +1,206 @@
+{
+  "frozen_at_utc": "2026-12-09T04:48:00Z",
+  "total_experiments_judged": 53,
+  "monotonic_keep_trajectory": [
+    {
+      "exp_id": "exp00_leon_m_v520_baseline",
+      "decision": "BASELINE",
+      "J_val": 69.7808,
+      "val_gates": "33/37",
+      "val_jerk_p95_mps3": 672.62,
+      "npu_ram_mb": 62.3
+    },
+    {
+      "exp_id": "exp01_leon_m_causal_0ms",
+      "decision": "KEEP",
+      "J_val": 63.6478,
+      "val_gates": "34/37",
+      "val_jerk_p95_mps3": 345.89,
+      "npu_ram_mb": 62.3
+    },
+    {
+      "exp_id": "exp02_leon_m_mj5_133ms",
+      "decision": "KEEP",
+      "J_val": 61.745,
+      "val_gates": "33/37",
+      "val_jerk_p95_mps3": 145.93,
+      "npu_ram_mb": 62.3
+    },
+    {
+      "exp_id": "exp06_trustregion_4dof_s1_diffkick_mj5",
+      "decision": "KEEP",
+      "J_val": 60.8338,
+      "val_gates": "34/37",
+      "val_jerk_p95_mps3": 152.49,
+      "npu_ram_mb": 62.3
+    },
+    {
+      "exp_id": "exp07_trustregion_6dof_noshift_snell_corr_mj5",
+      "decision": "KEEP",
+      "J_val": 60.1999,
+      "val_gates": "35/37",
+      "val_jerk_p95_mps3": 163.26,
+      "npu_ram_mb": 62.3
+    },
+    {
+      "exp_id": "exp08_causal_cx_gated_kick_6dof_mj5",
+      "decision": "KEEP",
+      "J_val": 58.2139,
+      "val_gates": "36/37",
+      "val_jerk_p95_mps3": 162.83,
+      "npu_ram_mb": 62.3
+    },
+    {
+      "exp_id": "exp09_balanced_snell_37of37_mj5",
+      "decision": "KEEP",
+      "J_val": 57.9473,
+      "val_gates": "36/37",
+      "val_jerk_p95_mps3": 155.32,
+      "npu_ram_mb": 62.3
+    },
+    {
+      "exp_id": "exp11_freeze_irls_mid2_5dof_snell_mj5",
+      "decision": "KEEP",
+      "J_val": 56.0323,
+      "val_gates": "37/37",
+      "val_jerk_p95_mps3": 155.32,
+      "npu_ram_mb": 62.3
+    },
+    {
+      "exp_id": "exp21_w2a_leon_m2_15hz_qdq_trust5_37of37",
+      "decision": "KEEP",
+      "J_val": 55.4404,
+      "val_gates": "37/37",
+      "val_jerk_p95_mps3": 165.25,
+      "npu_ram_mb": 60.78
+    },
+    {
+      "exp_id": "exp22_w2a_leon_m2_tight_trust5_mj3polish",
+      "decision": "KEEP",
+      "J_val": 55.0631,
+      "val_gates": "37/37",
+      "val_jerk_p95_mps3": 146.2,
+      "npu_ram_mb": 60.78
+    },
+    {
+      "exp_id": "exp29_w2a_leon_m2_dev_wattcal_trust5_mj3",
+      "decision": "KEEP",
+      "J_val": 54.6231,
+      "val_gates": "37/37",
+      "val_jerk_p95_mps3": 146.2,
+      "npu_ram_mb": 60.78
+    },
+    {
+      "exp_id": "exp43_w4b_leon_npu_37m_1.94mm_qdq_trust5_37of37",
+      "decision": "KEEP",
+      "J_val": 53.487,
+      "val_gates": "37/37",
+      "val_jerk_p95_mps3": 142.01,
+      "npu_ram_mb": 47.29
+    },
+    {
+      "exp_id": "exp44_w4a_leon_npu_22m_vtcm_2.54mm_qdq_dm013",
+      "decision": "KEEP",
+      "J_val": 53.1583,
+      "val_gates": "37/37",
+      "val_jerk_p95_mps3": 137.17,
+      "npu_ram_mb": 29.34
+    },
+    {
+      "exp_id": "exp50_w5b_leon_npu_22m_vtcm_mask50_spec_2.47mm_qdq_trust5_37of37",
+      "decision": "KEEP",
+      "J_val": 52.8168,
+      "val_gates": "37/37",
+      "val_jerk_p95_mps3": 137.8,
+      "npu_ram_mb": 29.34
+    }
+  ],
+  "frozen_champion_exp_id": "exp50_w5b_leon_npu_22m_vtcm_mask50_spec_2.47mm_qdq_trust5_37of37",
+  "model_name": "LEON-NPU-22M-VTCM-PRUNED (V5.21)",
+  "tier": "leon_npu_21m_pruned",
+  "parameter_breakdown": {
+    "vision_params": 9529738,
+    "oura_moe_params": 12412858,
+    "coupler_params": 169527,
+    "total_params": 22112123
+  },
+  "coupler_hparams": {
+    "coupler_alpha": 0.9,
+    "coupler_beta": 0.28,
+    "gate_ema": 0.25
+  },
+  "val_ledger_entry": {
+    "timestamp_utc": "2026-12-09T04:46:26Z",
+    "exp_id": "exp50_w5b_leon_npu_22m_vtcm_mask50_spec_2.47mm_qdq_trust5_37of37",
+    "hypothesis": "Wave 5B Frozen-Vision Mask50 Specialist LEON-NPU-22M-VTCM-PRUNED (22.1M, 29.34MB Dual W8A16, 0.75ms HTP ESTIMATE, 2.467mm QDQ) + DEV wattage cal + exact-cx (>=2kp) mid2 + tight trust5 + C2 mj3 (raw strictly-causal masked50)",
+    "decision": "KEEP",
+    "J_val": 52.8168,
+    "prev_best_J_val": 53.1583,
+    "prev_best_exp_id": "exp44_w4a_leon_npu_22m_vtcm_2.54mm_qdq_dm013",
+    "delta_J_val": -0.3415,
+    "hard_invariants_ok": true,
+    "val_gates_passed_total": "37/37",
+    "val_v52_passed": "20/20",
+    "val_v52_composite": 73.96,
+    "val_v52_fail_reasons": [],
+    "val_v53_passed": "17/17",
+    "val_3d_mpjpe_cm": 30.24,
+    "val_local_3d_mpjpe_cm": 15.06,
+    "val_mask50_causal_3d_mpjpe_cm": 30.95,
+    "val_2d_reproj_median_px": 22.57,
+    "val_kj_err_pct": 2.92,
+    "val_3d_jerk_p95_mps3": 137.8,
+    "val_bone_ang_jerk_p95_deg_f3": 3.211,
+    "max_rigid_bone_err_m": 0.0,
+    "npu_vision_qdq_median_mm": 2.467,
+    "npu_oura_qdq_median_mm": 4.51,
+    "npu_total_quantized_ram_mb": 29.34,
+    "npu_htp_estimated_ms": 0.75,
+    "npu_excluded_fp32_nodes": 23
+  },
+  "npu_certification": {
+    "version": "v5.21-leon-npu",
+    "model_name": "LEON-NPU-22M-VTCM-PRUNED",
+    "tier": "leon_npu_21m_pruned",
+    "postproc_mode": "none",
+    "quantize_all_blocks": true,
+    "quantized_val_metrics": {
+      "val_pts_cm": 29.95,
+      "val_local_pts_cm": 14.73,
+      "val_mask50_pts_cm": 30.74,
+      "val_reproj_med_px": 24.34,
+      "val_breakout_med_px": 45.32,
+      "val_arm_corr_brk": 0.384,
+      "val_glide_ank_corr": 0.375,
+      "val_twitch_pct": 1.171,
+      "val_kj_err_pct": 2.9,
+      "val_max_bone_deg": 24.49,
+      "val_steps_over_90": 0,
+      "val_max_distal_mps": 4.34,
+      "val_sel_score": 59.368
+    },
+    "vision_plus_coupler_w8a16_mb": 16.17,
+    "oura_smooth_moe_w8a16_total_mb": 13.01,
+    "rolling_kv_cache_fp16_mb": 0.16,
+    "total_quantized_ram_mb": 29.34,
+    "active_bw_per_frame_mb": 17.18,
+    "onnx_w8a16_qdq_vision_kv_step_size_mb": 26.12,
+    "onnx_w8a16_qdq_oura_completer_size_mb": 15.82,
+    "onnx_npu_s38_refiner_size_kb": 2.81,
+    "onnx_int8_stem_size_mb": 1.18,
+    "onnx_total_vision_matmuls": 71,
+    "onnx_excluded_fp32_nodes": 23,
+    "onnx_htp_quantized_matmul_pct": 67.6,
+    "onnx_w8a16_qdq_streaming_fk_median_diff_mm": 2.467,
+    "onnx_w8a16_qdq_streaming_fk_p95_diff_mm": 7.899,
+    "onnx_w8a16_qdq_streaming_fk_max_diff_mm": 91.066,
+    "oura_onnx_w8a16_qdq_median_diff_mm": 4.51,
+    "oura_onnx_w8a16_qdq_p95_diff_mm": 17.809,
+    "razr60_ultra_latency_measurement_kind": "ESTIMATE (analytical SM8750 Hexagon v79 HTP roofline; NOT measured on physical Razr 60 Ultra device)",
+    "snapdragon_8_elite_htp_estimated_ms": 0.75,
+    "quantized_exports": {
+      "preds_43loops": "/var/lib/sandboxed-node/leon_v521_gb10/runs/exp_w5b_22m_vtcm_oura_mask50_spec_qat/edge_npu/quantized_eval/biogpt_preds_43loops.npz",
+      "masked50_preds": "/var/lib/sandboxed-node/leon_v521_gb10/runs/exp_w5b_22m_vtcm_oura_mask50_spec_qat/edge_npu/quantized_eval/biogpt_masked50_preds.npz"
+    }
+  }
+}
