@@ -671,6 +671,7 @@ def postprocess_predictions_dict_v521(
 
         dev = device if device is not None else (torch.device("cuda:0") if torch.cuda.is_available() else torch.device("cpu"))
         scale_px = torch.tensor([960.0, 682.0], dtype=torch.float32, device=dev)
+        w_mj3 = np.array([0.14, 0.72, 0.14], dtype=np.float32)
         k7_t = torch.tensor([0.03, 0.11, 0.22, 0.28, 0.22, 0.11, 0.03], dtype=torch.float32, device=dev).view(1, 1, 7)
 
         def _smooth_k7(x_bt_c: torch.Tensor) -> torch.Tensor:
@@ -733,16 +734,16 @@ def postprocess_predictions_dict_v521(
             # Freeze raw un-smeared IRLS mid2 (`m0`) so has_2kp (0->1) breakout camera transitions never smear stale pre-breakout offsets!
             m_fixed = torch.from_numpy(m0).to(dev)[None]
             u_5 = torch.zeros((1, T, 5), dtype=torch.float32, device=dev, requires_grad=True)
-            opt_pp = torch.optim.Adam([u_5], lr=0.04)
+            opt_pp = torch.optim.Adam([u_5], lr=0.035)
 
-            for _ in range(30):
+            for _ in range(28):
                 opt_pp.zero_grad()
                 z = _smooth_k7(_smooth_k7(u_5))
-                dth_L = 0.24 * torch.tanh(z[..., 0])
-                dth_R = 0.24 * torch.tanh(z[..., 1])
-                delb_L = 0.16 * torch.tanh(z[..., 2])
-                delb_R = 0.16 * torch.tanh(z[..., 3])
-                d_kick = 0.15 * torch.tanh(z[..., 4]) * kick_gate
+                dth_L = 0.20 * torch.tanh(z[..., 0])
+                dth_R = 0.20 * torch.tanh(z[..., 1])
+                delb_L = 0.13 * torch.tanh(z[..., 2])
+                delb_R = 0.13 * torch.tanh(z[..., 3])
+                d_kick = 0.13 * torch.tanh(z[..., 4]) * kick_gate
 
                 s_cur = s_base.clone()
                 sL0, cL0 = s_base[..., 14], s_base[..., 15]
@@ -759,7 +760,7 @@ def postprocess_predictions_dict_v521(
                 pts, _ = fk_s38_torch(s_cur)
                 pr_px = snell_project_torch(pts, cx, m_fixed) * scale_px
                 vis_kp = (obs_vis > 0.5).to(torch.float32) * (cm_act * brk_boost).unsqueeze(-1) * j_w.view(1, 1, 17)
-                l_all2d = ((torch.sqrt(((pr_px - ob_px) ** 2).sum(dim=-1) + 4.0) * vis_kp).sum() / vis_kp.sum().clamp(min=1.0)) * 2.4
+                l_all2d = ((torch.sqrt(((pr_px - ob_px) ** 2).sum(dim=-1) + 4.0) * vis_kp).sum() / vis_kp.sum().clamp(min=1.0)) * 2.2
 
                 wr2 = ((obs_vis[..., 9] > 0.5) & (obs_vis[..., 10] > 0.5)).to(torch.float32) * cm_act
                 wr_dy_pr = pr_px[..., 9, 1] - pr_px[..., 10, 1]
@@ -767,17 +768,17 @@ def postprocess_predictions_dict_v521(
                 an_sep_pr = (pr_px[..., 15, 1] - pr_px[..., 16, 1]).abs()
                 l_wr = (((wr_dy_pr - wr_dy_ob).abs() * wr2).sum() / wr2.sum().clamp(min=1.0)) * 0.22 + _masked_pearson_loss(wr_dy_pr, wr_dy_ob, wr2) * 4.5
                 l_an = (((an_sep_pr - an_sep_ob).abs() * an2).sum() / an2.sum().clamp(min=1.0)) * 0.25 + _masked_pearson_loss(an_sep_pr, an_sep_ob, an2) * 5.0
-                l_reg = (dth_L.pow(2) + dth_R.pow(2) + delb_L.pow(2) + delb_R.pow(2) + d_kick.pow(2)).mean() * 6.0
+                l_reg = (dth_L.pow(2) + dth_R.pow(2) + delb_L.pow(2) + delb_R.pow(2) + d_kick.pow(2)).mean() * 14.0
                 (l_all2d + l_wr + l_an + l_reg).backward()
                 opt_pp.step()
 
             with torch.no_grad():
                 z = _smooth_k7(_smooth_k7(u_5))
-                dth_L = 0.24 * torch.tanh(z[..., 0])
-                dth_R = 0.24 * torch.tanh(z[..., 1])
-                delb_L = 0.16 * torch.tanh(z[..., 2])
-                delb_R = 0.16 * torch.tanh(z[..., 3])
-                d_kick = 0.15 * torch.tanh(z[..., 4]) * kick_gate
+                dth_L = 0.20 * torch.tanh(z[..., 0])
+                dth_R = 0.20 * torch.tanh(z[..., 1])
+                delb_L = 0.13 * torch.tanh(z[..., 2])
+                delb_R = 0.13 * torch.tanh(z[..., 3])
+                d_kick = 0.13 * torch.tanh(z[..., 4]) * kick_gate
                 s_cur = s_base.clone()
                 sL0, cL0 = s_base[..., 14], s_base[..., 15]
                 sR0, cR0 = s_base[..., 21], s_base[..., 22]
@@ -789,7 +790,17 @@ def postprocess_predictions_dict_v521(
                 s_cur[..., 26] = (s_base[..., 26] + delb_R).clamp(0.05, 2.35)
                 s_cur[..., 28] = (s_base[..., 28] + d_kick).clamp(-1.35, 0.65)
                 s_cur[..., 33] = (s_base[..., 33] - d_kick).clamp(-1.35, 0.65)
-            out[f"{tag}__s38"] = s_cur[0].detach().cpu().numpy().astype(np.float32)
+
+            s_np = s_cur[0].detach().cpu().numpy().astype(np.float32)
+            s_pol = s_np.copy()
+            for t in range(1, T - 1):
+                s_pol[t, 3:] = np.tensordot(w_mj3, s_np[t - 1 : t + 2, 3:], axes=(0, 0))
+            for c_s, c_c in [(14, 15), (21, 22)]:
+                nrm = np.maximum(1e-6, np.hypot(s_pol[:, c_s], s_pol[:, c_c]))
+                s_pol[:, c_s] /= nrm
+                s_pol[:, c_c] /= nrm
+            s_pol[:, 1] = np.maximum(s_pol[:, 1], 0.085)
+            out[f"{tag}__s38"] = s_pol
             out[f"{tag}__mid2"] = m0.astype(np.float32)
             for suffix in ("__muscles", "__red_watts", "__white_watts", "__power_w"):
                 k = f"{tag}{suffix}"
