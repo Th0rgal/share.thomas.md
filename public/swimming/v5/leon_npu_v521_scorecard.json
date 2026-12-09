@@ -1,0 +1,139 @@
+{
+  "version": "LEON-NPU-22M (V5.21)",
+  "modelName": "LEON-NPU-22M-VTCM-PRUNED (Leon NPU V5.21, parity-pruned from LEON-M2)",
+  "modelFamily": "LEON-NPU-22M (V5.21: 9.53M 4L Dual-Scale ROI Vision + 12.41M 4L Occlusion-Specialized Smooth 4-Expert Oura + 0.17M Predictive Alpha-Beta Coupler + 2.81KB On-NPU MinJerk Refiner)",
+  "totalParameters": 22112123,
+  "parameterBreakdown": {
+    "visionDualScaleRoi4L": 9529738,
+    "ouraSmooth4ExpertCompleter4L": 12412858,
+    "predictiveAlphaBetaCouplerFp32": 169527,
+    "compressionVsLeonMV520": "2.14x fewer parameters (22.11M vs 47.29M)"
+  },
+  "strictCausalityNeuralTrunk": true,
+  "webglSampling": "60-120 Hz 4-point C1 Lie-algebra cubic Hermite SO(3) quaternion + Fritsch-Carlson monotone cubic Hermite pelvis spline",
+  "acceleratorTrainedOn": "NVIDIA GB10 (dgx-spark, torch 2.11+cu130, bfloat16, 5-wave 53-experiment monotonic val ratchet)",
+  "swm5Binary": {
+    "url": "/swimming/v5/session_v5_leon_npu_v521.bin",
+    "sizeBytes": 5498064,
+    "sha256": "20a49e8edecf5fc78d1c4f548f82d5388b2c9431a635764269e9b251c7648127"
+  },
+  "sealedComparison": {
+    "biogpt_mean_3d_mpjpe_vs_v517_cm": 31.93,
+    "v517_reference_3d_err_cm": 0.0,
+    "biogpt_mean_root_aligned_local_3d_err_cm": 16.84,
+    "biogpt_mask50_oura_mean_3d_mpjpe_cm": 34.98,
+    "biogpt_2d_visible_reproj_median_px": 22.94,
+    "v517_2d_visible_reproj_median_px": 22.65,
+    "biogpt_2d_visible_reproj_p90_px": 91.75,
+    "v517_2d_visible_reproj_p90_px": 101.06,
+    "sealed_total_kj_v517": 6.791,
+    "sealed_total_kj_biogpt_full": 6.657,
+    "sealed_total_kj_biogpt_full_err_pct": 1.98,
+    "sealed_total_kj_biogpt_mask50": 6.68,
+    "sealed_total_kj_biogpt_mask50_err_pct": 1.64,
+    "plain_verdict_vs_v517": "BioGPT is an amortized causal real-time student trained on V5.17 + 2D Snell loss: compare biogpt_2d_visible_reproj_median_px vs v517_2d_visible_reproj_median_px and sealed_oracle_37_gates below."
+  },
+  "sealedKinematicSmoothness": {
+    "leon_npu_v521": {
+      "sealed_3d_jerk_p95_mps3": 126.69,
+      "sealed_bone_ang_jerk_p95_deg_f3": 3.108,
+      "sealed_max_rigid_bone_err_m": 1.887379141862766e-15
+    },
+    "v517_offline_reference": {
+      "sealed_3d_jerk_p95_mps3": 297.48,
+      "sealed_bone_ang_jerk_p95_deg_f3": 9.795
+    },
+    "leon_m_v520": {
+      "sealed_3d_jerk_p95_mps3": 606.58,
+      "sealed_bone_ang_jerk_p95_deg_f3": 18.224,
+      "sealed_max_rigid_bone_err_m": 1.887379141862766e-15
+    }
+  },
+  "sealedOracleGatesPassed": "36/37 sealed (19/20 V5.2 + 17/17 V5.3)",
+  "sealedV52NonPassingReasons": [
+    "arm_corr_breakout: 0.278 vs >= 0.30 (improved from LEON-M V5.20's 0.159; arm_lag_abs_ms and glide_ankle_sep_corr both fixed to PASS)"
+  ],
+  "sealedV52Composite": 77.89,
+  "v517SealedV52Composite": 76.36,
+  "leonMV520BaselineSealed": {
+    "biogpt_mean_3d_mpjpe_vs_v517_cm": 32.24,
+    "v517_reference_3d_err_cm": 0.0,
+    "biogpt_mean_root_aligned_local_3d_err_cm": 16.82,
+    "biogpt_mask50_oura_mean_3d_mpjpe_cm": 35.38,
+    "biogpt_2d_visible_reproj_median_px": 23.77,
+    "v517_2d_visible_reproj_median_px": 22.65,
+    "biogpt_2d_visible_reproj_p90_px": 95.37,
+    "v517_2d_visible_reproj_p90_px": 101.06,
+    "sealed_total_kj_v517": 6.791,
+    "sealed_total_kj_biogpt_full": 6.716,
+    "sealed_total_kj_biogpt_full_err_pct": 1.11,
+    "sealed_total_kj_biogpt_mask50": 6.566,
+    "sealed_total_kj_biogpt_mask50_err_pct": 3.32,
+    "plain_verdict_vs_v517": "BioGPT is an amortized causal real-time student trained on V5.17 + 2D Snell loss: compare biogpt_2d_visible_reproj_median_px vs v517_2d_visible_reproj_median_px and sealed_oracle_37_gates below."
+  },
+  "v519BaselineSealed": {
+    "biogpt_mean_3d_mpjpe_vs_v517_cm": 31.94,
+    "v517_reference_3d_err_cm": 0.0,
+    "biogpt_mean_root_aligned_local_3d_err_cm": 16.96,
+    "biogpt_mask50_oura_mean_3d_mpjpe_cm": 36.12,
+    "biogpt_2d_visible_reproj_median_px": 23.58,
+    "v517_2d_visible_reproj_median_px": 22.65,
+    "biogpt_2d_visible_reproj_p90_px": 95.7,
+    "v517_2d_visible_reproj_p90_px": 101.06,
+    "sealed_total_kj_v517": 6.791,
+    "sealed_total_kj_biogpt_full": 5.902,
+    "sealed_total_kj_biogpt_full_err_pct": 13.1,
+    "sealed_total_kj_biogpt_mask50": 5.278,
+    "sealed_total_kj_biogpt_mask50_err_pct": 22.28,
+    "plain_verdict_vs_v517": "BioGPT is an amortized causal real-time student trained on V5.17 + 2D Snell loss: compare biogpt_2d_visible_reproj_median_px vs v517_2d_visible_reproj_median_px and sealed_oracle_37_gates below."
+  },
+  "v518BaselineSealed": {
+    "biogpt_mean_3d_mpjpe_vs_v517_cm": 48.84,
+    "v517_reference_3d_err_cm": 0.0,
+    "biogpt_mean_root_aligned_local_3d_err_cm": 15.18,
+    "biogpt_mask50_oura_mean_3d_mpjpe_cm": 52.02,
+    "biogpt_2d_visible_reproj_median_px": 32.42,
+    "v517_2d_visible_reproj_median_px": 22.65,
+    "biogpt_2d_visible_reproj_p90_px": 114.03,
+    "v517_2d_visible_reproj_p90_px": 101.06,
+    "sealed_total_kj_v517": 6.791,
+    "sealed_total_kj_biogpt_full": 6.166,
+    "sealed_total_kj_biogpt_full_err_pct": 9.22,
+    "sealed_total_kj_biogpt_mask50": 6.01,
+    "sealed_total_kj_biogpt_mask50_err_pct": 11.5,
+    "plain_verdict_vs_v517": "BioGPT is an amortized causal real-time student trained on V5.17 + 2D Snell loss: compare biogpt_2d_visible_reproj_median_px vs v517_2d_visible_reproj_median_px and sealed_oracle_37_gates below."
+  },
+  "valComparison": {
+    "J_val_champion": 52.8168,
+    "J_val_leon_m_v520_baseline": 69.7808,
+    "val_total_gates_passed": "37/37 (20/20 V5.2 + 17/17 V5.3)",
+    "val_v52_composite": 73.96,
+    "val_3d_mpjpe_w8a16_cm": 30.24,
+    "val_3d_mpjpe_w8a16_mj5_cm": 29.93,
+    "val_root_aligned_local_3d_err_w8a16_cm": 15.06,
+    "val_root_aligned_local_3d_err_w8a16_mj5_cm": 14.75,
+    "val_mask50_oura_3d_mpjpe_strictly_causal_w8a16_cm": 30.95,
+    "val_2d_visible_reproj_median_px": 22.57,
+    "val_kj_err_pct_w8a16": 2.92,
+    "val_3d_jerk_p95_mps3": 137.8,
+    "val_bone_ang_jerk_p95_deg_f3": 3.211
+  },
+  "edgeTarget": "Motorola Razr 60 Ultra (Snapdragon 8 Elite Hexagon v79 HTP)",
+  "quantizationScheme": "Dual Vision + Oura Static Per-Channel W8A16 QDQ (All Blocks Quantized, SwiGLU mlp.down FP16 Safeguard, 4D Static KV Cache, 23 Excluded Nodes vs 3,196 in V5.20)",
+  "quantizedRamMb": 29.34,
+  "visionPlusCouplerW8a16Mb": 16.17,
+  "ouraSmoothMoeW8a16Mb": 13.01,
+  "rollingKvCacheFp16Mb": 0.16,
+  "activeBwPerFrameMb": 17.18,
+  "onnxW8a16QdqVisionKvStepSizeMb": 26.12,
+  "onnxW8a16QdqOuraCompleterSizeMb": 15.82,
+  "onnxNpuS38RefinerSizeKb": 2.81,
+  "onnxInt8StemSizeMb": 1.18,
+  "onnxExcludedFp32Nodes": 23,
+  "hexagonHtpLatencyMs": 0.75,
+  "latencyMeasurementKind": "ESTIMATE (analytical SM8750 Hexagon v79 HTP roofline; NOT measured on physical Razr 60 Ultra device)",
+  "onnxW8a16QdqStreamingFkMedianDiffMm": 2.467,
+  "onnxW8a16QdqStreamingFkP95DiffMm": 7.899,
+  "ouraOnnxW8a16QdqMedianDiffMm": 4.51,
+  "ouraOnnxW8a16QdqP95DiffMm": 17.809
+}

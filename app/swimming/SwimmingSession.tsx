@@ -16,7 +16,7 @@ import {
   CONTINUOUS_VIDEO_URL,
   DEFAULT_SWIMMING_SESSION,
   SWM5_BIN_URL,
-  SWM5_LEON_M_BIN_URL,
+  SWM5_LEON_NPU_V521_BIN_URL,
 } from './sessionData'
 import {
   FALLBACK_CHAPTERS_V5,
@@ -157,8 +157,8 @@ export default function SwimmingSession() {
         setSwm5Stream(buildFallbackSwm5FromLegacyLoops(seed, chaptersRef.current))
       })
 
-    // Background-cache LEON-M (Leon Medium, 47.3M) stream for 0 ms instant A/B toggling
-    fetch(SWM5_LEON_M_BIN_URL, { signal: ctrl.signal })
+    // Background-cache LEON-NPU-22M (V5.21, 22.1M Dual W8A16 QDQ) stream for 0 ms instant A/B toggling
+    fetch(SWM5_LEON_NPU_V521_BIN_URL, { signal: ctrl.signal })
       .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then(buf => {
         if (ctrl.signal.aborted) return
@@ -704,10 +704,10 @@ export default function SwimmingSession() {
                       syncAtExactMediaTime(videoRef.current?.currentTime ?? mediaTime, true)
                     }
                   }}
-                  title="LEON-M (Leon Medium V5.20) 47.3M Strictly Causal Dual-Scale ROI AI (17/17 V5.3 · 1.1% kJ err · 16.8 cm local / 23.8 px 2D · Static W8A16 QDQ 2.8 mm drift · 62.3 MB · ~1.5 ms Hexagon HTP ESTIMATE)"
+                  title="LEON-NPU-22M (V5.21) 22.1M Compact NPU AI (37/37 val · 36/37 sealed [77.89 V5.2] · 126.7 m/s³ jerk [4.8× smoother than LEON-M, 2.35× smoother than V5.17] · 22.9 px 2D · 2.0% kJ err · Dual W8A16 QDQ 2.47 mm drift · 29.3 MB · ~0.75 ms Hexagon HTP ESTIMATE)"
                 >
                   <i className="swim-v5-npu-dot" aria-hidden="true" />
-                  LEON-M
+                  LEON-NPU
                 </button>
               </div>
             )}
@@ -1034,7 +1034,7 @@ export default function SwimmingSession() {
             <span>3D biomechanical model</span>
             <strong>
               {modelSource === 'biogpt' && biogptAvailable
-                ? 'LEON-M (Leon Medium) · 47.3M Causal (22.8M Vision + 24.3M Oura)'
+                ? 'LEON-NPU-22M (V5.21) · 22.1M Causal (9.5M Vision + 12.4M Oura + C¹ SO(3) Spline)'
                 : 'V5.17 Physics · 33-DOF Newton-Euler'}{' '}
               · {swm5Stream ? `${swm5Stream.header.nFrames.toLocaleString('en-US')} frames` : 'Loading'}
             </strong>
@@ -1042,7 +1042,7 @@ export default function SwimmingSession() {
           <div>
             <span>Edge NPU runtime</span>
             <strong>
-              Razr 60 Ultra · W8A16 QDQ · 62.3 MB · ~1.5 ms Hexagon HTP (ESTIMATE)
+              Razr 60 Ultra · Dual W8A16 QDQ · 29.3 MB (VTCM+L2) · ~0.75 ms Hexagon HTP (ESTIMATE)
             </strong>
           </div>
         </div>

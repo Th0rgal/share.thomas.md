@@ -1,0 +1,76 @@
+{
+  "target_device": "Motorola Razr 60 Ultra",
+  "soc": "Qualcomm Snapdragon 8 Elite (SM8750)",
+  "npu": "Hexagon v79 HTP (QNN v2.31 / LiteRT QNN Delegate)",
+  "ram_gb": 16,
+  "lpddr5x_bw_gb_s": 76.8,
+  "models": {
+    "vision_stem": {
+      "file": "razr60_npu_vision_stem_int8.onnx",
+      "precision": "W8A8_INT8",
+      "input": [
+        1,
+        3,
+        128,
+        128
+      ]
+    },
+    "biogpt_vision_step": {
+      "file": "razr60_biogpt_vision_kv_step_int8.onnx",
+      "precision": "W8A16_INT8_FP32_FK",
+      "kv_window": 24
+    },
+    "biogpt_oura_moe": {
+      "file": "razr60_oura_moe_top2_w4a16_meta.json",
+      "precision": "W4A16_GROUP128_INT4",
+      "experts_total": 16,
+      "experts_active": 2
+    }
+  },
+  "certified_budget": {
+    "version": "v5.21-leon-npu",
+    "model_name": "LEON-NPU-22M-VTCM-PRUNED",
+    "tier": "leon_npu_21m_pruned",
+    "postproc_mode": "none",
+    "quantize_all_blocks": true,
+    "quantized_val_metrics": {
+      "val_pts_cm": 29.95,
+      "val_local_pts_cm": 14.73,
+      "val_mask50_pts_cm": 30.74,
+      "val_reproj_med_px": 24.34,
+      "val_breakout_med_px": 45.32,
+      "val_arm_corr_brk": 0.384,
+      "val_glide_ank_corr": 0.375,
+      "val_twitch_pct": 1.171,
+      "val_kj_err_pct": 2.9,
+      "val_max_bone_deg": 24.49,
+      "val_steps_over_90": 0,
+      "val_max_distal_mps": 4.34,
+      "val_sel_score": 59.368
+    },
+    "vision_plus_coupler_w8a16_mb": 16.17,
+    "oura_smooth_moe_w8a16_total_mb": 13.01,
+    "rolling_kv_cache_fp16_mb": 0.16,
+    "total_quantized_ram_mb": 29.34,
+    "active_bw_per_frame_mb": 17.18,
+    "onnx_w8a16_qdq_vision_kv_step_size_mb": 26.12,
+    "onnx_w8a16_qdq_oura_completer_size_mb": 15.82,
+    "onnx_npu_s38_refiner_size_kb": 2.81,
+    "onnx_int8_stem_size_mb": 1.18,
+    "onnx_total_vision_matmuls": 71,
+    "onnx_excluded_fp32_nodes": 23,
+    "onnx_htp_quantized_matmul_pct": 67.6,
+    "onnx_w8a16_qdq_streaming_fk_median_diff_mm": 2.467,
+    "onnx_w8a16_qdq_streaming_fk_p95_diff_mm": 7.899,
+    "onnx_w8a16_qdq_streaming_fk_max_diff_mm": 91.066,
+    "oura_onnx_w8a16_qdq_median_diff_mm": 4.51,
+    "oura_onnx_w8a16_qdq_p95_diff_mm": 17.809,
+    "razr60_ultra_latency_measurement_kind": "ESTIMATE (analytical SM8750 Hexagon v79 HTP roofline; NOT measured on physical Razr 60 Ultra device)",
+    "snapdragon_8_elite_htp_estimated_ms": 0.75,
+    "quantized_exports": {
+      "preds_43loops": "/var/lib/sandboxed-node/leon_v521_gb10/runs/exp_w5b_22m_vtcm_oura_mask50_spec_qat/edge_npu/quantized_eval/biogpt_preds_43loops.npz",
+      "masked50_preds": "/var/lib/sandboxed-node/leon_v521_gb10/runs/exp_w5b_22m_vtcm_oura_mask50_spec_qat/edge_npu/quantized_eval/biogpt_masked50_preds.npz"
+    },
+    "oura_moe_2.2B_w4a16_total_mb": 13.01
+  }
+}
