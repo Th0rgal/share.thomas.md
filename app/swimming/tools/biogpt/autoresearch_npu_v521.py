@@ -142,6 +142,12 @@ V521_TIER_PRESETS: Dict[str, LeonMConfig] = {
         vis_n_layers=4,
         oura_n_layers=4,
     ),
+    "leon_npu_16m_vtcm_ultra": LeonMConfig(
+        model_name="LEON-NPU-16M-VTCM-ULTRA",
+        tier_name="leon_npu_16m_vtcm_ultra",
+        vis_n_layers=4,
+        oura_n_layers=2,
+    ),
 }
 
 
@@ -150,11 +156,33 @@ def remap_symmetric_depth_pruned_state_dict(
     dst_sd: Dict[str, torch.Tensor],
     cfg_dst: LeonMConfig,
 ) -> Dict[str, torch.Tensor]:
-    """Minitron-style parity-and-UNet-symmetric depth-pruned warm-start from 10L-Vis/8L-Oura LEON-M into 6L/4L or 4L/4L NPU tiers.
+    """Minitron-style parity-and-UNet-symmetric depth-pruned warm-start from 10L/8L LEON-M or 4L/4L LEON-NPU-22M into compact NPU tiers.
     Preserves exact even/odd `short_win`/`long_win` attention window parity AND exact mirror U-Net skip pairings (`N-1-i`)!
     """
     has_vis10 = any(k.startswith("vision_model.blocks.9.") for k in src_sd) and not any(k.startswith("vision_model.blocks.10.") for k in src_sd)
     has_oura8 = any(k.startswith("oura_completer.blocks.7.") for k in src_sd) and not any(k.startswith("oura_completer.blocks.8.") for k in src_sd)
+    has_vis4 = any(k.startswith("vision_model.blocks.3.") for k in src_sd) and not any(k.startswith("vision_model.blocks.4.") for k in src_sd)
+    has_oura4 = any(k.startswith("oura_completer.blocks.3.") for k in src_sd) and not any(k.startswith("oura_completer.blocks.4.") for k in src_sd)
+
+    if has_vis4 and has_oura4 and cfg_dst.vis_n_layers == 4 and cfg_dst.oura_n_layers == 2:
+        rem42: Dict[str, torch.Tensor] = {}
+        for k, v in src_sd.items():
+            if k.startswith("oura_completer.blocks."):
+                continue
+            if k == "oura_completer.unet_lambdas" and v.shape[0] == 2:
+                rem42[k] = v[[0]].clone()
+            elif k in dst_sd and dst_sd[k].shape == v.shape:
+                rem42[k] = v
+        for dst_i, src_i in enumerate([0, 3]):
+            p_src = f"oura_completer.blocks.{src_i}."
+            p_dst = f"oura_completer.blocks.{dst_i}."
+            for k, v in src_sd.items():
+                if k.startswith(p_src):
+                    nk = p_dst + k[len(p_src):]
+                    if nk in dst_sd and dst_sd[nk].shape == v.shape:
+                        rem42[nk] = v
+        return rem42
+
     if not (has_vis10 and has_oura8) or (cfg_dst.vis_n_layers == 10 and cfg_dst.oura_n_layers == 8):
         return src_sd
 
@@ -166,6 +194,7 @@ def remap_symmetric_depth_pruned_state_dict(
     oura_map_by_L = {
         6: ([0, 1, 2, 5, 6, 7], [0, 1, 2]),
         4: ([0, 3, 4, 7], [0, 3]),
+        2: ([0, 7], [0]),
     }
     if cfg_dst.vis_n_layers not in vis_map_by_L or cfg_dst.oura_n_layers not in oura_map_by_L:
         return src_sd
@@ -1181,20 +1210,6 @@ def export_dual_npu_w8a16_qdq(
     act_qtype = QuantType.QInt16 if hasattr(QuantType, "QInt16") else QuantType.QUInt16
     force_skip_boundary = False
     keep_mlp_down_fp16 = False
-    exclude_matmuls, total_matmuls = _build_vision_exclusions(False, False)
-    quantize_static(
-        str(kv_fp32),
-        str(kv_qdq),
-        CalibReader(calib_feeds),
-        quant_format=QuantFormat.QDQ,
-        activation_type=act_qtype,
-        weight_type=QuantType.QInt8,
-        per_channel=True,
-        op_types_to_quantize=["MatMul", "Gemm"],
-        nodes_to_exclude=exclude_matmuls,
-        calibrate_method=CalibrationMethod.MinMax,
-        extra_options={"ActivationSymmetric": True, "WeightSymmetric": True, "MatMulConstBOnly": True},
-    )
 
     def _measure_vision_qdq_mm(onnx_path: Path) -> Tuple[float, float, float]:
         sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
@@ -1202,7 +1217,39 @@ def export_dual_npu_w8a16_qdq(
         arr = np.concatenate(l2_list)
         return float(np.median(arr)), float(np.percentile(arr, 95)), float(np.max(arr))
 
-    onnx_med_mm, onnx_p95_mm, onnx_max_mm = _measure_vision_qdq_mm(kv_qdq)
+    def _quantize_vision_best_calib(excl_list: List[str]) -> Tuple[float, float, float]:
+        best_med, best_p95, best_max = 1e9, 1e9, 1e9
+        cand_tmp = edge_dir / "_tmp_vision_cand_qdq.onnx"
+        calib_trials = [
+            (CalibrationMethod.MinMax, {"ActivationSymmetric": True, "WeightSymmetric": True, "MatMulConstBOnly": True, "CalibTensorRangeSymmetric": True}),
+            (CalibrationMethod.Percentile, {"ActivationSymmetric": True, "WeightSymmetric": True, "MatMulConstBOnly": True, "CalibTensorRangeSymmetric": True, "CalibPercentile": 99.99}),
+            (CalibrationMethod.Percentile, {"ActivationSymmetric": True, "WeightSymmetric": True, "MatMulConstBOnly": True, "CalibTensorRangeSymmetric": True, "CalibPercentile": 99.95}),
+        ]
+        if self_test_cpu:
+            calib_trials = calib_trials[:2]
+        for c_method, c_extra in calib_trials:
+            quantize_static(
+                str(kv_fp32),
+                str(cand_tmp),
+                CalibReader(calib_feeds),
+                quant_format=QuantFormat.QDQ,
+                activation_type=act_qtype,
+                weight_type=QuantType.QInt8,
+                per_channel=True,
+                op_types_to_quantize=["MatMul", "Gemm"],
+                nodes_to_exclude=excl_list,
+                calibrate_method=c_method,
+                extra_options=c_extra,
+            )
+            m_med, m_p95, m_max = _measure_vision_qdq_mm(cand_tmp)
+            if m_med < best_med:
+                best_med, best_p95, best_max = m_med, m_p95, m_max
+                cand_tmp.replace(kv_qdq)
+        cand_tmp.unlink(missing_ok=True)
+        return best_med, best_p95, best_max
+
+    exclude_matmuls, total_matmuls = _build_vision_exclusions(False, False)
+    onnx_med_mm, onnx_p95_mm, onnx_max_mm = _quantize_vision_best_calib(exclude_matmuls)
     # 3-stage progressive mixed-precision HTP safeguard guaranteeing <= 2.65 mm Vision QDQ streaming FK drift
     # while trying lightweight `mlp.down`-only FP16 (+1.97 MB on 4L VTCM!) before boundary-block FP16:
     for try_skip_b, try_skip_down in ((False, True), (True, False), (True, True)):
@@ -1211,20 +1258,7 @@ def export_dual_npu_w8a16_qdq(
         force_skip_boundary = try_skip_b
         keep_mlp_down_fp16 = try_skip_down
         exclude_matmuls, total_matmuls = _build_vision_exclusions(force_skip_boundary, keep_mlp_down_fp16)
-        quantize_static(
-            str(kv_fp32),
-            str(kv_qdq),
-            CalibReader(calib_feeds),
-            quant_format=QuantFormat.QDQ,
-            activation_type=act_qtype,
-            weight_type=QuantType.QInt8,
-            per_channel=True,
-            op_types_to_quantize=["MatMul", "Gemm"],
-            nodes_to_exclude=exclude_matmuls,
-            calibrate_method=CalibrationMethod.MinMax,
-            extra_options={"ActivationSymmetric": True, "WeightSymmetric": True, "MatMulConstBOnly": True},
-        )
-        onnx_med_mm, onnx_p95_mm, onnx_max_mm = _measure_vision_qdq_mm(kv_qdq)
+        onnx_med_mm, onnx_p95_mm, onnx_max_mm = _quantize_vision_best_calib(exclude_matmuls)
     kv_fp32.unlink(missing_ok=True)
 
     # 4. Real Executable Static W8A16 QDQ ONNX for Smooth 4-Expert Oura Completer!
@@ -1428,6 +1462,8 @@ def main() -> int:
     parser.add_argument("--postproc-mode", choices=["none", "causal_0ms", "mj5_133ms", "delag_mj5_133ms", "snell_mj_133ms", "trust5_37of37_mj5"], default="trust5_37of37_mj5")
     parser.add_argument("--quantize-all-blocks", action="store_true")
     parser.add_argument("--qat", action="store_true")
+    parser.add_argument("--freeze-vision", action="store_true", help="Freeze vision_model 100% to specialize oura_completer on mask50 occlusion")
+    parser.add_argument("--mask50-batch-prob", type=float, default=0.0, help="Fraction of DEV batches trained with force_mask50=True")
     parser.add_argument("--n-synth", type=int, default=260)
     parser.add_argument("--batch-size", type=int, default=12)
     parser.add_argument("--max-steps", type=int, default=450)
@@ -1538,11 +1574,17 @@ def main() -> int:
             p.requires_grad_(False)
         apply_ste_w8a16_trunk_quantization_hooks_leon_m(system)
 
+    if args.freeze_vision:
+        system.vision_model.eval()
+        for p in system.vision_model.parameters():
+            p.requires_grad_(False)
+
     ema_system = copy.deepcopy(system).eval()
     for p in ema_system.parameters():
         p.requires_grad_(False)
 
-    mu_params, ad_params = partition_muon_and_adamw_params(system)
+    mu_params = [p for p in partition_muon_and_adamw_params(system)[0] if p.requires_grad]
+    ad_params = [p for p in partition_muon_and_adamw_params(system)[1] if p.requires_grad]
     opt = HybridMuonAdamW(mu_params, ad_params, lr_muon=args.lr_muon, lr_adamw=args.lr_adamw, weight_decay=args.weight_decay)
 
     rng = np.random.default_rng(args.seed)
@@ -1575,6 +1617,8 @@ def main() -> int:
 
     for step in range(1, max_steps_eff + 1):
         system.train()
+        if args.freeze_vision:
+            system.vision_model.eval()
         lr_mult = cosine_lr_multiplier(step, args.warmup_steps, max_steps_eff, min_ratio=0.05)
         for pg in opt.param_groups:
             pg["lr"] = (args.lr_muon if pg["kind"] == "muon" else args.lr_adamw) * lr_mult
@@ -1584,7 +1628,11 @@ def main() -> int:
             int(rng.integers(0, n_real)) if bi < n_real_in_b else int(rng.integers(n_real, n_pool))
             for bi in range(args.batch_size)
         ]
-        batch = collate_leon_m_batch(train_records, batch_idxs, device, rng=rng, augment=True, subwin_prob=0.30, y_jitter_m=0.014)
+        use_m50 = bool(args.mask50_batch_prob > 0.0 and float(rng.random()) < args.mask50_batch_prob)
+        batch = collate_leon_m_batch(
+            train_records, batch_idxs, device, rng=rng, augment=True,
+            force_mask50=use_m50, subwin_prob=0.30, y_jitter_m=0.014,
+        )
         opt.zero_grad(set_to_none=True)
 
         with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_cuda_amp):
