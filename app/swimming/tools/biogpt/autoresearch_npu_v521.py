@@ -125,15 +125,15 @@ V521_TIER_PRESETS: Dict[str, LeonMConfig] = {
         oura_expert_ff=320,
     ),
     "leon_npu_28m_pruned": LeonMConfig(
-        model_name="LEON-NPU-28M-PRUNED",
+        model_name="LEON-NPU-27M-PRUNED",
         tier_name="leon_npu_28m_pruned",
-        vis_n_layers=8,
-        oura_n_layers=6,
+        vis_n_layers=6,
+        oura_n_layers=4,
     ),
     "leon_npu_21m_pruned": LeonMConfig(
-        model_name="LEON-NPU-21M-VTCM-PRUNED",
+        model_name="LEON-NPU-22M-VTCM-PRUNED",
         tier_name="leon_npu_21m_pruned",
-        vis_n_layers=6,
+        vis_n_layers=4,
         oura_n_layers=4,
     ),
 }
@@ -144,21 +144,22 @@ def remap_symmetric_depth_pruned_state_dict(
     dst_sd: Dict[str, torch.Tensor],
     cfg_dst: LeonMConfig,
 ) -> Dict[str, torch.Tensor]:
-    """Minitron-style parity-and-UNet-symmetric depth-pruned warm-start from 14L/10L LEON-M into 8L/6L or 6L/4L NPU tiers.
+    """Minitron-style parity-and-UNet-symmetric depth-pruned warm-start from 10L-Vis/8L-Oura LEON-M into 6L/4L or 4L/4L NPU tiers.
     Preserves exact even/odd `short_win`/`long_win` attention window parity AND exact mirror U-Net skip pairings (`N-1-i`)!
     """
-    has_vis14 = any(k.startswith("vision_model.blocks.13.") for k in src_sd)
-    has_oura10 = any(k.startswith("oura_completer.blocks.9.") for k in src_sd)
-    if not (has_vis14 and has_oura10) or (cfg_dst.vis_n_layers == 14 and cfg_dst.oura_n_layers == 10):
+    has_vis10 = any(k.startswith("vision_model.blocks.9.") for k in src_sd) and not any(k.startswith("vision_model.blocks.10.") for k in src_sd)
+    has_oura8 = any(k.startswith("oura_completer.blocks.7.") for k in src_sd) and not any(k.startswith("oura_completer.blocks.8.") for k in src_sd)
+    if not (has_vis10 and has_oura8) or (cfg_dst.vis_n_layers == 10 and cfg_dst.oura_n_layers == 8):
         return src_sd
 
     vis_map_by_L = {
-        8: ([0, 3, 4, 5, 8, 9, 10, 13], [0, 3, 4, 5]),
-        6: ([0, 3, 6, 7, 10, 13], [0, 3, 6]),
-    }
-    oura_map_by_L = {
+        8: ([0, 1, 2, 3, 6, 7, 8, 9], [0, 1, 2, 3]),
         6: ([0, 1, 4, 5, 8, 9], [0, 1, 4]),
         4: ([0, 3, 6, 9], [0, 3]),
+    }
+    oura_map_by_L = {
+        6: ([0, 1, 2, 5, 6, 7], [0, 1, 2]),
+        4: ([0, 3, 4, 7], [0, 3]),
     }
     if cfg_dst.vis_n_layers not in vis_map_by_L or cfg_dst.oura_n_layers not in oura_map_by_L:
         return src_sd
@@ -170,9 +171,9 @@ def remap_symmetric_depth_pruned_state_dict(
     for k, v in src_sd.items():
         if k.startswith("vision_model.blocks.") or k.startswith("oura_completer.blocks."):
             continue
-        if k == "vision_model.unet_lambdas" and v.shape[0] == 7:
+        if k == "vision_model.unet_lambdas" and v.shape[0] == 5:
             remapped[k] = v[v_skips].clone()
-        elif k == "oura_completer.unet_lambdas" and v.shape[0] == 5:
+        elif k == "oura_completer.unet_lambdas" and v.shape[0] == 4:
             remapped[k] = v[o_skips].clone()
         elif k in dst_sd and dst_sd[k].shape == v.shape:
             remapped[k] = v
