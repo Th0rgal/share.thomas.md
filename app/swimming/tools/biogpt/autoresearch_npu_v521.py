@@ -124,7 +124,78 @@ V521_TIER_PRESETS: Dict[str, LeonMConfig] = {
         oura_shared_ff=320,
         oura_expert_ff=320,
     ),
+    "leon_npu_28m_pruned": LeonMConfig(
+        model_name="LEON-NPU-28M-PRUNED",
+        tier_name="leon_npu_28m_pruned",
+        vis_n_layers=8,
+        oura_n_layers=6,
+    ),
+    "leon_npu_21m_pruned": LeonMConfig(
+        model_name="LEON-NPU-21M-VTCM-PRUNED",
+        tier_name="leon_npu_21m_pruned",
+        vis_n_layers=6,
+        oura_n_layers=4,
+    ),
 }
+
+
+def remap_symmetric_depth_pruned_state_dict(
+    src_sd: Dict[str, torch.Tensor],
+    dst_sd: Dict[str, torch.Tensor],
+    cfg_dst: LeonMConfig,
+) -> Dict[str, torch.Tensor]:
+    """Minitron-style parity-and-UNet-symmetric depth-pruned warm-start from 14L/10L LEON-M into 8L/6L or 6L/4L NPU tiers.
+    Preserves exact even/odd `short_win`/`long_win` attention window parity AND exact mirror U-Net skip pairings (`N-1-i`)!
+    """
+    has_vis14 = any(k.startswith("vision_model.blocks.13.") for k in src_sd)
+    has_oura10 = any(k.startswith("oura_completer.blocks.9.") for k in src_sd)
+    if not (has_vis14 and has_oura10) or (cfg_dst.vis_n_layers == 14 and cfg_dst.oura_n_layers == 10):
+        return src_sd
+
+    vis_map_by_L = {
+        8: ([0, 3, 4, 5, 8, 9, 10, 13], [0, 3, 4, 5]),
+        6: ([0, 3, 6, 7, 10, 13], [0, 3, 6]),
+    }
+    oura_map_by_L = {
+        6: ([0, 1, 4, 5, 8, 9], [0, 1, 4]),
+        4: ([0, 3, 6, 9], [0, 3]),
+    }
+    if cfg_dst.vis_n_layers not in vis_map_by_L or cfg_dst.oura_n_layers not in oura_map_by_L:
+        return src_sd
+
+    v_blocks, v_skips = vis_map_by_L[cfg_dst.vis_n_layers]
+    o_blocks, o_skips = oura_map_by_L[cfg_dst.oura_n_layers]
+    remapped: Dict[str, torch.Tensor] = {}
+
+    for k, v in src_sd.items():
+        if k.startswith("vision_model.blocks.") or k.startswith("oura_completer.blocks."):
+            continue
+        if k == "vision_model.unet_lambdas" and v.shape[0] == 7:
+            remapped[k] = v[v_skips].clone()
+        elif k == "oura_completer.unet_lambdas" and v.shape[0] == 5:
+            remapped[k] = v[o_skips].clone()
+        elif k in dst_sd and dst_sd[k].shape == v.shape:
+            remapped[k] = v
+
+    for dst_i, src_i in enumerate(v_blocks):
+        p_src = f"vision_model.blocks.{src_i}."
+        p_dst = f"vision_model.blocks.{dst_i}."
+        for k, v in src_sd.items():
+            if k.startswith(p_src):
+                nk = p_dst + k[len(p_src):]
+                if nk in dst_sd and dst_sd[nk].shape == v.shape:
+                    remapped[nk] = v
+
+    for dst_i, src_i in enumerate(o_blocks):
+        p_src = f"oura_completer.blocks.{src_i}."
+        p_dst = f"oura_completer.blocks.{dst_i}."
+        for k, v in src_sd.items():
+            if k.startswith(p_src):
+                nk = p_dst + k[len(p_src):]
+                if nk in dst_sd and dst_sd[nk].shape == v.shape:
+                    remapped[nk] = v
+
+    return remapped
 
 
 # ==============================================================================
@@ -1373,9 +1444,10 @@ def main() -> int:
     if args.init_ckpt is not None and args.init_ckpt.exists():
         ck_init = torch.load(args.init_ckpt, map_location="cpu", weights_only=False)
         cur_sd = system.state_dict()
-        matched = {k: v.to(device=device, dtype=cur_sd[k].dtype) for k, v in ck_init["state_dict"].items() if k in cur_sd and cur_sd[k].shape == v.shape}
+        src_sd_eff = remap_symmetric_depth_pruned_state_dict(ck_init["state_dict"], cur_sd, cfg)
+        matched = {k: v.to(device=device, dtype=cur_sd[k].dtype) for k, v in src_sd_eff.items() if k in cur_sd and cur_sd[k].shape == v.shape}
         system.load_state_dict(matched, strict=False)
-        print(json.dumps({"event": "INIT_CKPT_LOADED", "matched_tensors": len(matched), "total_tensors": len(cur_sd)}), flush=True)
+        print(json.dumps({"event": "INIT_CKPT_LOADED", "matched_tensors": len(matched), "total_tensors": len(cur_sd), "tier": cfg.tier_name}), flush=True)
 
     teacher_qat = None
     if args.qat:
