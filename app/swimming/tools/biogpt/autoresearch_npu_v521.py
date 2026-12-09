@@ -124,6 +124,12 @@ V521_TIER_PRESETS: Dict[str, LeonMConfig] = {
         oura_shared_ff=320,
         oura_expert_ff=320,
     ),
+    "leon_npu_37m_pruned": LeonMConfig(
+        model_name="LEON-NPU-37M-PRUNED",
+        tier_name="leon_npu_37m_pruned",
+        vis_n_layers=8,
+        oura_n_layers=6,
+    ),
     "leon_npu_28m_pruned": LeonMConfig(
         model_name="LEON-NPU-27M-PRUNED",
         tier_name="leon_npu_28m_pruned",
