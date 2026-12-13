@@ -1510,3 +1510,39 @@ html.dark .swimming,
   .swim-v5-transport { position: sticky; top: .25rem; z-index: 8; }
   .leon-controls { justify-content: center; }
 }
+
+.swim-study {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin-top: 0.6rem;
+  color: var(--sw-fg-muted);
+  font: 0.83rem/1.5 var(--sw-font-ui);
+}
+.swim-study a, .swim-report a {
+  color: var(--sw-fg-strong);
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.swimming.swim-report {
+  max-width: 46rem;
+  font: 1.13rem/1.6 'Source Serif 4', Georgia, serif;
+}
+.swim-report h1, .swim-report h2 {
+  line-height: 1.15;
+  margin: 1.3em 0 0.5em;
+}
+.swim-report table {
+  width: 100%;
+  border-collapse: collapse;
+  font: clamp(0.75rem, 2vw, 0.92rem)/1.45 var(--sw-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.swim-report caption { color: var(--sw-fg-muted); text-align: left; }
+.swim-report :is(th,td) {
+  padding: 0.65em 0.2em;
+  border-bottom: 1px solid var(--sw-border);
+  text-align: right;
+}
+.swim-report th:first-child { text-align: left; }
