@@ -220,7 +220,9 @@ def synthesize_perturbed_dev_sequence(
         n_water=float(rng.uniform(1.315, 1.355)),
         use_snell=True,
     )
-    cx = np.clip(base_inp["cx_cy_conf"][:, 0].astype(np.float64) * rng.uniform(0.94, 1.06), 0.15, 0.95)
+    crop = base_inp["cx_cy_conf"].copy()
+    crop[:, 0] = np.clip(crop[:, 0] * rng.uniform(0.94, 1.06), 0.15, 0.95)
+    cx = crop[:, 0].astype(np.float64)
     mid2_jit = np.clip(mid2 + rng.normal(0.0, 0.008, size=mid2.shape), 0.05, 0.95)
     proj_px = cam_rand.project_np(pts3d, cx, mid2_jit)[:, :17]
     obs_2d = (proj_px / np.array([[960.0, 682.0]]) + rng.normal(0.0, 0.007, size=(T, 17, 2))).astype(np.float32)
@@ -246,7 +248,7 @@ def synthesize_perturbed_dev_sequence(
         "t": t_orig.astype(np.float32),
         "obs_2d": obs_2d.astype(np.float32),
         "obs_vis": obs_vis.astype(np.float32),
-        "cx_cy_conf": base_inp["cx_cy_conf"].copy(),
+        "cx_cy_conf": crop,
         "rgb_cues": (base_inp["rgb_cues"] + rng.normal(0.0, 0.03, size=base_inp["rgb_cues"].shape)).astype(np.float32),
         "oura_16": oura_16.astype(np.float32),
         "present_mask": base_inp["present_mask"].copy(),
