@@ -1,0 +1,43 @@
+# LEON · estimated 18 m pool · DEV 33–34
+
+The swimmer estimates about 18 m between walls. The published model remains unchanged. A 36 m round trip materially changes absolute position and estimated power. No model tested here meets all quality requirements.
+
+[Interactive comparison](https://share.thomas.md/swimming/18m/comparison.html) · [Full session](https://share.thomas.md/swimming)
+
+## What changed
+
+16 timed training loops (2,420 frames) and three separate calibration loops (471 frames) were solved with the V5.16 physics code at 36 m per round trip. Three previous 36 m solves were reused after checksum verification. Untimed loop 1 remains separate. No official tests or additional validation loops were evaluated. No source footage, archived labels or production artifacts changed.
+
+The isolated input builder uses 36 divided by recorded split duration, updates the main and chapter Oura speed features, and reverses the calculation using the same distance. Every split round-tripped. The solver retains its historical 90% split and 10% visual speed blend. The visual component still has its 1.22–1.62 m/s clamp. This isolates the distance change and leaves possible speed bias. The website already describes 18 m. Its existing exports and continuation logic were not regenerated.
+
+| Equal-loop averages | Training | Calibration |
+|---|---:|---:|
+| Joint shift vs archived V5.16 | 82.77 cm | 81.71 cm |
+| Shift after pelvis alignment | 1.04 cm | 2.60 cm |
+| Archived mechanical power | 71.38 W | 65.46 W |
+| New mechanical power | 34.05 W | 31.66 W |
+| Muscle activation change | 1.45 pp | 1.43 pp |
+
+These are in-camera mechanical estimates. They do not measure metabolic expenditure. Historical and fresh runs have small numerical differences even at the same distance. On the three calibration loops, changing only the observable prior to 17 or 19 m moved joints by 11.77 or 11.89 cm respectively. Mean prior power at 17, 18 and 19 m was 29.54, 32.81 and 36.46 W. These perturbations illustrate sensitivity only.
+
+## Training and decision
+
+Fit three 512-center regressors per variant with independent center draws. Report the mean prediction. The camera models used recorded keypoints, visibility and crop information. The residual learner used a cheaper offline physics prior including the split and archived RGB phase cues. Prior and reference share modeling assumptions. Neither is independent ground truth. The pre-existing V5.21 export uses different geometry and previously saw these loops.
+
+| Calibration vs 18 m simulation | World cm | Relative cm | Elbow ° | Muscle error pp | Power error W |
+|---|---:|---:|---:|---:|---:|
+| V5.21 historical |85.45|13.59|17.56|9.12|33.71|
+| Camera only |42.17|23.77|13.30|15.29|5.15|
+| Camera and split |42.29|23.57|13.31|15.27|4.34|
+| 18 m prior |25.66|18.09|8.24|11.52|2.90|
+| Prior with learned correction |22.92|15.64|9.38|12.13|2.12|
+
+The correction improved position and power error on all three calibration loops. Elbow error and left/right activation difference worsened on all three. Peak recall fell from 55.3% to 39.9%. Torso-aligned reprojection is insufficient to identify distance. Camera-only predictions fit the input image landmarks better than the teacher on average despite weaker 3D agreement.
+
+Across four held-out training folds the correction reduced world error from 30.47 to 17.43 cm, but peak wall penetration reached 6.57 cm and mean p95 jerk was 590 vs 276 for the teacher. In a separate training-fold diagnostic, one-frame Gaussian smoothing in rotation-matrix space and a soft wall constraint reduced jerk to 144 and eliminated penetration, with world error 17.28 cm. Muscle predictions were unchanged. This offline post-processing does not establish a raw model improvement. No additional calibration tuning.
+
+**Decision** Retain 36 m for distance-matched research and reject promotion. The next direct training step requires access to trainable LEON weights. Further physical validation needs measured camera and wall geometry, synchronized independent joint measurements and appropriate muscle recordings. Neither reviewer has certified this iteration.
+
+## Verification
+
+Checkpoint reloads reproduced the calibration predictions. All 2,891 frames and metrics were checked. The comparison covers three laps with five alternatives each.

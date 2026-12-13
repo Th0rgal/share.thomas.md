@@ -15,8 +15,13 @@ export default function SwimmingPage() {
         <a href="/" className="swim-v5-back">← share.thomas.md</a>
         <div className="swim-v5-title-row">
           <h1>LEON · Swimming replay</h1>
-          <span className="swim-v5-subtitle">Nov 29, 2026 · 18 m pool · 43 laps (1,548 m) · Oura Ring 5</span>
+          <span className="swim-v5-subtitle">Nov 29, 2026 · ~18 m pool · 43 laps (~1,548 m) · Oura Ring 5</span>
         </div>
+        <nav className="swim-study" aria-label="Pool distance study">
+          <span>Original replay uses a 25 m pace assumption.</span>
+          <a href="/swimming/18m">18 m report</a>
+          <a href="/swimming/18m/comparison.html">Compare 18 m replays →</a>
+        </nav>
       </header>
       <SwimmingSession />
     </article>
