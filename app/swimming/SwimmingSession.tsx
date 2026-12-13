@@ -331,6 +331,12 @@ export default function SwimmingSession() {
     [drawCalageOverlay, totalMontageS],
   )
 
+  const computeMontageTimeFromVideo = useCallback((rawVideoTime: number) => {
+    if (!videoFallbackRef.current) return rawVideoTime
+    const ch = chaptersRef.current.find(c => c.loop === fallbackLoopRef.current) ?? chaptersRef.current[0]
+    return Math.min(ch.outputEndS - 1e-4, ch.outputStartS + rawVideoTime)
+  }, [])
+
   const getLiveSubframeSample = useCallback((): Swm5Sample | null => {
     const stream = streamRef.current
     if (!stream || stream.header.nFrames === 0) return liveSampleRef.current
@@ -338,13 +344,17 @@ export default function SwimmingSession() {
     const clk = frameClockRef.current
     if (v && !v.paused && !v.ended && clk.basePerfNow > 0) {
       const elapsedS = Math.max(0, (performance.now() - clk.basePerfNow) / 1000) * (v.playbackRate || 1)
-      // Bound strictly within 1 video frame (1/15 s) and strictly before chapter cut!
+      // Interpolate at most one frame from the last presentation callback.
+      // If the decoder skipped callbacks, resample at the actual media clock.
+      // The sampler resolves chapter cuts independently for that timestamp.
       const boundedOffset = Math.min(1 / 15, elapsedS)
       const tInterp = Math.min(clk.chapterEndS - 1e-4, Math.min(totalMontageS, clk.baseMediaT + boundedOffset))
-      return sampleSwm5AtMediaTime(stream, tInterp, chaptersRef.current, liveSampleRef.current)
+      const clock = computeMontageTimeFromVideo(v.currentTime)
+      const t = !v.seeking && Math.abs(clock - tInterp) > 1 / 30 ? clock : tInterp
+      return sampleSwm5AtMediaTime(stream, t, chaptersRef.current, liveSampleRef.current)
     }
     return liveSampleRef.current
-  }, [totalMontageS])
+  }, [computeMontageTimeFromVideo, totalMontageS])
 
   // Re-sample whenever swm5Stream arrives or showCalage toggles
   useEffect(() => {
@@ -365,12 +375,6 @@ export default function SwimmingSession() {
 
     let rvfcHandle: number | null = null
     let cancelled = false
-
-    const computeMontageTimeFromVideo = (rawVideoTime: number): number => {
-      if (!videoFallbackRef.current) return rawVideoTime
-      const ch = chaptersRef.current.find(c => c.loop === fallbackLoopRef.current) ?? chaptersRef.current[0]
-      return Math.min(ch.outputEndS - 1e-4, ch.outputStartS + rawVideoTime)
-    }
 
     const onVideoFrame = (_now: DOMHighResTimeStamp, meta: { mediaTime: number }) => {
       if (cancelled) return
@@ -404,7 +408,7 @@ export default function SwimmingSession() {
       v.removeEventListener('loadeddata', onSyncEvent)
       v.removeEventListener('timeupdate', onSyncEvent)
     }
-  }, [syncAtExactMediaTime, videoFallbackMode, fallbackLoopNum])
+  }, [computeMontageTimeFromVideo, syncAtExactMediaTime, videoFallbackMode, fallbackLoopNum])
 
   // Seek continuous video to target montage time
   const seekToMediaTime = useCallback(
