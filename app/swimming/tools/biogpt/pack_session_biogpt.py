@@ -1,26 +1,16 @@
 #!/usr/bin/env python3
-"""Pack certified BioGPT-V5.18 2.40B neural predictions + Oura Ring 5 16-channel
-5.5-18m out-of-camera continuations into a single SWM5 binary stream
-(`share.thomas.md/public/swimming/v5/session_v5_biogpt.bin`).
+"""Pack neural trajectories and Oura-based continuations into a SWM5 replay.
 
-Enhancements over V5.17 static continuation (`pack_session_v512.py`):
-  1. In-camera `[inS, outS]` frames come directly from the certified 2.40B
-     `BioGPT-Vision` + `BioGPT-OuraCompleterMoE` + `GeodesicCoupler` neural trajectories.
-  2. Out-of-camera `[outputStartS .. inS)` and `(outS .. outputEndS]` (`5.5-18 m`) intervals
-     integrate the live 15 Hz 16-channel Oura Ring 5 telemetry (`chap_oura_16`: time-varying
-     EHR stroke cadence rad/s, %HRR cardiac drift, 2s ACM wrist acceleration, MET, and
-     session fatigue) from the exact neural boundary state with C^2 SO(3) SLERP continuity,
-     100% rigid bone lengths, 1-in-3 bilateral breathing, and stroke-coupled vertical
-     swimming rhythm (`~2.2-2.35 cm` shoulder std, `0` airborne shoulder/pelvis frames).
-  3. Embeds BioGPT-V5.18 model architecture, Razr 60 Ultra Hexagon NPU quantization/latency
-     receipt, and 37-gate oracle + 50%-masked Oura completion benchmarks in the SWM5 header.
+The exporter needs private session inputs and candidate predictions. The
+default metadata describes the legacy V5.19 model. For other models pass
+matching metadata and reports explicitly. The output contains motion samples,
+not neural weights or an on-device latency measurement.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
-import sys
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -28,22 +18,11 @@ import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
 HERE = Path(__file__).resolve().parent
-if (HERE.parent / "candidates/cand_v513_coronal_shoulder").exists():
-    V5_DIR = HERE.parent
-    ROOT = V5_DIR.parents[2]
-else:
-    # Running from share.thomas.md/app/swimming/tools/biogpt/
-    ROOT = HERE.parents[4]
-    V5_DIR = ROOT / ".paloma/swimming/v5"
-
-for _p in (HERE, V5_DIR, V5_DIR / "biogpt", V5_DIR / "candidates/cand_v513_coronal_shoulder"):
-    if _p.exists() and str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
+PUBLIC = HERE.parents[3] / "public/swimming"
 
 from presence_gate_v51 import compute_session_presence
-from run_v513_solver import (
+from crawl_kinematics import (
     coronal_evf_arm_prior_np,
-    mat_to_rot6d_np,
     rx_np,
     ry_np,
     rz_np,
@@ -56,6 +35,7 @@ from spec_v5_contract import (
     decode_session_v5_bin,
     encode_session_v5_bin,
     fk_numpy,
+    mat_to_rot6d_np,
 )
 
 RIGID_BONE_CHAINS: Tuple[Tuple[int, int, int], ...] = (
@@ -686,9 +666,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate-dir", type=Path, default=HERE / "cand_biogpt_v518_eval/out")
     parser.add_argument("--inputs-npz", type=Path, default=HERE / "airgapped_data/biogpt_inputs_43loops.npz")
-    parser.add_argument("--chapters", type=Path, default=ROOT / "share.thomas.md/public/swimming/v5/chapters_v5.json")
-    parser.add_argument("--poses-dir", type=Path, default=ROOT / "share.thomas.md/public/swimming/poses")
-    parser.add_argument("--out", type=Path, default=ROOT / "share.thomas.md/public/swimming/v5/session_v5_biogpt.bin")
+    parser.add_argument("--chapters", type=Path, default=PUBLIC / "v5/chapters_v5.json")
+    parser.add_argument("--poses-dir", type=Path, default=PUBLIC / "poses")
+    parser.add_argument("--out", type=Path, default=PUBLIC / "v5/session_v5_biogpt.bin")
     parser.add_argument("--oracle-report", type=Path, default=HERE / "biogpt_v518_oracle_report.json")
     parser.add_argument("--razr-cert", type=Path, default=HERE / "artefacts/razr60_ultra_edge_v519/razr60_ultra_certification.json")
     parser.add_argument("--solver-name", default="biogpt-v5.19-41.1M-strictly-causal-muon")
