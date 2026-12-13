@@ -37,3 +37,16 @@ The 50 mm foot check still fails in 41 of 43 loops with flagged frames excluded.
 A submerged joint behind the wall falsifies nonpenetration in replay coordinates. A length error above 1 mm would falsify the rigid model. Neither check identifies the cause. The 50 mm margin probes sensitivity and carries no clinical meaning.
 
 These samples include modeled continuations. A clear flag does not establish visibility. Sampling can miss contact between frames. To test motion fidelity, compare synchronized, independently calibrated 3D landmarks and contact times against stated spatial and timing uncertainties. Disagreement beyond those bounds would refute fidelity for that event. This check gives no guarantee about actual technique, forces, muscle activation or injury risk.
+
+## Optional display constraint
+
+The WebGL renderer computes a nonnegative offset after interpolating each pose. A smooth maximum with a 6 mm transition bounds the largest penetration across the 21 joint centers. The renderer moves the entire rig along the wall normal. This preserves relative joint positions and tangential motion. The files, projected video coordinates, muscle channels and work estimates remain unchanged. The displayed pose and raw overlay can therefore disagree.
+
+Run `bun app/swimming/tools/test-display.mjs` at the repository root. Four samples per within-clip interval plus each clip endpoint give 33,635 samples per replay. All displayed centers stayed on the pool side within 1 µm. Physics required no shift.
+
+| Replay | Shift >1 mm | Peak shift | Largest adjacent change in shift | Largest tangential step near wall |
+| --- | ---: | ---: | ---: | ---: |
+| LEON-M | 1,423 | 292.5 mm | 43.1 mm | 44.6 mm |
+| LEON-NPU | 1,862 | 324.6 mm | 47.7 mm | 37.1 mm |
+
+Tangential steps use ankles and toes within 5 mm of the wall at both adjacent samples of a clip. Large steps can still occur. These figures do not establish planted contact, collision-free skin, correct reprojection or accurate acceleration. Use the raw replay for model evaluation.

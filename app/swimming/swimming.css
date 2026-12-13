@@ -223,12 +223,7 @@ html.dark .swimming,
   background: var(--sw-surface);
 }
 
-/* 3D Engine Switcher Pill (V5.17 Reference <-> BioGPT V5.19 Causal Twin) */
 .swim-v5-model-toggle {
-  position: absolute;
-  top: 0.6rem;
-  right: 0.6rem;
-  z-index: 4;
   display: inline-flex;
   align-items: center;
   border: 1px solid var(--sw-border);
@@ -270,18 +265,6 @@ html.dark .swimming,
   background: var(--sw-surface);
   color: var(--sw-fg-strong);
   font-weight: 600;
-}
-
-.swim-v5-npu-dot {
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 50%;
-  background: var(--sw-fg-subtle);
-  flex: 0 0 auto;
-}
-
-.swim-v5-model-toggle button.is-active .swim-v5-npu-dot {
-  background: var(--sw-green);
 }
 
 /* Three.js WebGL2 Viewport */
@@ -1487,4 +1470,43 @@ html.dark .swimming,
   .swim-v5-hz-stats {
     white-space: normal;
   }
+}
+
+.leon-controls, .leon-insights, .leon-wall {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .7rem .85rem;
+  color: var(--sw-fg-muted);
+  font: .75rem/1.5 var(--sw-font-ui);
+}
+.leon-controls { border-bottom: 1px solid var(--sw-border); }
+.leon-controls button { min-height: 32px; }
+.leon-controls .is-active { background: var(--sw-surface-hover); }
+.leon-controls [role=status] { font: .7rem var(--sw-font-mono); }
+.leon-insights, .swim-v5-transport {
+  border: 1px solid var(--sw-border);
+  border-radius: 12px;
+  background: var(--sw-surface);
+}
+.leon-insights { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: .9rem; }
+.leon-insights p { margin: .35rem 0; }
+.leon-insights strong { display: block; font-size: 1.15rem; color: var(--sw-fg-strong); font-variant-numeric: tabular-nums; }
+.leon-insights select {
+  color: var(--sw-fg-strong);
+  background: var(--sw-bg);
+  border: 1px solid var(--sw-border);
+  border-radius: 5px;
+  padding: .25rem;
+  max-width: 100%;
+}
+.leon-fibers { display: flex; flex-wrap: wrap; gap: .6rem; font: .7rem var(--sw-font-mono); }
+.leon-fibers meter { width: 3rem; margin-right: .25rem; }
+.leon-wall { grid-column: 1 / -1; padding: .5rem 0 0; border-top: 1px solid var(--sw-border); }
+@media (max-width: 820px) {
+  .leon-insights { grid-template-columns: minmax(0, 1fr); }
+  .swim-v5-transport { position: sticky; top: .25rem; z-index: 8; }
+  .leon-controls { justify-content: center; }
 }

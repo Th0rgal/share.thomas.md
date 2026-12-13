@@ -3,9 +3,9 @@ import SwimmingSession from './SwimmingSession'
 import './swimming.css'
 
 export const metadata: Metadata = {
-  title: 'Swimming Session · Nov 29, 2026',
+  title: 'LEON · Swimming replay · Nov 29, 2026',
   description:
-    '18 m pool session (43 round-trip laps, 1,548 m): 0–5.5 m continuous video + 5.5–18 m Oura Ring 5 heart-rate extension, 3D WebGL2 muscle-fiber & cardiac biomechanics, and sport/gym equivalents.',
+    'Compare LEON-M, LEON-NPU and physics on one swim. Inspect 3D motion, estimated muscle recruitment and mechanical work across 43 clips.',
 }
 
 export default function SwimmingPage() {
@@ -14,7 +14,7 @@ export default function SwimmingPage() {
       <header className="swim-v5-header">
         <a href="/" className="swim-v5-back">← share.thomas.md</a>
         <div className="swim-v5-title-row">
-          <h1>Swimming Session</h1>
+          <h1>LEON · Swimming replay</h1>
           <span className="swim-v5-subtitle">Nov 29, 2026 · 18 m pool · 43 laps (1,548 m) · Oura Ring 5</span>
         </div>
       </header>

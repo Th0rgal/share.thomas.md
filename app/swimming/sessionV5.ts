@@ -1285,7 +1285,7 @@ export function sampleSwm5AtMediaTime(
     )
   }
 
-  // 2. Reconstruct 21 rigid joints from Fritsch-Carlson C^1 monotone pelvis root + splined bone quaternions (0 shrinkage, 0 wall/water overshoot!)
+  // 2. Reconstruct 21 rigid joints from Fritsch-Carlson C^1 monotone pelvis root + splined bone quaternions
   const pPrev = (hasPrevSeg ? lo - 1 : lo) * 63
   const pA = lo * 63
   const pB = hi * 63

@@ -2,11 +2,11 @@
 
 [Watch the session](https://share.thomas.md/swimming) · [Motion format](sessionV5.ts) · [Validation and limitations](tools/biogpt/BIOMECHANICS.md)
 
-LEON reconstructs one swimmer’s session from pool video and Oura telemetry. The browser synchronizes a recorded montage with precomputed 3D motion. Switch from the default V5.17 physics replay to LEON-NPU to compare the same stroke.
+LEON reconstructs one swimmer’s session from pool video and Oura telemetry. The browser synchronizes a recorded montage with precomputed 3D motion. Choose [LEON-M](https://share.thomas.md/swimming?model=v520), [LEON-NPU](https://share.thomas.md/swimming?model=v521) or [physics](https://share.thomas.md/swimming?model=v517) at the same timestamp. Only the selected replay downloads on first load.
 
 | Replay | Parameters | Availability |
 | --- | ---: | --- |
-| [LEON-M V5.20](../../public/swimming/v5/leon_m_v520_scorecard.json) | 47,293,086 | Archived SWM5 replay |
+| [LEON-M V5.20](../../public/swimming/v5/leon_m_v520_scorecard.json) | 47,293,086 | Web comparison |
 | [LEON-NPU V5.21](../../public/swimming/v5/leon_npu_v521_scorecard.json) | 22,112,123 | Web comparison |
 
 The public binaries contain motion samples, joint rotations and modeled muscle signals. Neural weights are separate. Browser playback speed does not establish phone inference speed.
@@ -14,13 +14,15 @@ The public binaries contain motion samples, joint rotations and modeled muscle s
 ## Reading the animation
 
 - The camera covers part of the pool. Some motion is inferred outside its view.
-- Muscle colors illustrate estimated recruitment. Fiber proportions come from group-level assumptions. A left/right difference is a model output, not a diagnosis.
-- Mechanical work over the replay differs from metabolic calories over the entire workout.
-- Both LEON replays can cross the turn wall. See the [wall check](tools/biogpt/BIOMECHANICS.md) before using turn measurements.
+- Muscle colors illustrate estimated recruitment. Fiber proportions come from group-level assumptions. Treat left/right differences as estimates. Select a muscle to focus the camera. The bars show estimated recruitment as a share of the whole pool of fibers.
+- The clip summary averages each activation channel over 8,441 frames. It sums power samples and divides by 15,000 to convert watts at 15 Hz to kJ. This includes modeled continuations. The full workout estimates below use a different time window.
+- Turn off **Wall constraint** to see raw joints. The display adjustment preserves pose and leaves the video overlay unchanged. Both raw LEON replays can cross the turn wall. See the [wall check](tools/biogpt/BIOMECHANICS.md) before using turn measurements.
 
 ## Run locally
 
 From the repository root, run `bun install --frozen-lockfile` and `bun run dev`, then open `/swimming`. The default video streams from remote storage. Set `NEXT_PUBLIC_SWIMMING_V5_VIDEO_URL` to use your own compatible montage.
+
+Run `bun app/swimming/tools/test-display.mjs` to check interpolated joint placement and the LEON-M clip summary.
 
 With NumPy and SciPy installed, run `python3 app/swimming/tools/biogpt/test_replay_tools.py` to check the public V5.21 binary round trip and synthetic crop calibration. The [exporter](tools/biogpt/pack_session_biogpt.py) also needs private inputs and candidate predictions to generate a new replay.
 

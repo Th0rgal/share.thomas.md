@@ -1,6 +1,7 @@
 'use client'
 
 import { memo, useEffect, useRef, useState } from 'react'
+import { wallOffset } from './replayAnalysis'
 import * as THREE from 'three'
 import {
   MUSCLE_GROUPS_V5,
@@ -16,6 +17,7 @@ import {
 import { spotlightStoreV5, useSpotlightV5 } from './spotlightStore'
 
 export interface SwimmerWebGLProps {
+  wallAssist: boolean
   /** Latest sampled SWM5 frame (used when paused/seeking and as fallback). */
   sample: Swm5Sample | null
   /** Optional zero-overhead live getter read inside WebGL rAF loop during playback. */
@@ -681,7 +683,7 @@ const SwimmerHudOverlay = memo(function SwimmerHudOverlay({
       )}
       {isPresent && !inCam && !activeSpotId && (
         <div className="swim-v5-webgl-hud is-continuation">
-          <span>5.5–18 m continuation · Standard swim + Oura HR</span>
+          <span>5.5–18 m continuation · Inferred stroke + Oura HR</span>
         </div>
       )}
       {isPresent && isHeartHud && liveCardiacHud && (
@@ -717,6 +719,7 @@ const SwimmerHudOverlay = memo(function SwimmerHudOverlay({
 })
 
 function SwimmerWebGLInner({
+  wallAssist,
   sample,
   getLiveSample,
   isPlaying,
@@ -728,6 +731,12 @@ function SwimmerWebGLInner({
   const currentBpmRef = useRef<number>(currentBpm ?? 155)
   const isPlayingRef = useRef(isPlaying)
   const needsRenderRef = useRef(true)
+  const wallRef = useRef(wallAssist)
+  const [unavailable, setUnavailable] = useState(false)
+  useEffect(() => {
+    wallRef.current = wallAssist
+    needsRenderRef.current = true
+  }, [wallAssist])
 
   const [isDragging, setIsDragging] = useState(false)
 
@@ -749,12 +758,17 @@ function SwimmerWebGLInner({
     let isDark = detectDarkTheme()
 
     // 1. WebGL2 Renderer & Scene
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: false,
-      powerPreference: 'high-performance',
-    })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance',
+      })
+    } catch {
+      setUnavailable(true)
+      return
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.toneMappingExposure = 1.06
@@ -2112,9 +2126,14 @@ function SwimmerWebGLInner({
     dom.addEventListener('dblclick', onDoubleClick)
 
     // 6. Responsive ResizeObserver & Live Theme MutationObserver
+    let resolutionScale = 1
+    let slowFrames = 0
+    let fastFrames = 0
     const updateSize = () => {
       const w = Math.max(1, container.clientWidth)
       const h = Math.max(1, container.clientHeight)
+      const ratio = Math.min(window.devicePixelRatio || 1, w < 480 ? 1.5 : 2, Math.sqrt(650000 / (w * h)))
+      renderer.setPixelRatio(ratio * resolutionScale)
       renderer.setSize(w, h, false)
       camera.aspect = w / h
       camera.updateProjectionMatrix()
@@ -2214,6 +2233,8 @@ function SwimmerWebGLInner({
       wallClockSec: number,
     ) => {
       const p = s.points3d
+      const offset = wallRef.current ? wallOffset(p) : 0
+      swimmerWorld.position.x = offset
       const q = s.quatsXyzw
 
       // Exact M = diag(1, -1, 1) world & SO(3) conjugation:
@@ -2412,7 +2433,7 @@ function SwimmerWebGLInner({
 
       // Frame-rate-invariant camera follow EMA (tau = 0.12s while playing, instant snap when paused/scrubbing
       // or on chapter cuts); mid-torso target (0.65 pel + 0.35 sh) frames leading hands symmetrically in +/-X
-      const scenePelvisX = 0.65 * pelX + 0.35 * shX
+      const scenePelvisX = offset + 0.65 * pelX + 0.35 * shX
       const scenePelvisZ = 0.65 * pelZ + 0.35 * shZ
       const segCut = lastSegmentId !== -1 && s.segmentId !== lastSegmentId
       lastSegmentId = s.segmentId
@@ -2447,7 +2468,7 @@ function SwimmerWebGLInner({
       const breachJoints = [0, 7, 8, 9, 10, 17, 18, 19]
       for (let b = 0; b < 8; b++) {
         const j3 = breachJoints[b] * 3
-        const bx = Math.max(0.02, p[j3])
+        const bx = Math.max(0.02, p[j3] + offset)
         const by = -p[j3 + 1]
         const bz = p[j3 + 2]
         const distSurf = Math.abs(by)
@@ -2545,10 +2566,28 @@ function SwimmerWebGLInner({
     let lastTickPerf = performance.now()
     let presenceFade = 0 // smooth C^2 fade: 1.0 in camera zone, 0.80 in Option-1 5.5..18m continuation!
 
+    const orbit = new THREE.Vector3()
+    const focus = new THREE.Vector3()
+    const centre = new THREE.Vector3()
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let zoom = 0
     const tick = (nowPerf: number) => {
       rafId = window.requestAnimationFrame(tick)
       const dtSec = Math.min(0.08, Math.max(0.001, (nowPerf - lastTickPerf) / 1000))
       lastTickPerf = nowPerf
+
+      // Back off only after sustained missed frames. Restore detail when
+      // paused or after a stable recovery to avoid rapid canvas reallocations.
+      const playing = isPlayingRef.current
+      slowFrames = playing && dtSec > 0.045 ? slowFrames + 1 : 0
+      fastFrames = playing && dtSec < 0.022 ? fastFrames + 1 : 0
+      if (resolutionScale === 1 && slowFrames >= 6) {
+        resolutionScale = 0.7
+        updateSize()
+      } else if (resolutionScale < 1 && (!playing || fastFrames >= 120)) {
+        resolutionScale = 1
+        updateSize()
+      }
 
       const liveSample = getLiveSampleRef.current ? getLiveSampleRef.current() : latestSampleRef.current
       const curSample = liveSample ?? latestSampleRef.current
@@ -2634,18 +2673,54 @@ function SwimmerWebGLInner({
         }
       }
 
+      const locked = spotlightStoreV5.getSnapshot().locked
+      let count = 0
+      focus.set(0, 0, 0)
+      if (locked && showSwimmer) {
+        for (const mesh of raycastTargets) {
+          if (mesh.userData.groupId !== locked) continue
+          if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere()
+          centre.copy(mesh.geometry.boundingSphere!.center)
+          focus.add(mesh.localToWorld(centre))
+          count++
+        }
+      }
+      const targetZoom = count ? 1 : 0
+      const alpha = reduced.matches ? 1 : 1 - Math.exp(-dtSec * 12)
+      zoom += (targetZoom - zoom) * alpha
+      if (Math.abs(targetZoom - zoom) > 0.001) needsRenderRef.current = true
+      else zoom = targetZoom
+      if (count) focus.divideScalar(count)
+      if (zoom || count) orbit.lerp(count ? focus : camTarget, alpha)
+      else orbit.copy(camTarget)
+      if (count && orbit.distanceToSquared(focus) > 1e-6) needsRenderRef.current = true
+      const radius = distance * Math.max(1, 1.74 / camera.aspect) * (1 - 0.43 * zoom)
       const cosEl = Math.cos(elevation)
       camera.position.set(
-        camTarget.x + distance * cosEl * Math.sin(azimuth),
-        camTarget.y + distance * Math.sin(elevation),
-        camTarget.z + distance * cosEl * Math.cos(azimuth),
+        orbit.x + radius * cosEl * Math.sin(azimuth),
+        orbit.y + radius * Math.sin(elevation),
+        orbit.z + radius * cosEl * Math.cos(azimuth),
       )
-      camera.lookAt(camTarget)
+      camera.lookAt(orbit)
       renderer.render(scene, camera)
     }
-    rafId = window.requestAnimationFrame(tick)
+    let visible = false
+    const syncVisibility = () => {
+      window.cancelAnimationFrame(rafId)
+      if (!visible || document.hidden) return
+      needsRenderRef.current = true
+      rafId = window.requestAnimationFrame(tick)
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+      syncVisibility()
+    })
+    observer.observe(container)
+    document.addEventListener('visibilitychange', syncVisibility)
 
     return () => {
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', syncVisibility)
       window.cancelAnimationFrame(rafId)
       unsubSpotlight()
       resizeObs.disconnect()
@@ -2672,7 +2747,8 @@ function SwimmerWebGLInner({
       role="img"
       aria-label="Interactive 3D anatomical WebGL2 model in 18 m pool (drag to orbit, scroll to zoom, double-click to reset)"
     >
-      <SwimmerHudOverlay sample={sample} currentBpm={currentBpm} />
+      {unavailable ? <p>3D requires WebGL 2. Video and estimates remain available.</p>
+        : <SwimmerHudOverlay sample={sample} currentBpm={currentBpm} />}
     </div>
   )
 }
