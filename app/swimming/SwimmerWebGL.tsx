@@ -18,6 +18,7 @@ import {
 import { spotlightStoreV5, useSpotlightV5 } from './spotlightStore'
 
 export interface SwimmerWebGLProps {
+  neutralMuscles?: boolean
   strokeLoop?: boolean
   comparisonMode?: 'anatomy' | 'skeleton' | 'overlay' | 'difference'
   /** Synchronised with the selected frame and already in its coordinate system. */
@@ -2424,7 +2425,7 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
         const secAct =
           entry.secondaryIndex !== undefined ? (s.muscles20[entry.secondaryIndex] ?? 0) : primAct
         const wSec = entry.secondaryWeight ?? 0
-        const act = (1 - wSec) * primAct + wSec * secAct
+        const act = propsRef.current.neutralMuscles ? 0 : (1 - wSec) * primAct + wSec * secAct
         const unc = s.unc20[entry.pairIndex] ?? 0
         entry.uniforms.uActivation.value = act
         const { r, g, b, alpha } = muscleThermalRgba(act, unc, isDark)
@@ -2440,7 +2441,8 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
           mat.depthWrite = false
           entry.mesh.renderOrder = 2
         } else {
-          tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
+          if (propsRef.current.neutralMuscles) tmpColor.setHex(isDark ? 0xa2abb5 : 0x778697)
+          else tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
           // Subtle physical underwater depth absorption on submerged parent nodes (leaves aerial recovery crisp!)
           const parentY = entry.mesh.parent ? entry.mesh.parent.position.y : 0
           const subDepth = Math.max(0, -parentY - 0.04)

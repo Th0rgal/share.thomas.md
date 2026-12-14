@@ -171,7 +171,7 @@ export default function Lab(){
     {error?<button onClick={()=>setRetry(x=>x+1)}>Reload unavailable replay</button>:!poses?<p role="status">Loading both poses…</p>:<>
       <div className="lab-stage">
         {fallback?<Fallback {...poses}/>:<Rig wallAssist={false} sample={poses.b} isPlaying={playing}
-          strokeLoop={cycle} comparisonMode={mode} getReference={()=>poses.a} onUnavailable={()=>setFallback(true)}/>}
+          neutralMuscles={modified || model==='guided'} strokeLoop={cycle} comparisonMode={mode} getReference={()=>poses.a} onUnavailable={()=>setFallback(true)}/>}
       </div>
       <div className="lab-row">
         <button className="play" onClick={()=>{if(!playing&&!cycle&&frame>=frames-1)move(0);setPlaying(!playing)}}>{playing?'Pause':'Play'}</button>
@@ -199,9 +199,9 @@ export default function Lab(){
         <PoseEditor loop={loop} model={model} frame={frame} edits={edits} pause={()=>seek(frame)} seek={seek}
           onChange={next=>{setEdits(next);try{localStorage.setItem(storeKey,JSON.stringify(next))}catch{setStorageError(true)}}}/>
       </details>}
-      {modified || model==='guided' ? <p>Muscle and power estimates are hidden because the pose or timing has changed.</p> : <>
+      {modified || model==='guided' ? <p>Neutral anatomy · muscle and power estimates are hidden because the pose or timing has changed.</p> : <>
       <details open><summary>Estimated muscle activation</summary>
-        <p>Left and right percentages · Physics first, selected replay second. Pose edits and guided timing leave activation estimates unchanged.</p>
+        <p>Left and right percentages · Physics first, selected replay second. Constrained and learned arm variants inherit activation from the original correction.</p>
         <div className="lab-muscles">{MUSCLE_GROUPS_V5.map(({label},j)=><div key={j}>{label}
           {[0,1].map(s=>{const values=[poses.a,poses.b].map(x=>Math.round(x.muscles20[2*j+s]*100))
             return <div key={s}>{s?'R':'L'} {values.join(' / ')}%{values.map((v,k)=><i key={k} style={{width:v+'%'}}/>)}</div>})}
