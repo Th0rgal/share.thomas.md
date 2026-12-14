@@ -42,7 +42,7 @@ export default function PoolReport() {
         error rose from 11.52 to 12.13 percentage points.</p>
       <p>The replay shows 21 joints and 20 estimated muscle channels. Both systems
         share physics assumptions. We have no independent measurements of muscle activation.
-        The full 43-lap replay retains its original models while these results remain experimental.</p>
+        The 43-lap replay adjusts lane travel and power to the 18 m pace. This study separately reran the physics solver on 19 laps.</p>
       <h2>Arm timing and the new replay</h2>
       <p>The constrained baseline smooths the 18 m correction and keeps the joints inside the wall.
         On the three calibration clips, smoothing reduced motion jerk by 77%.

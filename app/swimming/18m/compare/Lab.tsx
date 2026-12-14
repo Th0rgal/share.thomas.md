@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { decodeSwm5, sampleSwm5AtMediaTime, MUSCLE_GROUPS_V5, type Swm5Sample, type Swm5Stream } from '../../sessionV5'
 import { constrainWall, applyEdits, parseEdits, type Edit } from '../editor'
+import { atPoolPace } from '../../poolPace'
 import PoseEditor from '../PoseEditor'
 
 const Rig = dynamic(() => import('../../SwimmerWebGL'), { ssr: false })
@@ -27,7 +28,7 @@ const info = {
   adaptive:'Rejected for release. Learned timing increased elbow error on these laps.',
   residual:'Original 18 m correction before smoothing or wall constraints.',
   prior:'Initial reconstruction from detections, split timing and physical assumptions.',
-  N:'Historical 25 m speed assumptions. Align the pelvis to isolate posture.',
+  N:'V5.21 with an 18 m pace adjustment. Align the pelvis to isolate posture.',
   pace:'Recorded keypoints, visibility, crop information and split pace.',
   blind:'Recorded keypoints, visibility and crop information only.',
 }
@@ -117,7 +118,8 @@ export default function Lab(){
     Promise.all(['ref',model].map(async name=>{
       const r=await fetch('/swimming/18m/motion/'+loop+'-'+name+'.bin',{signal:controller.signal})
       if(!r.ok)throw Error('Missing replay')
-      return decodeSwm5(await r.arrayBuffer())
+      const stream=decodeSwm5(await r.arrayBuffer())
+      return name==='N' ? atPoolPace(stream, loop) : stream
     })).then(data=>{
       if(controller.signal.aborted)return
       const [a,b]=data

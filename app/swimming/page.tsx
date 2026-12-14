@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { POOL_LENGTH_M, TOTAL_SWIM_DISTANCE_M, TOTAL_LAPS_COUNT } from './sessionV5'
 import SwimmingSession from './SwimmingSession'
 import './swimming.css'
 
@@ -15,14 +16,8 @@ export default function SwimmingPage() {
         <a href="/" className="swim-v5-back">← share.thomas.md</a>
         <div className="swim-v5-title-row">
           <h1>LEON · Swimming replay</h1>
-          <span className="swim-v5-subtitle">Nov 29, 2026 · ~18 m pool · 43 laps (~1,548 m) · Oura Ring 5</span>
+          <span className="swim-v5-subtitle"><span className="swim-session-date">29 Nov 2026 · </span>{POOL_LENGTH_M} m pool · {TOTAL_LAPS_COUNT} laps · ≈{TOTAL_SWIM_DISTANCE_M.toLocaleString('en-US')} m</span>
         </div>
-        <nav className="swim-study" aria-label="Pool distance study">
-          <a href="/swimming/18m/compare">Featured 18 m replay →</a>
-          <a href="/swimming/pitch">Watch the 14 s film</a>
-          <a href="/swimming/18m">18 m report</a>
-          <span>Full session below uses the original 25 m pace assumption.</span>
-        </nav>
       </header>
       <SwimmingSession />
     </article>

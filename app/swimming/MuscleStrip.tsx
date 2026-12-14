@@ -90,7 +90,7 @@ function MuscleStripInner({
       <div className="swim-v5-section-bar">
         <div className="swim-v5-kicker-group">
           <span className="swim-v5-kicker">
-            CARDIAC &amp; MUSCLE STIMULATION
+            Heart &amp; muscles
             {isContinuation ? ' · 5.5–18 M CONT.' : !isPresent ? ' · 5.5–18 M OURA' : ''}
           </span>
         </div>
@@ -119,30 +119,32 @@ function MuscleStripInner({
         </div>
       </div>
 
-      {/* PLAIN-ENGLISH RED vs. WHITE FIBER & MECHANICAL WORK EQUIVALENCE KEY */}
-      <div className="swim-v5-fiber-guide" aria-label="Red versus white muscle fiber contraction physiology and mechanical work equivalence">
-        <div className="swim-v5-fg-item">
-          <span className="swim-v5-fg-dot is-red" aria-hidden="true" />
-          <div>
-            <strong>Red fibers · Slow-twitch (Type I)</strong>
-            <span>Myoglobin-rich aerobic endurance — slow, fatigue-resistant contractions sustaining rhythm &amp; body trim.</span>
+      <details className="swim-key">
+        <summary>Muscle fibers and work estimates</summary>
+        <div className="swim-v5-fiber-guide" aria-label="Red versus white muscle fiber contraction physiology and mechanical work equivalence">
+          <div className="swim-v5-fg-item">
+            <span className="swim-v5-fg-dot is-red" aria-hidden="true" />
+            <div>
+              <strong>Red fibers · Slow-twitch (Type I)</strong>
+              <span>Myoglobin-rich aerobic endurance — slow, fatigue-resistant contractions sustaining rhythm &amp; body trim.</span>
+            </div>
+          </div>
+          <div className="swim-v5-fg-item">
+            <span className="swim-v5-fg-dot is-white" aria-hidden="true" />
+            <div>
+              <strong>White fibers · Fast-twitch (Type IIa / IIx)</strong>
+              <span>Glycogen-fueled rapid force — recruited above threshold for heavy water catch &amp; explosive wall push-offs.</span>
+            </div>
+          </div>
+          <div className="swim-v5-fg-item">
+            <span className="swim-v5-fg-dot is-work" aria-hidden="true" />
+            <div>
+              <strong>Gym equivalents · Endurance work (kJ)</strong>
+              <span>Matched by 3D concentric work (force × shortening) + isometric holds across ~1,200 low-load strokes, not failure sets.</span>
+            </div>
           </div>
         </div>
-        <div className="swim-v5-fg-item">
-          <span className="swim-v5-fg-dot is-white" aria-hidden="true" />
-          <div>
-            <strong>White fibers · Fast-twitch (Type IIa / IIx)</strong>
-            <span>Glycogen-fueled rapid force — recruited above threshold for heavy water catch &amp; explosive wall push-offs.</span>
-          </div>
-        </div>
-        <div className="swim-v5-fg-item">
-          <span className="swim-v5-fg-dot is-work" aria-hidden="true" />
-          <div>
-            <strong>Gym equivalents · Endurance work (kJ)</strong>
-            <span>Matched by 3D concentric work (force × shortening) + isometric holds across ~1,200 low-load strokes, not failure sets.</span>
-          </div>
-        </div>
-      </div>
+      </details>
 
       {/* FEATURED CARDIAC MYOCARDIUM VOLUME, INTENSITY ZONES & WALKING EQUIVALENT */}
       <button

@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { atPoolPace } from './poolPace'
 import { cutOpacity } from './playback'
 import { hybridReplay } from './hybrid'
 import ReplayInsights from './ReplayInsights'
@@ -52,7 +53,7 @@ const SwimmerWebGL = dynamic(() => import('./SwimmerWebGL'), {
 const SPEEDS = [0.25, 0.5, 1] as const
 type PlaybackSpeed = (typeof SPEEDS)[number]
 const MODELS = {
-  hybrid: { label: 'Hybrid', detail: 'Physics motion · LEON-M + Physics muscles' },
+  hybrid: { label: 'Hybrid', detail: 'Physics motion · blended muscles' },
   v517: { label: 'Physics', detail: 'V5.17 · Newton–Euler', url: SWM5_BIN_URL },
   v520: { label: 'LEON-M', detail: 'V5.20 · 47.3M parameters', url: SWM5_LEON_M_BIN_URL },
   v521: { label: 'LEON-NPU', detail: 'V5.21 · 22.1M parameters', url: SWM5_LEON_NPU_V521_BIN_URL },
@@ -74,7 +75,8 @@ export default function SwimmingSession() {
   const session = DEFAULT_SWIMMING_SESSION
 
   const [chaptersManifest, setChaptersManifest] = useState<ChaptersV5Manifest>(FALLBACK_CHAPTERS_V5)
-  const [swm5Stream, setSwm5Stream] = useState<Swm5Stream | null>(null)
+  const [sourceStream, setSourceStream] = useState<Swm5Stream | null>(null)
+  const swm5Stream = useMemo(() => sourceStream && atPoolPace(sourceStream), [sourceStream])
   const [modelSource, setModelSource] = useState<SwimModelSource>('v517')
   const [requested, setRequested] = useState<SwimModelSource | null>(null)
   const [loadError, setLoadError] = useState(false)
@@ -189,7 +191,7 @@ export default function SwimmingSession() {
       if (!decoded || ctrl.signal.aborted) return
       setModelSource(key)
       setUsingFallbackPoses(false)
-      setSwm5Stream(decoded)
+      setSourceStream(decoded)
     }
     load().catch(() => {
       if (ctrl.signal.aborted) return
@@ -199,7 +201,7 @@ export default function SwimmingSession() {
         const fallback = streams.current.v517 ? 'v517' : streams.current.v520 ? 'v520' : null
         if (fallback) {
           setModelSource(fallback)
-          setSwm5Stream(streams.current[fallback]!)
+          setSourceStream(streams.current[fallback]!)
           setUsingFallbackPoses(false)
         }
         return
@@ -214,7 +216,7 @@ export default function SwimmingSession() {
       legacyLoopsRef.current = seed
       setModelSource('v517')
       setUsingFallbackPoses(true)
-      setSwm5Stream(buildFallbackSwm5FromLegacyLoops(seed, chaptersRef.current))
+      setSourceStream(buildFallbackSwm5FromLegacyLoops(seed, chaptersRef.current))
     })
     return () => ctrl.abort()
   }, [requested, retry, session.posesByLoop])
@@ -254,7 +256,7 @@ export default function SwimmingSession() {
         .then(d => {
           if (cancelled || !d || !Array.isArray(d.frames)) return
           legacyLoopsRef.current = { ...legacyLoopsRef.current, [lp]: d.frames }
-          setSwm5Stream(buildFallbackSwm5FromLegacyLoops(legacyLoopsRef.current, chaptersRef.current))
+          setSourceStream(buildFallbackSwm5FromLegacyLoops(legacyLoopsRef.current, chaptersRef.current))
         })
         .catch(() => {
           fetchedLegacySetRef.current.delete(lp)
@@ -610,19 +612,9 @@ export default function SwimmingSession() {
                 title={MODELS[key].detail}>{MODELS[key].label}</button>
             ))}
           </div>
-          <span>{!isSwimmerPresent ? 'No pose' : !inCameraZone ? 'Inferred motion' : uiSample?.occluded ? 'Occluded · inferred' : 'Camera zone · estimated pose'}</span>
           <span role="status">{loadError && usingFallbackPoses ? 'Legacy poses · Select Physics to retry.' : loadError ? `Could not load ${MODELS[requested ?? 'v517'].label}. Select to retry.`
             : !swm5Stream || requested !== modelSource ? 'Loading replay…' : MODELS[modelSource].detail}</span>
         </div>
-        {modelSource === 'hybrid' && swm5Stream && (
-          <details className="hybrid-note">
-            <summary>How Hybrid works</summary>
-            Physics drives every joint and supplies mechanical power. We blend LEON-M’s muscle
-            estimates with Physics, reducing LEON-M’s influence where limb positions or stroke
-            phases disagree. This is post-processing of two precomputed replays. Muscle activity
-            is estimated, with no independent measurement.
-          </details>
-        )}
         <div className="swim-v5-split">
           {/* Left: Single Continuous Pool Video */}
           <div className="swim-v5-video-pane">
@@ -681,13 +673,7 @@ export default function SwimmingSession() {
             >
               <b>L{activeChapter.loop}</b>
               <span>
-                {isSwimmerPresent
-                  ? inCameraZone
-                    ? PHASE_LABELS[currentPhase]
-                    : modelSource !== 'v517' && modelSource !== 'hybrid'
-                      ? `5.5–${POOL_LENGTH_M} m continuation (${MODELS[modelSource].label} + Oura)`
-                      : `5.5–${POOL_LENGTH_M} m continuation (Oura + std. swim)`
-                  : `5.5–${POOL_LENGTH_M} m pool (Oura HR est.)`}
+                {inCameraZone && isSwimmerPresent ? PHASE_LABELS[currentPhase] : 'Off camera'}
               </span>
             </div>
 
@@ -714,124 +700,126 @@ export default function SwimmingSession() {
           </div>
         </div>
 
-      </section>
-      <div className="swim-v5-transport">
-        <button
-          type="button"
-          className="swim-v5-play-btn"
-          onClick={togglePlay}
-          aria-label={isPlaying ? 'Pause video' : 'Play video'}
-        >
-          {isPlaying ? (
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-              <rect x="2" y="1.5" width="3" height="9" rx="0.8" />
-              <rect x="7" y="1.5" width="3" height="9" rx="0.8" />
-            </svg>
-          ) : (
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-              <path d="M2.5 1.5L10.5 6L2.5 10.5V1.5Z" />
-            </svg>
-          )}
-        </button>
+        <div className="swim-v5-transport">
+          <button
+            type="button"
+            className="swim-v5-play-btn"
+            onClick={togglePlay}
+            aria-label={isPlaying ? 'Pause video' : 'Play video'}
+          >
+            {isPlaying ? (
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="1.5" width="3" height="9" rx="0.8" />
+                <rect x="7" y="1.5" width="3" height="9" rx="0.8" />
+              </svg>
+            ) : (
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <path d="M2.5 1.5L10.5 6L2.5 10.5V1.5Z" />
+              </svg>
+            )}
+          </button>
 
-        <div
-          ref={scrubberRef}
-          className="swim-v5-scrubber"
-          role="slider"
-          tabIndex={0}
-          aria-label="Continuous video timeline (43 chapters)"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(totalMontageS)}
-          aria-valuenow={Math.round(mediaTime)}
-          onPointerDown={e => {
-            e.currentTarget.setPointerCapture(e.pointerId)
-            scrubbingRef.current = true
-            const hit = mediaFromClientX(e.clientX)
-            if (hit) {
+          <div
+            ref={scrubberRef}
+            className="swim-v5-scrubber"
+            role="slider"
+            tabIndex={0}
+            aria-label="Continuous video timeline (43 chapters)"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(totalMontageS)}
+            aria-valuenow={Math.round(mediaTime)}
+            onPointerDown={e => {
+              e.currentTarget.setPointerCapture(e.pointerId)
+              scrubbingRef.current = true
+              const hit = mediaFromClientX(e.clientX)
+              if (hit) {
+                updateScrubberTooltip(hit.frac, hit.t)
+                seekToMediaTime(hit.t)
+              }
+            }}
+            onPointerMove={e => {
+              const hit = mediaFromClientX(e.clientX)
+              if (!hit) return
               updateScrubberTooltip(hit.frac, hit.t)
-              seekToMediaTime(hit.t)
-            }
-          }}
-          onPointerMove={e => {
-            const hit = mediaFromClientX(e.clientX)
-            if (!hit) return
-            updateScrubberTooltip(hit.frac, hit.t)
-            if (scrubbingRef.current) {
-              seekToMediaTime(hit.t)
-            }
-          }}
-          onPointerUp={e => {
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              e.currentTarget.releasePointerCapture(e.pointerId)
-            }
-            scrubbingRef.current = false
-          }}
-          onPointerCancel={() => {
-            scrubbingRef.current = false
-            hideScrubberTooltip()
-          }}
-          onPointerLeave={() => {
-            if (!scrubbingRef.current) hideScrubberTooltip()
-          }}
-        >
-          <div className="swim-v5-scrubber-track">
-            <div className="swim-v5-scrubber-fill" style={{ width: `${progressPct.toFixed(3)}%` }} />
-            {chapters.map(ch => {
-              if (ch.loop === 1) return null
-              const leftPct = (ch.outputStartS / totalMontageS) * 100
-              return (
-                <i
-                  key={ch.loop}
-                  className="swim-v5-tick"
-                  style={{ left: `${leftPct.toFixed(3)}%` }}
-                />
-              )
-            })}
-            <span className="swim-v5-thumb" style={{ left: `${progressPct.toFixed(3)}%` }} />
+              if (scrubbingRef.current) {
+                seekToMediaTime(hit.t)
+              }
+            }}
+            onPointerUp={e => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+              scrubbingRef.current = false
+            }}
+            onPointerCancel={() => {
+              scrubbingRef.current = false
+              hideScrubberTooltip()
+            }}
+            onPointerLeave={() => {
+              if (!scrubbingRef.current) hideScrubberTooltip()
+            }}
+          >
+            <div className="swim-v5-scrubber-track">
+              <div className="swim-v5-scrubber-fill" style={{ width: `${progressPct.toFixed(3)}%` }} />
+              {chapters.map(ch => {
+                if (ch.loop === 1) return null
+                const leftPct = (ch.outputStartS / totalMontageS) * 100
+                return (
+                  <i
+                    key={ch.loop}
+                    className="swim-v5-tick"
+                    style={{ left: `${leftPct.toFixed(3)}%` }}
+                  />
+                )
+              })}
+              <span className="swim-v5-thumb" style={{ left: `${progressPct.toFixed(3)}%` }} />
+            </div>
+
+            <div ref={tooltipRef} className="swim-v5-tooltip" aria-hidden="true" />
           </div>
 
-          <div ref={tooltipRef} className="swim-v5-tooltip" aria-hidden="true" />
-        </div>
-
-        <div className="swim-v5-readout" aria-live="off">
-          <b>L{activeChapter.loop}/43</b>
-          <span>·</span>
-          <span>
-            {elapsed(mediaTime)} / {elapsed(totalMontageS)}
-          </span>
-          {currentBpm !== null && (
-            <>
+          <div className="swim-v5-readout" aria-live="off">
+            <b>L{activeChapter.loop}/43</b>
+            <span>·</span>
+            <span>
+              {elapsed(mediaTime)} / {elapsed(totalMontageS)}
+            </span>
+            <span className="swim-live-data">
+              {currentBpm !== null && (
+                <>
+                  <span>·</span>
+                  <span>{currentBpm} bpm</span>
+                </>
+              )}
               <span>·</span>
-              <span>{currentBpm} bpm</span>
-            </>
-          )}
-          <span>·</span>
-          <span>
-            {currentPowerW !== null
-              ? `${currentPowerW} W`
-              : offscreenPowerW !== null
-                ? `~${offscreenPowerW} W`
-                : '— W'}
-          </span>
+              <span>
+                {currentPowerW !== null
+                  ? `${currentPowerW} W`
+                  : offscreenPowerW !== null
+                    ? `~${offscreenPowerW} W`
+                    : '— W'}
+              </span>
+            </span>
+          </div>
+
+          <div className="swim-v5-speeds" role="group" aria-label="Playback speed">
+            {SPEEDS.map(s => (
+              <button
+                key={s}
+                type="button"
+                className={speed === s ? 'is-active' : ''}
+                aria-pressed={speed === s}
+                onClick={() => setSpeed(s)}
+              >
+                {s}×
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="swim-v5-speeds" role="group" aria-label="Playback speed">
-          {SPEEDS.map(s => (
-            <button
-              key={s}
-              type="button"
-              className={speed === s ? 'is-active' : ''}
-              aria-pressed={speed === s}
-              onClick={() => setSpeed(s)}
-            >
-              {s}×
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {swm5Stream && !usingFallbackPoses && <ReplayInsights stream={swm5Stream} sample={uiSample}
-        wallAssist={wallAssist} onWallChange={setWallAssist} />}
+        {swm5Stream && !usingFallbackPoses && <ReplayInsights stream={swm5Stream} sample={uiSample}
+          wallAssist={wallAssist} onWallChange={setWallAssist} split={activeChapter.splitS} />}
+      </section>
       {/* 3. CARDIAC VOLUME INTENSITY, BILATERAL MUSCLES & 18 M POOL OURA EXTENSION */}
       <MuscleStrip
         stream={swm5Stream}
@@ -1012,6 +1000,8 @@ export default function SwimmingSession() {
       {/* 5. COLLAPSED MINIMAL METADATA FOOTER */}
       <details className="swim-v5-details">
         <summary>Session telemetry &amp; model</summary>
+        <p>Each lap is a 36 m round trip. The replay adjusts lane travel and estimates power from the recorded split. Lap 1 uses the median split. Pose and muscle estimates come from the original exports.</p>
+        {modelSource === 'hybrid' && <p>Hybrid uses Physics motion and blends its muscle estimates with LEON-M. Occlusion and disagreement reduce LEON-M’s influence.</p>}
         <div className="swim-v5-details-grid">
           <div>
             <span>Pool geometry</span>
