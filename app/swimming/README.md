@@ -6,7 +6,8 @@
   <a href="https://share.thomas.md/swimming?model=hybrid">Interactive replay</a> ·
   <a href="https://share.thomas.md/swimming/pitch/editorial/d.mp4?v=agi40">20-second film</a> ·
   <a href="references/README.md">43 blurred clips</a> ·
-  <a href="#2-the-models">Models</a>
+  <a href="#2-the-models">Models</a> ·
+  <a href="https://github.com/Th0rgal/leon">Dedicated repo</a>
 </p>
 
 My camera could see about 5.5 m of an 18 m pool. I could watch myself turn, but as soon as I pushed off the wall I swam out of frame. My ring kept recording.
