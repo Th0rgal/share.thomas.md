@@ -1,5 +1,7 @@
 # LEON · Swimming replay
 
+[Watch the 14-second launch film](https://share.thomas.md/swimming/pitch) · [Animation pitch and tweet draft](pitch/README.md) · [Featured 18 m comparison](https://share.thomas.md/swimming/18m/compare)
+
 [Watch the session](https://share.thomas.md/swimming) · [Motion format](sessionV5.ts) · [Validation and limitations](tools/biogpt/BIOMECHANICS.md)
 
 LEON reconstructs one swimmer’s session from pool video and Oura telemetry. The browser synchronizes a recorded montage with precomputed 3D motion. Choose [LEON-M](https://share.thomas.md/swimming?model=v520), [LEON-NPU](https://share.thomas.md/swimming?model=v521) or [physics](https://share.thomas.md/swimming?model=v517) at the same timestamp. Only the selected replay downloads on first load.

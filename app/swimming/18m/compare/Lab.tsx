@@ -22,7 +22,7 @@ type Model = keyof typeof options
 const modes = ['overlay','skeleton','difference','anatomy'] as const
 const info = {
   smooth:'Offline smoothing and wall constraint on the 18 m correction.',
-  shoulder:'Per-arm timing with elbow flexion preserved. Exploratory results on previously seen laps.',
+  shoulder:'Featured trial · lap 40 had the smallest shoulder-relative wrist gap of the three laps for this model. Elbow flexion is preserved.',
   guided:'Uses Physics to retime each arm separately. This visual aid cannot measure independent accuracy.',
   adaptive:'Rejected for release. Learned timing increased elbow error on these laps.',
   residual:'Original 18 m correction before smoothing or wall constraints.',
@@ -63,11 +63,11 @@ function pair(streams:Swm5Stream[],frame:number,cycle:boolean,align:boolean,edit
 }
 export default function Lab(){
   const [ready,setReady]=useState(false)
-  const [loop,setLoop]=useState(36)
-  const [model,setModel]=useState<Model>('smooth')
+  const [loop,setLoop]=useState(40)
+  const [model,setModel]=useState<Model>('shoulder')
   const [mode,setMode]=useState<typeof modes[number]>('overlay')
   const [relative,setRelative]=useState(false)
-  const [align,setAlign]=useState(false)
+  const [align,setAlign]=useState(true)
   const [cycle,setCycle]=useState(false)
   const [playing,setPlaying]=useState(false)
   const [speed,setSpeed]=useState(1)
@@ -91,7 +91,7 @@ export default function Lab(){
     if(choice && Object.prototype.hasOwnProperty.call(options,choice))setModel(choice as Model)
     if([36,39,40].includes(lap))setLoop(lap)
     setCycle(params.get('cycle')==='1')
-    setAlign(params.get('align')==='1')
+    setAlign(params.has('align') ? params.get('align')==='1' : !choice)
     const view=modes.find(m=>m===params.get('view'))
     if(view)setMode(view)
     setReady(true)
@@ -104,7 +104,7 @@ export default function Lab(){
   useEffect(()=>{
     if(!ready)return
     const url=new URL(location.href)
-    for(const [k,v] of Object.entries({model,lap:String(loop),cycle:cycle?'1':'',align:align?'1':'',view:mode})){
+    for(const [k,v] of Object.entries({model,lap:String(loop),cycle:cycle?'1':'',align:align?'1':'0',view:mode})){
       if(v)url.searchParams.set(k,v)
       else url.searchParams.delete(k)
     }

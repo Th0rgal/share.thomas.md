@@ -44,7 +44,7 @@ export default function PoolReport() {
         share physics assumptions. We have no independent measurements of muscle activation.
         The full 43-lap replay retains its original models while these results remain experimental.</p>
       <h2>Arm timing and the new replay</h2>
-      <p>The default view smooths the 18 m correction and keeps the joints inside the wall.
+      <p>The constrained baseline smooths the 18 m correction and keeps the joints inside the wall.
         On the three calibration clips, smoothing reduced motion jerk by 77%.
         Wrist error relative to each shoulder barely changed, from 26.29 to 26.22 cm.</p>
       <p>The learned timing experiment brought that wrist error to 25.61 cm,
@@ -53,7 +53,7 @@ export default function PoolReport() {
         never to score the independent model.</p>
       <p>A follow-up <a href="/swimming/18m/compare?model=shoulder&amp;align=1">adaptive shoulders trial</a> preserved
         elbow flexion and reduced wrist error to 24.87 cm. This was an exploratory
-        change on the same laps. The constrained replay remains the default.</p>
+        change on the same laps. The comparison opens on lap 40, the strongest of the three for shoulder-relative wrist error with this model. The smoother baseline remains selectable.</p>
       <p>Use Stroke loop to repeat a blended approach stroke in place.
         For the recorded timing, leave it off. Expand Edit arm poses to adjust
         the shoulders, elbows and wrists. The browser saves these edits locally.</p>
