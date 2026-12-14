@@ -4,13 +4,15 @@ import { useRef, useState } from 'react'
 import styles from './review.module.css'
 
 const cuts = [
-  { id: 'a', name: 'Essay' },
-  { id: 'b', name: 'Field notes' },
-  { id: 'c', name: 'Diary' },
+  { id: 'a', name: 'Essay', duration: 14 },
+  { id: 'b', name: 'Field notes', duration: 14 },
+  { id: 'c', name: 'Diary', duration: 14 },
+  { id: 'd', name: 'Session', duration: 20 },
 ]
 
 export function Cuts() {
-  const [selected, setSelected] = useState(0)
+  const [selected, setSelected] = useState(3)
+  const { duration } = cuts[selected]
   const [time, setTime] = useState(0)
   const [running, setRunning] = useState(false)
   const players = useRef<Array<HTMLVideoElement | null>>([])
@@ -29,7 +31,9 @@ export function Cuts() {
     const playing = !from.paused
     from.pause()
     to.preload = 'auto'
-    to.currentTime = from.ended ? 0 : from.currentTime
+    const nextTime = from.ended || from.currentTime >= cuts[index].duration ? 0 : from.currentTime
+    to.currentTime = nextTime
+    setTime(nextTime)
     setSelected(index)
     if (playing) void to.play().catch(() => { setRunning(false) })
   }
@@ -50,21 +54,21 @@ export function Cuts() {
           onPause={() => { if (index === selected) setRunning(false) }}
           onTimeUpdate={event => { if (index === selected) setTime(event.currentTarget.currentTime) }}
           preload={index === selected ? 'auto' : 'none'}
-          aria-label={name + ', 14 seconds, silent with subtitles'}
+          aria-label={name + ', ' + cuts[index].duration + ' seconds, silent with subtitles'}
           src={'/swimming/pitch/editorial/' + id + '.mp4'} />
       ))}
       <div className={styles.transport}>
         <button onClick={toggle}>{running ? 'Pause' : 'Play'}</button>
-        <input aria-label="Film position in seconds" type="range" min={0} max={14} step={1 / 30}
+        <input aria-label="Film position in seconds" type="range" min={0} max={duration} step={1 / 30}
           value={time} onChange={event => {
             const player = players.current[selected]
             if (player) player.currentTime = event.target.valueAsNumber
             setTime(event.target.valueAsNumber)
           }} />
-        <span>{time.toFixed(1)} / 14 s</span>
+        <span>{time.toFixed(1)} / {duration} s</span>
       </div>
       <div className={styles.links}>
-        <span>Switch cuts to compare the same moment.</span>
+        <span>Cut D includes the full session summary.</span>
         <a download href={'/swimming/pitch/editorial/' + cuts[selected].id + '.mp4'}>Download {cuts[selected].id.toUpperCase()}</a>
       </div>
     </>
