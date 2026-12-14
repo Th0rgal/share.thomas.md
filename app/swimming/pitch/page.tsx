@@ -43,10 +43,11 @@ export default function Pitch() {
         <summary>Subtitles</summary>
         <p>I trained a 47M-parameter model on my swim data.
           It uses my ring and camera data to replay my stroke in 3D.
-          It estimates muscle activation on both sides.
-          I can spot imbalances in my stroke.</p>
+          It predicts activation by muscle group and fiber type.
+          And spots asymmetries in my stroke.</p>
       </details>
-      <p>The close-up illustrates fibers shortening and thickening during contraction. I did not measure muscle activity or fiber composition.
+      <p>The animation uses estimated calf activation during the push-off to illustrate recruitment of Type I, IIa and IIx fibers.
+        The model assumes a typical fiber mix. I did not measure my fiber composition or muscle activity directly.
         The <a href="/swimming/18m">18 m study</a> explains how pool length affects the reconstruction.</p>
     </article>
   )
