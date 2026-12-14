@@ -2,19 +2,28 @@
 
 [![An anatomical reconstruction over the swimmer’s body in the pool](../../../public/swimming/pitch/poster.jpg)](https://share.thomas.md/swimming/pitch)
 
-[Watch the film](https://share.thomas.md/swimming/pitch) · [Download the MP4](https://share.thomas.md/swimming/pitch/leon-m.mp4) · [Try the replay](https://share.thomas.md/swimming?model=hybrid)
+[Watch the film](https://share.thomas.md/swimming/pitch) · [MP4 with subtitles](https://share.thomas.md/swimming/pitch/leon-m.mp4) · [MP4 without text](https://share.thomas.md/swimming/pitch/leon-m-clean.mp4) · [Try the replay](https://share.thomas.md/swimming?model=hybrid)
 
 ## Animation pitch
 
-Start with the pool camera. Keep the swimmer in frame as a translucent anatomical model appears over the moving body. Pull the model out of the water into a 3D replay. Finish with one question an engineer might actually take back to the pool. Why does the model estimate more activation in my right biceps?
+Start with the pool camera. Keep the swimmer in frame as a translucent anatomical model appears over the moving body. Cut to the same turn in a modeled 18 m pool. Finish with one question an engineer might actually take back to the pool. Why does the model estimate more activation in my right biceps?
 
 | Time | Picture |
 |---|---|
-| 0–1.2 s | Full-frame freestyle footage. |
+| 0–1.2 s | Wide square crop of the pool camera. |
 | 1.2–3.2 s | Anatomical overlay with hand-placed tracking points and estimated foot positions through spray. |
-| 3.2–7.8 s | Full-body Physics turn in slow motion, colored by Hybrid muscle estimates. |
+| 3.2–7.8 s | Full-body Physics turn in the tiled pool, colored by Hybrid muscle estimates. |
 | 7.8–11.4 s | Illustrated muscle fibers shorten and thicken in close-up. |
 | 11.4–14 s | Return to the pool with estimated biceps activation across 43 clips. Left 20.8%, right 23.6%. |
+
+## Subtitles
+
+- **0–3.2 s** I trained a 47M-parameter model on my swim data.
+- **3.2–7.8 s** It uses my ring and camera data to replay my stroke in 3D.
+- **7.8–11.4 s** It estimates muscle activation on both sides.
+- **11.4–14 s** I can spot imbalances in my stroke.
+
+The closing line includes the estimated biceps averages. The text-free edit omits both captions and numbers.
 
 ## Draft tweet
 
@@ -34,4 +43,4 @@ https://share.thomas.md/swimming?model=hybrid
 
 ## Alt text
 
-A muscle model overlays a freestyle swimmer, followed by a 3D replay and a close-up of contracting muscle fibers. The swimmer returns to view. Across 43 clips, Hybrid estimates average biceps activation of 20.8% on the left and 23.6% on the right.
+A muscle model overlays a freestyle swimmer, followed by a slow-motion 3D turn against the tiled pool wall and a close-up of contracting muscle fibers. The swimmer returns to view. Across 43 clips, Hybrid estimates average biceps activation of 20.8% on the left and 23.6% on the right.
