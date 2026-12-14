@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import '../swimming.css'
 
 const title = 'LEON Hybrid · Swimming in motion'
-const description = 'Fourteen seconds from pool footage to a 3D replay and an estimate of left and right muscle activity.'
+const description = 'From pool footage to a 3D turn, then inside the left calf during push-off.'
 const poster = '/swimming/pitch/poster.jpg'
 
 export const metadata: Metadata = {
@@ -46,7 +46,8 @@ export default function Pitch() {
           It predicts activation by muscle group and fiber type.
           And spots asymmetries in my stroke.</p>
       </details>
-      <p>The animation uses estimated calf activation during the push-off to illustrate recruitment of Type I, IIa and IIx fibers.
+      <p>At push-off, the camera follows the left gastrocnemius, the large muscle at the back of the calf.
+        A slow-motion illustration shows how Type I, IIa and IIx fibers might respond to the estimated activation.
         The model assumes a typical fiber mix. I did not measure my fiber composition or muscle activity directly.
         The <a href="/swimming/18m">18 m study</a> explains how pool length affects the reconstruction.</p>
     </article>

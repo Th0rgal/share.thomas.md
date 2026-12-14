@@ -12,18 +12,19 @@ Start with the pool camera. Keep the swimmer in frame as a translucent anatomica
 |---|---|
 | 0–1.2 s | Wide square crop of the pool camera. |
 | 1.2–3.2 s | Anatomical overlay with hand-placed tracking points and estimated foot positions through spray. |
-| 3.2–7.8 s | Full-body Physics turn in the tiled pool, colored by Hybrid muscle estimates. |
-| 7.8–11.4 s | Type I, IIa and IIx bundles contract in sequence during the calf push-off. |
+| 3.2–5.4 s | Full-body Physics turn in the tiled pool, colored by Hybrid muscle estimates. |
+| 5.4–7.8 s | The camera follows the left gastrocnemius through the turn, then moves inside the muscle. |
+| 7.8–11.4 s | The view opens from a single red bundle to show Type I, IIa and IIx recruitment in slow motion. |
 | 11.4–14 s | Return to the pool with estimated biceps activation across 43 clips. Left 20.8%, right 23.6%. |
 
 ## Subtitles
 
 - **0–3.2 s** I trained a 47M-parameter model on my swim data.
-- **3.2–7.8 s** It uses my ring and camera data to replay my stroke in 3D.
+- **3.2–7.0 s** It uses my ring and camera data to replay my stroke in 3D.
 - **7.8–11.4 s** It predicts activation by muscle group and fiber type.
 - **11.4–14 s** And spots asymmetries in my stroke.
 
-The fiber shot follows the replay’s estimated calf recruitment during the turn, slowed down for clarity. Hybrid predicts muscle group activation. The replay estimates recruitment by fiber type using a population-based fiber mix and thresholds. Color, shape and shortening are illustrative.
+The fiber shot follows the replay’s estimated left calf recruitment during the turn, slowed down for clarity. Hybrid predicts muscle group activation. The replay estimates recruitment by fiber type using a population-based fiber mix and thresholds. Color, shape and shortening are illustrative.
 
 The closing line compares estimated mean biceps activation across 43 clips. A difference between sides alone cannot establish a technique fault. The text-free edit omits captions, labels and numbers.
 
@@ -45,4 +46,4 @@ https://share.thomas.md/swimming?model=hybrid
 
 ## Alt text
 
-A muscle model overlays a freestyle swimmer, followed by a slow-motion 3D turn against the tiled pool wall and a wider view of three contracting fiber types, shown in red, copper and ivory. The swimmer returns to view. Across 43 clips, Hybrid estimates average biceps activation of 20.8% on the left and 23.6% on the right.
+A muscle model overlays a freestyle swimmer, followed by a slow-motion 3D turn against the tiled pool wall. The camera moves into the left calf, revealing three contracting fiber types in red, copper and ivory. The swimmer returns to view. Across 43 clips, Hybrid estimates average biceps activation of 20.8% on the left and 23.6% on the right.
