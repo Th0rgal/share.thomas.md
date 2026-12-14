@@ -5,7 +5,7 @@ import './swimming.css'
 export const metadata: Metadata = {
   title: 'LEON · Swimming replay · Nov 29, 2026',
   description:
-    'Compare LEON-M, LEON-NPU and physics on one swim. Inspect 3D motion, estimated muscle recruitment and mechanical work across 43 clips.',
+    'Compare Hybrid, LEON-M, LEON-NPU and Physics on one swim. Inspect 3D motion, estimated muscle recruitment and mechanical work across 43 clips.',
 }
 
 export default function SwimmingPage() {

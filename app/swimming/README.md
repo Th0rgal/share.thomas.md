@@ -4,7 +4,7 @@
 
 [Watch the session](https://share.thomas.md/swimming) · [Motion format](sessionV5.ts) · [Validation and limitations](tools/biogpt/BIOMECHANICS.md)
 
-LEON reconstructs one swimmer’s session from pool video and Oura telemetry. The browser synchronizes a recorded montage with precomputed 3D motion. Choose [LEON-M](https://share.thomas.md/swimming?model=v520), [LEON-NPU](https://share.thomas.md/swimming?model=v521) or [physics](https://share.thomas.md/swimming?model=v517) at the same timestamp. Only the selected replay downloads on first load.
+LEON reconstructs one swimmer’s session from pool video and Oura telemetry. The browser synchronizes a recorded montage with precomputed 3D motion. The default [Hybrid replay](https://share.thomas.md/swimming?model=hybrid) downloads Physics and LEON-M together. Switch to [LEON-M](https://share.thomas.md/swimming?model=v520), [LEON-NPU](https://share.thomas.md/swimming?model=v521) or [physics](https://share.thomas.md/swimming?model=v517) at the same timestamp. Direct links to individual models load a single stream.
 
 | Replay | Parameters | Availability |
 | --- | ---: | --- |
@@ -12,6 +12,12 @@ LEON reconstructs one swimmer’s session from pool video and Oura telemetry. Th
 | [LEON-NPU V5.21](../../public/swimming/v5/leon_npu_v521_scorecard.json) | 22,112,123 | Web comparison |
 
 The public binaries contain motion samples, joint rotations and modeled muscle signals. Neural weights are separate. Browser playback speed does not establish phone inference speed.
+
+## How Hybrid works
+
+[Hybrid](hybrid.ts) uses the Physics trajectory for the whole body, including turns, camera projection and mechanical power. For each of 20 muscle channels it blends the two activation estimates. A matching, visible phase gives LEON-M up to 75% weight. Occlusion or a phase mismatch lowers that starting weight to 25%. A 25 cm RMS discrepancy in relative joint positions halves the weight. A centered five-frame filter smooths weights within each clip before blending.
+
+This is a display heuristic with no additional learned parameters. It preserves Physics motion exactly. It has no independent muscle validation and requires both precomputed streams. All 43 clips retain the original 25 m pace assumption. See the [18 m study](https://share.thomas.md/swimming/18m) for the distance correction.
 
 ## Reading the animation
 
@@ -24,7 +30,7 @@ The public binaries contain motion samples, joint rotations and modeled muscle s
 
 From the repository root, run `bun install --frozen-lockfile` and `bun run dev`, then open `/swimming`. The default video streams from remote storage. Set `NEXT_PUBLIC_SWIMMING_V5_VIDEO_URL` to use your own compatible montage.
 
-Run `bun app/swimming/tools/test-display.mjs` to check interpolated joint placement and the LEON-M clip summary.
+Run `bun app/swimming/tools/test-hybrid.mjs` to check motion parity, blending and clip boundaries. Run `bun app/swimming/tools/test-display.mjs` to check interpolated joint placement and the LEON-M clip summary.
 
 With NumPy and SciPy installed, run `python3 app/swimming/tools/biogpt/test_replay_tools.py` to check the public V5.21 binary round trip and synthetic crop calibration. The [exporter](tools/biogpt/pack_session_biogpt.py) also needs private inputs and candidate predictions to generate a new replay.
 

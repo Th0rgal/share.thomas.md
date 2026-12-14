@@ -1546,3 +1546,15 @@ html.dark .swimming,
   text-align: right;
 }
 .swim-report th:first-child { text-align: left; }
+
+.hybrid-note {
+  padding: .6rem 1rem;
+  color: var(--sw-fg-muted);
+  font: .84rem/1.55 var(--sw-font-ui);
+  border-bottom: 1px solid var(--sw-border);
+}
+.hybrid-note summary { cursor: pointer; color: var(--sw-fg-strong); }
+.hybrid-note[open] summary { margin-bottom: .35rem; }
+@media (max-width: 430px) {
+  .leon-controls .swim-v5-model-toggle button { padding-inline: .34rem; }
+}

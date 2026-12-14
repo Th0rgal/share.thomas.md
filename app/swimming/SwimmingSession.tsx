@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { hybridReplay } from './hybrid'
 import ReplayInsights from './ReplayInsights'
 import MuscleStrip from './MuscleStrip'
 import {
@@ -50,6 +51,7 @@ const SwimmerWebGL = dynamic(() => import('./SwimmerWebGL'), {
 const SPEEDS = [0.25, 0.5, 1] as const
 type PlaybackSpeed = (typeof SPEEDS)[number]
 const MODELS = {
+  hybrid: { label: 'Hybrid', detail: 'Physics motion · LEON-M + Physics muscles' },
   v517: { label: 'Physics', detail: 'V5.17 · Newton–Euler', url: SWM5_BIN_URL },
   v520: { label: 'LEON-M', detail: 'V5.20 · 47.3M parameters', url: SWM5_LEON_M_BIN_URL },
   v521: { label: 'LEON-NPU', detail: 'V5.21 · 22.1M parameters', url: SWM5_LEON_NPU_V521_BIN_URL },
@@ -57,7 +59,7 @@ const MODELS = {
 type SwimModelSource = keyof typeof MODELS
 function linkedModel(): SwimModelSource {
   const key = new URLSearchParams(location.search).get('model')
-  return key === 'v520' || key === 'v521' ? key : 'v517'
+  return key === 'v520' || key === 'v521' || key === 'v517' ? key : 'hybrid'
 }
 
 type VideoWithRVFC = HTMLVideoElement & {
@@ -131,7 +133,7 @@ export default function SwimmingSession() {
   videoFallbackRef.current = videoFallbackMode
   fallbackLoopRef.current = fallbackLoopNum
 
-  // Read the deep link after hydration. Only the requested replay is downloaded.
+  // Read the deep link after hydration. Hybrid reuses the two source streams in the replay cache.
   useEffect(() => {
     const ctrl = new AbortController()
 
@@ -159,17 +161,31 @@ export default function SwimmingSession() {
     const ctrl = new AbortController()
     const key = requested
     setLoadError(false)
+    async function source(name: Exclude<SwimModelSource, 'hybrid'>) {
+      const cached = streams.current[name]
+      if (cached) return cached
+      const response = await fetch(MODELS[name].url, { signal: ctrl.signal })
+      if (!response.ok) throw new Error('Replay unavailable')
+      const bytes = await response.arrayBuffer()
+      ctrl.signal.throwIfAborted()
+      const stream = decodeSwm5(bytes)
+      streams.current[name] = stream
+      return stream
+    }
     async function load() {
       let decoded = streams.current[key]
-      if (!decoded) {
-        const response = await fetch(MODELS[key].url, { signal: ctrl.signal })
-        if (!response.ok) throw new Error('Replay unavailable')
-        const bytes = await response.arrayBuffer()
+      if (!decoded && key === 'hybrid') {
+        const [leon, physics] = await Promise.allSettled([source('v520'), source('v517')])
         if (ctrl.signal.aborted) return
-        decoded = decodeSwm5(bytes)
-        streams.current[key] = decoded
+        if (leon.status === 'rejected' || physics.status === 'rejected') {
+          throw new Error('Hybrid requires both replays')
+        }
+        decoded = hybridReplay(leon.value, physics.value)
+        streams.current.hybrid = decoded
+      } else if (key !== 'hybrid') {
+        decoded = await source(key)
       }
-      if (ctrl.signal.aborted) return
+      if (!decoded || ctrl.signal.aborted) return
       setModelSource(key)
       setUsingFallbackPoses(false)
       setSwm5Stream(decoded)
@@ -177,6 +193,16 @@ export default function SwimmingSession() {
     load().catch(() => {
       if (ctrl.signal.aborted) return
       setLoadError(true)
+      if (key === 'hybrid') {
+        // Keep the original label on a single-source fallback.
+        const fallback = streams.current.v517 ? 'v517' : streams.current.v520 ? 'v520' : null
+        if (fallback) {
+          setModelSource(fallback)
+          setSwm5Stream(streams.current[fallback]!)
+          setUsingFallbackPoses(false)
+        }
+        return
+      }
       if (key !== 'v517') return
       const seed: Record<number, LoopPoseFrame[]> = {}
       fetchedLegacySetRef.current.clear()
@@ -597,6 +623,15 @@ export default function SwimmingSession() {
           <span role="status">{loadError && usingFallbackPoses ? 'Legacy poses · Select Physics to retry.' : loadError ? `Could not load ${MODELS[requested ?? 'v517'].label}. Select to retry.`
             : !swm5Stream || requested !== modelSource ? 'Loading replay…' : MODELS[modelSource].detail}</span>
         </div>
+        {modelSource === 'hybrid' && swm5Stream && (
+          <details className="hybrid-note">
+            <summary>How Hybrid works</summary>
+            Physics drives every joint and supplies mechanical power. We blend LEON-M’s muscle
+            estimates with Physics, reducing LEON-M’s influence where limb positions or stroke
+            phases disagree. This is post-processing of two precomputed replays. Muscle activity
+            is estimated, with no independent measurement.
+          </details>
+        )}
         <div className="swim-v5-split">
           {/* Left: Single Continuous Pool Video */}
           <div className="swim-v5-video-pane">
@@ -658,7 +693,7 @@ export default function SwimmingSession() {
                 {isSwimmerPresent
                   ? inCameraZone
                     ? PHASE_LABELS[currentPhase]
-                    : modelSource !== 'v517'
+                    : modelSource !== 'v517' && modelSource !== 'hybrid'
                       ? `5.5–${POOL_LENGTH_M} m continuation (${MODELS[modelSource].label} + Oura)`
                       : `5.5–${POOL_LENGTH_M} m continuation (Oura + std. swim)`
                   : `5.5–${POOL_LENGTH_M} m pool (Oura HR est.)`}
