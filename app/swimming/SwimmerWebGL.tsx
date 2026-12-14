@@ -695,12 +695,12 @@ const SwimmerHudOverlay = memo(function SwimmerHudOverlay({
     <>
       {!isPresent && sample && (
         <div className="swim-v5-webgl-hud is-absent">
-          <span>Off-screen · 5.5–18 m pool (Oura HR est.)</span>
+          <span>Off camera · Oura HR</span>
         </div>
       )}
       {isPresent && !inCam && !activeSpotId && (
         <div className="swim-v5-webgl-hud is-continuation">
-          <span>5.5–18 m continuation · Inferred stroke + Oura HR</span>
+          <span>Inferred stroke · Oura HR</span>
         </div>
       )}
       {isPresent && isHeartHud && liveCardiacHud && (
@@ -2530,7 +2530,8 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
       previousX = scenePelvisX
       previousZ = scenePelvisZ
 
-      camTarget.set(smoothedPelvisX, -0.04, smoothedPelvisZ)
+      // Leave room for the submerged hands during the flip turn.
+      camTarget.set(smoothedPelvisX, propsRef.current.comparisonMode ? -0.04 : -0.30, smoothedPelvisZ)
 
       // Clip water plane & world-anchored 0.5m grid ticks cleanly at the x = 0 pool bulkhead wall!
       const waterLeft = Math.max(0, smoothedPelvisX - 2.8)
@@ -2588,6 +2589,9 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
       const kFloatStart = Math.max(0, Math.floor((smoothedPelvisX - 2.9) / 0.125))
       let floatInst = 0
       for (const zRope of [-1.0, 1.0]) {
+        // Retain a lane reference behind the swimmer. Taper it out as
+        // the viewer rotates toward an end-on view to avoid crossing limbs.
+        const visibility = Math.min(1, Math.max(0, -zRope * Math.cos(azimuth) * 4))
         for (let i = 0; i < N_FLOATS_PER_SIDE; i++) {
           const kIdx = kFloatStart + i
           const fx = (kIdx + 0.5) * 0.125
@@ -2596,7 +2600,7 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
             (fx - (smoothedPelvisX - 2.9)) / 0.45,
             (smoothedPelvisX + 2.9 - fx) / 0.45,
           )
-          const sc = fx <= clampedPoolRight && endFade > 0.02 ? endFade : 0
+          const sc = fx <= clampedPoolRight && endFade > 0.02 ? endFade * visibility : 0
           tmpFloatMat4.makeScale(sc > 0 ? 1 : 0, sc, sc)
           tmpFloatMat4.setPosition(fx, 0.002, zRope)
           laneRopes.setMatrixAt(floatInst, tmpFloatMat4)
