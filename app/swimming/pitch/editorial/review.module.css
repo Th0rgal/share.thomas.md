@@ -36,3 +36,7 @@
 .transport { display: flex; align-items: center; gap: 12px; font: 12px var(--font-mono); }
 .transport button { font: 500 14px var(--font-sans); color: var(--ink); width: 44px; height: 44px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
 .transport input { flex: 1; min-width: 0; height: 44px; margin: 0; cursor: pointer; accent-color: var(--ink); }
+@media (max-width: 420px) {
+  .choices { font-size: 12px; }
+  .choices span { margin-right: 0; }
+}
