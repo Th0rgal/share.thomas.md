@@ -65,15 +65,49 @@ html.dark .swimming,
 }
 
 .swim-v5-back {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.28rem 0.68rem 0.28rem 0.56rem;
+  margin-bottom: 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-surface);
   font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
   color: var(--sw-fg-muted);
   text-decoration: none;
-  margin-bottom: 0.35rem;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
 }
 
-.swim-v5-back:hover {
+.swim-v5-back-arrow {
+  display: inline-block;
+  transition: transform 140ms ease;
+}
+
+.swim-v5-back:hover,
+.swim-v5-back:focus-visible {
   color: var(--sw-fg-strong);
+  background: var(--sw-surface-hover);
+  border-color: color-mix(in srgb, var(--sw-fg-muted) 38%, var(--sw-border));
+}
+
+.swim-v5-back:hover .swim-v5-back-arrow,
+.swim-v5-back:focus-visible .swim-v5-back-arrow {
+  transform: translateX(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swim-v5-back,
+  .swim-v5-back-arrow {
+    transition: none;
+  }
+  .swim-v5-back:hover .swim-v5-back-arrow,
+  .swim-v5-back:focus-visible .swim-v5-back-arrow {
+    transform: none;
+  }
 }
 
 .swim-v5-title-row {
