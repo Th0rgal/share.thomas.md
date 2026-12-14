@@ -18,9 +18,10 @@ export default function SwimmingPage() {
           <span className="swim-v5-subtitle">Nov 29, 2026 · ~18 m pool · 43 laps (~1,548 m) · Oura Ring 5</span>
         </div>
         <nav className="swim-study" aria-label="Pool distance study">
-          <span>Original replay uses a 25 m pace assumption.</span>
+          <a href="/swimming/18m/compare">Featured 18 m replay →</a>
+          <a href="/swimming/pitch">Watch the 14 s film</a>
           <a href="/swimming/18m">18 m report</a>
-          <a href="/swimming/18m/compare">Compare 18 m replays →</a>
+          <span>Full session below uses the original 25 m pace assumption.</span>
         </nav>
       </header>
       <SwimmingSession />
