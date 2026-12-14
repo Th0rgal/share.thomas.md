@@ -20,7 +20,7 @@ export default function SwimmingPage() {
         <nav className="swim-study" aria-label="Pool distance study">
           <span>Original replay uses a 25 m pace assumption.</span>
           <a href="/swimming/18m">18 m report</a>
-          <a href="/swimming/18m/comparison.html">Compare 18 m replays →</a>
+          <a href="/swimming/18m/compare">Compare 18 m replays →</a>
         </nav>
       </header>
       <SwimmingSession />

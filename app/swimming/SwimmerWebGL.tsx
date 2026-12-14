@@ -1,6 +1,7 @@
 'use client'
 
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { COCO_BONES } from './session'
 import { wallOffset } from './replayAnalysis'
 import * as THREE from 'three'
 import {
@@ -17,6 +18,13 @@ import {
 import { spotlightStoreV5, useSpotlightV5 } from './spotlightStore'
 
 export interface SwimmerWebGLProps {
+  strokeLoop?: boolean
+  comparisonMode?: 'anatomy' | 'skeleton' | 'overlay' | 'difference'
+  /** Synchronised with the selected frame and already in its coordinate system. */
+  getReference?: () => Swm5Sample | null
+  /** Bump on clip changes, seeks or in-place edits, including while paused. */
+  revision?: number
+  onUnavailable?: () => void
   wallAssist: boolean
   /** Latest sampled SWM5 frame (used when paused/seeking and as fallback). */
   sample: Swm5Sample | null
@@ -27,6 +35,12 @@ export interface SwimmerWebGLProps {
   /** Live Oura Ring 5 optical heart rate (bpm) driving 3D cardiac myocardium pulse & intensity. */
   currentBpm?: number | null
 }
+
+const COMPARISON_BONES: [number, number][] = [
+  ...COCO_BONES,
+  [5, 3], [3, 1], [1, 0], [0, 2], [2, 4], [4, 6], // head
+  [9, 17], [10, 18], [15, 19], [16, 20], // hands and feet
+]
 
 const DEFAULT_ORBIT = {
   azimuth: 0.34,     // slight 3/4 oblique angle from near lane side (+Z_scene)
@@ -647,6 +661,7 @@ const SwimmerHudOverlay = memo(function SwimmerHudOverlay({
 }: {
   sample: Swm5Sample | null
   currentBpm?: number | null
+  revision?: number
 }) {
   const { active: activeSpotState } = useSpotlightV5()
   const isPresent = Boolean(sample?.present)
@@ -718,42 +733,31 @@ const SwimmerHudOverlay = memo(function SwimmerHudOverlay({
   )
 })
 
-function SwimmerWebGLInner({
-  wallAssist,
-  sample,
-  getLiveSample,
-  isPlaying,
-  currentBpm,
-}: SwimmerWebGLProps) {
+function SwimmerWebGLInner(props: SwimmerWebGLProps) {
+  const { sample, currentBpm, comparisonMode = 'anatomy' } = props
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const latestSampleRef = useRef<Swm5Sample | null>(sample)
-  const getLiveSampleRef = useRef(getLiveSample)
-  const currentBpmRef = useRef<number>(currentBpm ?? 155)
-  const isPlayingRef = useRef(isPlaying)
+  const propsRef = useRef(props)
   const needsRenderRef = useRef(true)
-  const wallRef = useRef(wallAssist)
+  const failureReported = useRef(false)
   const [unavailable, setUnavailable] = useState(false)
-  useEffect(() => {
-    wallRef.current = wallAssist
-    needsRenderRef.current = true
-  }, [wallAssist])
-
   const [isDragging, setIsDragging] = useState(false)
 
-  if (latestSampleRef.current !== sample) {
-    latestSampleRef.current = sample
+  // Keep the scene mounted and invalidate even if a paused sample was edited in place.
+  useLayoutEffect(() => {
+    propsRef.current = props
     needsRenderRef.current = true
-  }
-  getLiveSampleRef.current = getLiveSample
-  if (currentBpmRef.current !== (currentBpm ?? 155)) {
-    currentBpmRef.current = currentBpm ?? 155
-    needsRenderRef.current = true
-  }
-  isPlayingRef.current = isPlaying
+  }, [props])
 
   useEffect(() => {
     const container = containerRef.current
-    if (!container) return
+    if (!container || unavailable || failureReported.current) return
+
+    const reportUnavailable = () => {
+      if (failureReported.current) return
+      failureReported.current = true
+      setUnavailable(true)
+      propsRef.current.onUnavailable?.()
+    }
 
     let isDark = detectDarkTheme()
 
@@ -766,7 +770,7 @@ function SwimmerWebGLInner({
         powerPreference: 'high-performance',
       })
     } catch {
-      setUnavailable(true)
+      reportUnavailable()
       return
     }
     renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -1988,7 +1992,7 @@ function SwimmerWebGLInner({
     heartMesh.renderOrder = 3
     heartMesh.userData = { groupId: 'heart' as SpotlightTargetIdV5 }
     thoraxNode.add(heartMesh)
-    raycastTargets.push(heartMesh)
+    if (!propsRef.current.comparisonMode) raycastTargets.push(heartMesh)
 
     // ========================================================================
     // 5. ORBIT, ZOOM, RESET & RAYCAST INTERACTION (PointerEvents + Wheel)
@@ -2028,6 +2032,7 @@ function SwimmerWebGLInner({
     }
 
     const dom = renderer.domElement
+    dom.addEventListener('webglcontextlost', reportUnavailable)
 
     const onPointerDown = (e: PointerEvent) => {
       dom.setPointerCapture(e.pointerId)
@@ -2078,7 +2083,9 @@ function SwimmerWebGLInner({
       if (activePointers.size < 2) lastPinchDist = null
       if (activePointers.size === 0) {
         setIsDragging(false)
-        if (pointerDownPos && Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 5) {
+        const mode = propsRef.current.comparisonMode
+        if (mode !== 'skeleton' && mode !== 'difference' && pointerDownPos &&
+          Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 5) {
           const hit = swimmerWorld.visible ? pickMuscleAtClient(e.clientX, e.clientY) : null
           if (hit) {
             spotlightStoreV5.toggleLock(hit)
@@ -2223,30 +2230,84 @@ function SwimmerWebGLInner({
       node.quaternion.setFromRotationMatrix(deltMat4)
     }
 
-    let lastSegmentId = -1
+    // At most two draws per skeleton, using the anatomical rig's existing primitives.
+    // Draw the wider orange reference first so it outlines even an exact match.
+    const createSkeleton = (reference: boolean) => {
+      const material = new THREE.MeshBasicMaterial({
+        transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+      })
+      const joints = new THREE.InstancedMesh(jointSphereGeom, material, 21)
+      const bones = new THREE.InstancedMesh(unitCylGeom, material, COMPARISON_BONES.length)
+      for (const mesh of [bones, joints]) {
+        mesh.frustumCulled = false
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+        mesh.renderOrder = (reference ? 6 : 8) + (mesh === joints ? 1 : 0)
+        scene.add(mesh)
+      }
+      disposables.push(material, joints, bones)
 
-    const applySampleToRig = (
+      const positions = Array.from({ length: 21 }, () => new THREE.Vector3())
+      const errors = new Float32Array(21)
+      const matrix = new THREE.Matrix4()
+      const scale = new THREE.Vector3()
+      const radius = reference ? 0.014 : 0.011
+      const color = new THREE.Color()
+      const colorFor = (error: number) => {
+        if (reference) return color.setHex(isDark ? 0xff963b : 0xe86a0d)
+        if (!Number.isFinite(error)) return color.setHex(0x8995a5)
+        // Allow for sub-millimeter rounding in Float32 world coordinates.
+        if (error > 0.15 + 1e-5) return color.setHex(isDark ? 0xff5066 : 0xd82742)
+        if (error > 0.05 + 1e-5) return color.setHex(isDark ? 0xffdf42 : 0xc49900)
+        return color.setHex(isDark ? 0x34dc91 : 0x008953)
+      }
+
+      // undefined = solid color, null = difference requested without a valid reference.
+      return (p: Float32Array | null, offset: number, compare?: Float32Array | null) => {
+        joints.visible = bones.visible = !!p
+        if (!p) return
+        const thickness = reference && propsRef.current.comparisonMode === 'overlay' ? 0.007 : radius
+        joints.position.x = bones.position.x = offset
+        for (let i = 0; i < positions.length; i++) {
+          const k = 3 * i
+          const v = positions[i].set(p[k], -p[k + 1], p[k + 2])
+          errors[i] = compare
+            ? v.distanceTo(tmpVecA.set(compare[k], -compare[k + 1], compare[k + 2]))
+            : compare === null ? NaN : 0
+          const r = thickness * (i < 5 ? 1.15 : 1.85)
+          joints.setMatrixAt(i, matrix.makeScale(r, r, r).setPosition(v))
+          joints.setColorAt(i, colorFor(errors[i]))
+        }
+        for (let i = 0; i < COMPARISON_BONES.length; i++) {
+          const [a, b] = COMPARISON_BONES[i]
+          tmpMid.addVectors(positions[a], positions[b]).multiplyScalar(0.5)
+          tmpDir.subVectors(positions[b], positions[a])
+          const length = tmpDir.length()
+          qTmp.setFromUnitVectors(upY, tmpDir.normalize())
+          bones.setMatrixAt(i, matrix.compose(tmpMid, qTmp, scale.set(thickness, length, thickness)))
+          bones.setColorAt(i, colorFor((errors[a] + errors[b]) * 0.5))
+        }
+        joints.instanceMatrix.needsUpdate = bones.instanceMatrix.needsUpdate = true
+        joints.instanceColor!.needsUpdate = bones.instanceColor!.needsUpdate = true
+      }
+    }
+    let drawSelected: ReturnType<typeof createSkeleton> | undefined
+    let drawReference: ReturnType<typeof createSkeleton> | undefined
+
+    const pelvis = new THREE.Vector3()
+    const shoulders = new THREE.Vector3()
+    const applyAnatomy = (
       s: Swm5Sample,
       activeSpotlight: SpotlightTargetIdV5 | null,
-      dtSec: number,
       fadeAlpha: number,
       wallClockSec: number,
     ) => {
       const p = s.points3d
-      const offset = wallRef.current ? wallOffset(p) : 0
-      swimmerWorld.position.x = offset
       const q = s.quatsXyzw
+      const { x: pelX, y: pelY, z: pelZ } = pelvis
+      const { x: shX, y: shY, z: shZ } = shoulders
 
       // Exact M = diag(1, -1, 1) world & SO(3) conjugation:
       //   p_scene = (x_s, -y_s, +z_s),  q_scene = (-qx, +qy, -qz, +qw) (det = +1, zero L/R mirroring!)
-      const pelX = 0.5 * (p[33] + p[36])
-      const pelY = -0.5 * (p[34] + p[37])
-      const pelZ = 0.5 * (p[35] + p[38])
-
-      const shX = 0.5 * (p[15] + p[18])
-      const shY = -0.5 * (p[16] + p[19])
-      const shZ = 0.5 * (p[17] + p[20])
-
       qPelvis.set(-q[0], q[1], -q[2], q[3])
       qThorax.set(-q[4], q[5], -q[6], q[7])
       qMid.slerpQuaternions(qPelvis, qThorax, 0.5)
@@ -2400,12 +2461,14 @@ function SwimmerWebGLInner({
         entry.mesh.scale.set(1, entry.baseScaleY * bulge, entry.baseScaleZ * bulge)
       }
 
+      heartMesh.visible = !propsRef.current.comparisonMode
+      if (!heartMesh.visible) return
       // Update 3D Anatomical Heart (pulsing at live Oura BPM & shaded by %HRR intensity)
-      const cardiac = evaluateLiveCardiacState(currentBpmRef.current)
+      const cardiac = evaluateLiveCardiacState(propsRef.current.currentBpm ?? 155)
       const isSpotAny = activeSpotlight !== null
       const isHeartSpot = activeSpotlight === 'heart'
       ribCageMat.opacity = (isHeartSpot ? 0.16 : isDark ? 0.56 : 0.62) * fadeAlpha
-      const beatClock = isPlayingRef.current ? s.mediaTime : wallClockSec
+      const beatClock = propsRef.current.isPlaying ? s.mediaTime : wallClockSec
       const beatPhase = (((beatClock * cardiac.bpm) / 60) % 1 + 1) % 1
       const systole =
         Math.exp(-Math.pow((beatPhase - 0.16) / 0.10, 2)) +
@@ -2430,19 +2493,29 @@ function SwimmerWebGLInner({
       }
       const beatScale = 1 + 0.068 * systole
       heartMesh.scale.set(1 - 0.025 * systole, beatScale, beatScale)
+    }
 
-      // Frame-rate-invariant camera follow EMA (tau = 0.12s while playing, instant snap when paused/scrubbing
-      // or on chapter cuts); mid-torso target (0.65 pel + 0.35 sh) frames leading hands symmetrically in +/-X
-      const scenePelvisX = offset + 0.65 * pelX + 0.35 * shX
-      const scenePelvisZ = 0.65 * pelZ + 0.35 * shZ
-      const segCut = lastSegmentId !== -1 && s.segmentId !== lastSegmentId
+    let lastSegmentId = -1
+    let lastMediaTime = -1
+    let lastRevision: number | undefined
+    let resetOrbit = false
+    const updatePoolAndCamera = (s: Swm5Sample, offset: number, dtSec: number, fadeAlpha: number) => {
+      const p = s.points3d
+      pelvis.set(p[33] + p[36], -p[34] - p[37], p[35] + p[38]).multiplyScalar(0.5)
+      shoulders.set(p[15] + p[18], -p[16] - p[19], p[17] + p[20]).multiplyScalar(0.5)
+
+      // Reset both the torso follow and any spotlight interpolation on playback discontinuities.
+      const scenePelvisX = offset + 0.65 * pelvis.x + 0.35 * shoulders.x
+      const scenePelvisZ = 0.65 * pelvis.z + 0.35 * shoulders.z
+      const elapsed = s.mediaTime - lastMediaTime
+      resetOrbit = !initializedTarget || s.segmentId !== lastSegmentId ||
+        propsRef.current.revision !== lastRevision || (elapsed < 0 && !propsRef.current.strokeLoop) || elapsed > 0.2 ||
+        (!propsRef.current.isPlaying && elapsed !== 0) ||
+        Math.hypot(scenePelvisX - smoothedPelvisX, scenePelvisZ - smoothedPelvisZ) > 1.2
       lastSegmentId = s.segmentId
-      if (
-        !initializedTarget ||
-        segCut ||
-        !isPlayingRef.current ||
-        Math.abs(scenePelvisX - smoothedPelvisX) > 1.2
-      ) {
+      lastMediaTime = s.mediaTime
+      lastRevision = propsRef.current.revision
+      if (resetOrbit || !propsRef.current.isPlaying) {
         smoothedPelvisX = scenePelvisX
         smoothedPelvisZ = scenePelvisZ
         initializedTarget = true
@@ -2578,7 +2651,8 @@ function SwimmerWebGLInner({
 
       // Back off only after sustained missed frames. Restore detail when
       // paused or after a stable recovery to avoid rapid canvas reallocations.
-      const playing = isPlayingRef.current
+      const { isPlaying: playing, comparisonMode: mode = 'anatomy', getLiveSample, getReference } = propsRef.current
+      const showAnatomy = mode === 'anatomy' || mode === 'overlay'
       slowFrames = playing && dtSec > 0.045 ? slowFrames + 1 : 0
       fastFrames = playing && dtSec < 0.022 ? fastFrames + 1 : 0
       if (resolutionScale === 1 && slowFrames >= 6) {
@@ -2589,18 +2663,17 @@ function SwimmerWebGLInner({
         updateSize()
       }
 
-      const liveSample = getLiveSampleRef.current ? getLiveSampleRef.current() : latestSampleRef.current
-      const curSample = liveSample ?? latestSampleRef.current
+      const curSample = getLiveSample?.() ?? propsRef.current.sample
       const isPresent = Boolean(curSample?.present)
       const inCamZone = Boolean(curSample?.inCameraZone)
 
       // Coalesced rAF raycast (max 1 raycast/frame when paused, <= 30 Hz while playing, 0 raw pointermove storms!)
       if (hoverDirty && pendingHoverClient && activePointers.size === 0) {
-        const minIntervalMs = isPlayingRef.current ? 33 : 0
+        const minIntervalMs = playing ? 33 : 0
         if (nowPerf - lastRaycastPerf >= minIntervalMs) {
           hoverDirty = false
           lastRaycastPerf = nowPerf
-          const hit = isPresent ? pickMuscleAtClient(pendingHoverClient.x, pendingHoverClient.y) : null
+          const hit = showAnatomy && isPresent ? pickMuscleAtClient(pendingHoverClient.x, pendingHoverClient.y) : null
           dom.style.cursor = hit ? 'pointer' : 'grab'
           if (localHovered !== hit) {
             localHovered = hit
@@ -2610,13 +2683,13 @@ function SwimmerWebGLInner({
         }
       }
 
-      const activeSpot = isPresent ? spotlightStoreV5.getSnapshot().active : null
+      const activeSpot = showAnatomy && isPresent ? spotlightStoreV5.getSnapshot().active : null
       const heartPulseActive = isPresent && activeSpot === 'heart'
 
       // Option 1: 1.0 opacity in [0..5.5 m] camera zone; 0.82 opacity in [5.5..18 m] standard-swim continuation!
       const targetFade = !isPresent ? 0 : inCamZone ? 1 : 0.82
       const prevFade = presenceFade
-      if (!isPlayingRef.current) {
+      if (!playing) {
         presenceFade = targetFade
       } else if (presenceFade < targetFade) {
         presenceFade = Math.min(targetFade, presenceFade + dtSec / 0.15)
@@ -2629,6 +2702,7 @@ function SwimmerWebGLInner({
         needsRenderRef.current = true
         lastRenderedMediaTime = curSample.mediaTime
       }
+      if (!showAnatomy && localHovered !== null) onPointerLeave()
       if (isPresent !== lastRenderedPresent) {
         needsRenderRef.current = true
         lastRenderedPresent = isPresent
@@ -2642,7 +2716,7 @@ function SwimmerWebGLInner({
         lastSpotlight = activeSpot
       }
 
-      if (!needsRenderRef.current && !isPlayingRef.current && activePointers.size === 0) {
+      if (!needsRenderRef.current && !playing && activePointers.size === 0) {
         return
       }
       needsRenderRef.current = false
@@ -2650,7 +2724,7 @@ function SwimmerWebGLInner({
       const fadeAlpha =
         presenceFade >= 0.999 ? 1 : presenceFade <= 0.001 ? 0 : presenceFade
       const showSwimmer = fadeAlpha > 0.005
-      swimmerWorld.visible = showSwimmer
+      swimmerWorld.visible = showSwimmer && showAnatomy
       const baseShellOp = isDark ? 0.13 : 0.14
       shellMat.opacity = baseShellOp * fadeAlpha
       boneMat.transparent = fadeAlpha < 0.995
@@ -2660,9 +2734,23 @@ function SwimmerWebGLInner({
       goggleLensMat.transparent = fadeAlpha < 0.995
       goggleLensMat.opacity = fadeAlpha
 
-      if (showSwimmer && curSample && isPresent) {
-        applySampleToRig(curSample, activeSpot, dtSec, fadeAlpha, nowPerf * 0.001)
+      const selected = showSwimmer && curSample?.present ? curSample.points3d : null
+      const offset = selected && propsRef.current.wallAssist ? wallOffset(selected) : 0
+      const reference = selected && mode !== 'anatomy' ? getReference?.() : null
+      const refPoints = reference?.present ? reference.points3d : null
+      if (refPoints) drawReference ??= createSkeleton(true)
+      if (!showAnatomy && selected) drawSelected ??= createSkeleton(false)
+      drawReference?.(refPoints, offset)
+      drawSelected?.(showAnatomy ? null : selected, offset, mode === 'difference' ? refPoints : undefined)
+
+      if (selected && curSample) {
+        updatePoolAndCamera(curSample, offset, dtSec, fadeAlpha)
+        if (showAnatomy) {
+          swimmerWorld.position.x = offset
+          applyAnatomy(curSample, activeSpot, fadeAlpha, nowPerf * 0.001)
+        }
       } else {
+        initializedTarget = false
         for (let b = 0; b < 8; b++) breachUniforms[b].w = 0
         if (showSwimmer) {
           heartMat.opacity = Math.min(heartMat.opacity, fadeAlpha)
@@ -2676,7 +2764,7 @@ function SwimmerWebGLInner({
       const locked = spotlightStoreV5.getSnapshot().locked
       let count = 0
       focus.set(0, 0, 0)
-      if (locked && showSwimmer) {
+      if (locked && swimmerWorld.visible) {
         for (const mesh of raycastTargets) {
           if (mesh.userData.groupId !== locked) continue
           if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere()
@@ -2686,7 +2774,8 @@ function SwimmerWebGLInner({
         }
       }
       const targetZoom = count ? 1 : 0
-      const alpha = reduced.matches ? 1 : 1 - Math.exp(-dtSec * 12)
+      const alpha = reduced.matches || resetOrbit || !showAnatomy ? 1 : 1 - Math.exp(-dtSec * 12)
+      resetOrbit = false
       zoom += (targetZoom - zoom) * alpha
       if (Math.abs(targetZoom - zoom) > 0.001) needsRenderRef.current = true
       else zoom = targetZoom
@@ -2702,7 +2791,12 @@ function SwimmerWebGLInner({
         orbit.z + radius * cosEl * Math.cos(azimuth),
       )
       camera.lookAt(orbit)
-      renderer.render(scene, camera)
+      try {
+        renderer.render(scene, camera)
+      } catch {
+        window.cancelAnimationFrame(rafId)
+        reportUnavailable()
+      }
     }
     let visible = false
     const syncVisibility = () => {
@@ -2725,6 +2819,7 @@ function SwimmerWebGLInner({
       unsubSpotlight()
       resizeObs.disconnect()
       themeObs.disconnect()
+      dom.removeEventListener('webglcontextlost', reportUnavailable)
       dom.removeEventListener('pointerdown', onPointerDown)
       dom.removeEventListener('pointermove', onPointerMove)
       dom.removeEventListener('pointerup', finishPointer)
@@ -2738,17 +2833,19 @@ function SwimmerWebGLInner({
         container.removeChild(dom)
       }
     }
-  }, [])
+  }, [unavailable])
 
   return (
     <div
       ref={containerRef}
       className={`swim-v5-webgl${isDragging ? ' is-dragging' : ''}`}
       role="img"
-      aria-label="Interactive 3D anatomical WebGL2 model in 18 m pool (drag to orbit, scroll to zoom, double-click to reset)"
+      aria-label={`Interactive 3D swimmer ${comparisonMode} in 18 m pool (drag to orbit, scroll to zoom, double-click to reset)`}
     >
       {unavailable ? <p>3D requires WebGL 2. Video and estimates remain available.</p>
-        : <SwimmerHudOverlay sample={sample} currentBpm={currentBpm} />}
+        : !props.comparisonMode && (
+          <SwimmerHudOverlay sample={sample} currentBpm={currentBpm} revision={props.revision} />
+        )}
     </div>
   )
 }
