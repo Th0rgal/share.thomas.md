@@ -16,7 +16,7 @@ export default function PoolReport() {
         For a 35-second round trip, that assumption raises the estimated speed from 1.03 to 1.43 m/s.
         I reran the simulation with 36 m per lap to see what changed.</p>
       <nav className="swim-study" aria-label="Experiment">
-        <a href="/swimming/18m/comparison.html">Compare the 3D replays →</a>
+        <a href="/swimming/18m/compare">Compare the 3D replays →</a>
         <a href="/swimming/18m/report.md">Full report (Markdown)</a>
       </nav>
       <h2>Position changed more than posture</h2>
@@ -43,7 +43,21 @@ export default function PoolReport() {
       <p>The replay shows 21 joints and 20 estimated muscle channels. Both systems
         share physics assumptions. We have no independent measurements of muscle activation.
         The full 43-lap replay retains its original models while these results remain experimental.</p>
-      <a href="/swimming/18m/comparison.html">Inspect the three calibration laps →</a>
+      <h2>Arm timing and the new replay</h2>
+      <p>The default view smooths the 18 m correction and keeps the joints inside the wall.
+        On the three calibration clips, smoothing reduced motion jerk by 77%.
+        Wrist error relative to each shoulder barely changed, from 26.29 to 26.22 cm.</p>
+      <p>The learned timing experiment brought that wrist error to 25.61 cm,
+        but elbow error increased to 10.41°. The separate Physics-guided option
+        retimes the arms using the reference itself. Use it to inspect a stroke,
+        never to score the independent model.</p>
+      <p>A follow-up <a href="/swimming/18m/compare?model=shoulder&amp;align=1">adaptive shoulders trial</a> preserved
+        elbow flexion and reduced wrist error to 24.87 cm. This was an exploratory
+        change on the same laps. The constrained replay remains the default.</p>
+      <p>Use Stroke loop to repeat a blended approach stroke in place.
+        For the recorded timing, leave it off. Expand Edit arm poses to adjust
+        the shoulders, elbows and wrists. The browser saves these edits locally.</p>
+      <a href="/swimming/18m/compare">Inspect the three calibration laps →</a>
     </article>
   )
 }

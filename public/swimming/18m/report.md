@@ -2,7 +2,7 @@
 
 The swimmer estimates about 18 m between walls. The published model remains unchanged. A 36 m round trip materially changes absolute position and estimated power. No model tested here meets all quality requirements.
 
-[Interactive comparison](https://share.thomas.md/swimming/18m/comparison.html) · [Full session](https://share.thomas.md/swimming)
+[Interactive comparison](https://share.thomas.md/swimming/18m/compare) · [Full session](https://share.thomas.md/swimming)
 
 ## What changed
 
@@ -41,3 +41,28 @@ Across four held-out training folds the correction reduced world error from 30.4
 ## Verification
 
 Checkpoint reloads reproduced the calibration predictions. All 2,891 frames and metrics were checked. The comparison covers three laps with five alternatives each.
+
+## Motion lab · follow-up 35
+
+[Open the interactive motion lab](https://share.thomas.md/swimming/18m/compare)
+
+The same video-rate clock drives the 18 m comparison streams. Each replay uses the full session's rigid-body interpolation and WebGL anatomy. A display-only contact guard on the constrained, adaptive and guided variants moves the entire skeleton away from the wall if necessary between samples. Pelvis alignment is a separate diagnostic transform.
+
+| Three calibration laps | Wrist gap relative to shoulders | Elbow error | Mean p95 joint jerk |
+|---|---:|---:|---:|
+| Original correction | 26.29 cm | 9.38° | 588 m/s³ |
+| Constrained | 26.22 cm | 9.21° | 133 m/s³ |
+| Arm learner without timing adaptation | 24.52 cm | 10.08° | 155 m/s³ |
+| Learned arm timing with edited supervision | 25.61 cm | 10.41° | 145 m/s³ |
+
+These scores use source samples before display transforms. The 16 timed training laps were split into four folds. A shared bilateral arm correction used three kernel fits per variant. Shoulder-relative 2D detections and an offline physical prior estimated separate timing offsets for each arm. The adaptive model increased out-of-fold wrist error from 16.72 to 17.10 cm. Eight agent-authored wrist pitch edits on four training laps had negligible effect on hand-tip error. None came from the calibration editor. Muscle and power predictions were inherited. Keep the constrained baseline as the experimental default. The separate Physics-guided replay uses the reference to align the arms and cannot establish predictive accuracy.
+
+Stroke loop is an illustration. Each lap uses an approach window chosen from Physics, a nine-frame blend, periodic smoothing and a common seam across variants. Time runs forward and the swimmer stays in place. The full clip stops before the cut. For all 30 exported streams the largest frame-sampled seam differences in velocity, acceleration, jerk and activation stayed below their respective within-cycle 95th percentiles. Browser edits change kinematics only and are disabled during the illustrated cycle. The full-session LEON weights are unchanged.
+
+## Bilateral follow-up · 36
+
+[Inspect adaptive shoulders](https://share.thomas.md/swimming/18m/compare?model=shoulder&align=1) · [Physics-guided stroke loop](https://share.thomas.md/swimming/18m/compare?model=guided&cycle=1)
+
+Independent Carbon and Astra reviews rejected parity for experiment 35. The follow-up standardized right and left shoulder rotations in torso coordinates, evaluated shifted arms against the current camera and torso, interpolated timing evidence through missing detections, and used symmetric time context. The new full arm learner reduced calibration wrist error to 25.01 cm but increased elbow error to 9.61°. It remains offline.
+
+The separate Adaptive shoulders trial retains the constrained elbow configuration, uses the revised learned shoulder rotations and hand pitch, and reapplies wall contact. Mean shoulder-relative wrist gap fell from 26.22 to 24.87 cm across the three calibration laps. The left side went from 26.78 to 25.96 cm and the right from 25.66 to 23.78 cm. Elbow error stayed at 9.21°. Mean p95 jerk increased from 133 to 147 m/s³. The corresponding wrist gap on the 16 training laps with held-out predictions went from 16.67 to 16.61 cm. This exploratory variant was designed after observing calibration results. It has no fresh independent evaluation. The editor exports local edits for inspection and cannot feed calibration changes into training.

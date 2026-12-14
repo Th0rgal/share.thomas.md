@@ -4,6 +4,7 @@ const nextConfig = {
   // The Glamsterdam notes moved to share.veritylabs.dev on 17 Nov 2026.
   async redirects() {
     return [
+      { source: '/swimming/18m/comparison.html', destination: '/swimming/18m/compare', permanent: false },
       {
         source: '/:page(glamsterdam(?:_gas|_8246|_epbs)?(?:\\.md)?)',
         destination: 'https://share.veritylabs.dev/:page',
