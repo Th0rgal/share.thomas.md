@@ -1,17 +1,54 @@
-# LEON · Swimming replay
+<h1 align="center">LEON</h1>
 
-[Watch the 14-second launch film](https://share.thomas.md/swimming/pitch) · [Animation pitch and tweet draft](pitch/README.md) · [Featured 18 m comparison](https://share.thomas.md/swimming/18m/compare)
+<p align="center"><strong>A 3D replay of my swim, down to which muscles I’m using, from one camera and an Oura Ring.</strong></p>
 
-[Watch the session](https://share.thomas.md/swimming) · [Motion format](sessionV5.ts) · [Validation and limitations](tools/biogpt/BIOMECHANICS.md)
+<p align="center">
+  <a href="https://share.thomas.md/swimming?model=hybrid">Interactive replay</a> ·
+  <a href="https://share.thomas.md/swimming/pitch/editorial/d.mp4?v=agi40">20-second film</a> ·
+  <a href="references/README.md">43 blurred clips</a> ·
+  <a href="#2-the-models">Models</a>
+</p>
 
-LEON reconstructs one swimmer’s session from pool video and Oura telemetry. The browser synchronizes a recorded montage with precomputed 3D motion. The default [Hybrid replay](https://share.thomas.md/swimming?model=hybrid) downloads Physics and LEON-M together. Switch to [LEON-M](https://share.thomas.md/swimming?model=v520), [LEON-NPU](https://share.thomas.md/swimming?model=v521) or [physics](https://share.thomas.md/swimming?model=v517) at the same timestamp. Direct links to individual models load a single stream.
+My camera could see about 5.5 m of an 18 m pool. I could watch myself turn, but as soon as I pushed off the wall I swam out of frame. My ring kept recording.
 
-| Replay | Parameters | Availability |
-| --- | ---: | --- |
-| [LEON-M V5.20](../../public/swimming/v5/leon_m_v520_scorecard.json) | 47,293,086 | Web comparison |
-| [LEON-NPU V5.21](../../public/swimming/v5/leon_npu_v521_scorecard.json) | 22,112,123 | Web comparison |
+I trained **LEON-M**, a custom **47.3M-parameter transformer**, to estimate my pose and muscle activity from the video and ring data. Physics post-processing turns those estimates into a replay I can pause, rotate and compare with the footage.
 
-The public binaries contain motion samples, joint rotations and modeled muscle signals. Neural weights are separate. Browser playback speed does not establish phone inference speed.
+**I was the only swimmer in the training data.** The model is overfit to my body, my stroke and this camera angle. I haven’t tested it on another swimmer.
+
+## 1. What happens when I swim out of frame?
+
+```mermaid
+flowchart LR
+  A["Camera · 43 clips"] --> C["LEON-M · pose and muscle activity"]
+  B["Oura · heart rate and cadence"] --> C
+  A --> D["Physics · body motion and turns"]
+  C --> E["Hybrid · 3D replay"]
+  D --> E
+```
+
+1. **In frame.** The [vision model](tools/biogpt/train_leon_m_gpu_v520.py) looks at my whole body and smaller regions around it. Earlier frames help it follow a wrist through a splash.
+2. **Out of frame.** The ring gives clues about rhythm and effort. The model uses that signal and the motion it has already seen to estimate what comes next. A heart rate of 155 bpm can’t tell you where my wrist was.
+3. **In the replay.** [Hybrid](hybrid.ts) takes the body trajectory and wall turns from Physics. It blends the two estimates of muscle activity for ten muscle groups on each side. The closer the poses agree, the more LEON-M contributes.
+
+Try pausing at a push-off. Switch between [LEON-M](https://share.thomas.md/swimming?model=v520), [Physics](https://share.thomas.md/swimming?model=v517) and [Hybrid](https://share.thomas.md/swimming?model=hybrid) in the player. Watch the feet at the wall, then compare the left and right calves.
+
+## 2. The models
+
+| Model card | Parameters | Replay | Training record |
+| --- | ---: | --- | --- |
+| [LEON-M V5.20](https://huggingface.co/th0rgal/leon-m-v5.20) | 47,293,086 | [Play](https://share.thomas.md/swimming?model=v520) · [SWM5](../../public/swimming/v5/session_v5_leon_m.bin) | [Scorecard](../../public/swimming/v5/leon_m_v520_scorecard.json) |
+| [LEON-NPU V5.21](https://huggingface.co/th0rgal/leon-npu-v5.21) | 22,112,123 | [Play](https://share.thomas.md/swimming?model=v521) · [SWM5](../../public/swimming/v5/session_v5_leon_npu_v521.bin) | [Scorecard](../../public/swimming/v5/leon_npu_v521_scorecard.json) |
+
+**Weights.** The [V5.20 checkpoint checksum](tools/biogpt/artefacts/ckpt_best_leon_m_v520.pt.sha256) and [V5.21 export manifest](tools/biogpt/artefacts/razr60_ultra_edge_leon_v521/sha256sums_run_full.txt) identify the trained files. The weights are not yet available for download. The SWM5 files contain precomputed predictions. The browser plays those predictions without running the transformer. Phone inference speed is unverified.
+
+## 3. What I can check
+
+The ring recorded 133 heart-rate samples over 26:27. The [blurred video](https://kear9ofynjndqeod.public.blob.vercel-storage.com/swimming/2026-11-29/session_v5_43loops.mp4) covers 9:23. The [clip index](references/README.md) connects the two clocks. The [session data](sessionData.ts) and [chapter map](../../public/swimming/v5/chapters_v5.json) are the inputs to the web player.
+
+A difference between my left and right biceps gives me a moment to inspect on video. Muscle colors are estimates, and the fiber animation assumes a typical fiber mix. I didn’t measure muscle activity directly. [The wall check](tools/biogpt/BIOMECHANICS.md) shows where the raw pose can go wrong.
+
+<details>
+<summary>Implementation, calibration and local setup</summary>
 
 ## How Hybrid works
 
@@ -43,3 +80,5 @@ With NumPy and SciPy installed, run `python3 app/swimming/tools/biogpt/test_repl
 [Session preparation](tools/README.md) · [Historical V5.18–19 training report](tools/biogpt/REPORT.md)
 
 Keep raw footage, personal sensor files and unpublished checkpoints outside this repository.
+
+</details>
