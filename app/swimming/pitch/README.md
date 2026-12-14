@@ -1,4 +1,4 @@
-# LEON Hybrid · I debugged my stroke
+# LEON Hybrid · Swimming in motion
 
 [![An anatomical reconstruction over the swimmer’s body in the pool](../../../public/swimming/pitch/poster.jpg)](https://share.thomas.md/swimming/pitch)
 
@@ -10,11 +10,11 @@ Start with the pool camera. Keep the swimmer in frame as a translucent anatomica
 
 | Time | Picture |
 |---|---|
-| 0–1.2 s | Freestyle footage. “I debugged my stroke.” |
-| 1.2–3.2 s | Hand-assisted anatomical tracking over the swimmer. |
+| 0–1.2 s | Full-frame freestyle footage. |
+| 1.2–3.2 s | Anatomical overlay with hand-placed tracking points and estimated foot positions through spray. |
 | 3.2–7.8 s | Full-body Physics turn in slow motion, colored by Hybrid muscle estimates. |
-| 7.8–11 s | Illustrated triceps recruitment across type I, IIa and IIx fibers. |
-| 11–14 s | Estimated biceps activation across 43 clips. Left 20.8%, right 23.6%. |
+| 7.8–11.4 s | Illustrated muscle fibers shorten and thicken in close-up. |
+| 11.4–14 s | Return to the pool with estimated biceps activation across 43 clips. Left 20.8%, right 23.6%. |
 
 ## Draft tweet
 
@@ -34,4 +34,4 @@ https://share.thomas.md/swimming?model=hybrid
 
 ## Alt text
 
-A muscle model overlays a freestyle swimmer, followed by a 3D replay and an illustration of three triceps fiber types. Across 43 clips, Hybrid estimates average biceps activation of 20.8% on the left and 23.6% on the right.
+A muscle model overlays a freestyle swimmer, followed by a 3D replay and a close-up of contracting muscle fibers. The swimmer returns to view. Across 43 clips, Hybrid estimates average biceps activation of 20.8% on the left and 23.6% on the right.

@@ -30,7 +30,7 @@ This is a display heuristic with no additional learned parameters. It preserves 
 
 From the repository root, run `bun install --frozen-lockfile` and `bun run dev`, then open `/swimming`. The default video streams from remote storage. Set `NEXT_PUBLIC_SWIMMING_V5_VIDEO_URL` to use your own compatible montage.
 
-Run `bun app/swimming/tools/test-hybrid.mjs` to check motion parity, blending and clip boundaries. Run `bun app/swimming/tools/test-display.mjs` to check interpolated joint placement and the LEON-M clip summary.
+Run `bun app/swimming/tools/test-playback.mjs` to check all 42 lap transitions and dropped-frame camera motion. Run `bun app/swimming/tools/test-hybrid.mjs` to check motion parity, blending and clip boundaries. Run `bun app/swimming/tools/test-display.mjs` to check interpolated joint placement and the LEON-M clip summary.
 
 With NumPy and SciPy installed, run `python3 app/swimming/tools/biogpt/test_replay_tools.py` to check the public V5.21 binary round trip and synthetic crop calibration. The [exporter](tools/biogpt/pack_session_biogpt.py) also needs private inputs and candidate predictions to generate a new replay.
 
