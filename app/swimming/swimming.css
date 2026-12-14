@@ -1558,3 +1558,28 @@ html.dark .swimming,
 @media (max-width: 430px) {
   .leon-controls .swim-v5-model-toggle button { padding-inline: .34rem; }
 }
+
+/* Let the film fill a phone and keep the explanatory copy at reading width. */
+.swimming.swim-film {
+  max-width: 1080px;
+  padding-inline: 0;
+}
+.swim-film video {
+  display: block;
+  width: min(100%, 100svh);
+  aspect-ratio: 1;
+  margin-inline: auto;
+}
+.swim-film :is(nav, p) {
+  max-width: 46rem;
+  margin-inline: auto;
+}
+@media (max-width: 740px) {
+  .swim-film video {
+    width: min(100vw, 100svh);
+    position: relative;
+    left: 50%;
+    transform: translateX(-50%);
+    margin-inline: 0;
+  }
+}

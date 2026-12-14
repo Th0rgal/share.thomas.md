@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { cutOpacity } from './playback'
 import { hybridReplay } from './hybrid'
 import ReplayInsights from './ReplayInsights'
 import MuscleStrip from './MuscleStrip'
@@ -309,25 +310,11 @@ export default function SwimmingSession() {
     }
   }, [])
 
-  // Sub-frame interpolation clock anchored to requestVideoFrameCallback().mediaTime
-  // Eliminates 15 Hz staircase playback by activating 60-120 Hz quaternion SLERP strictly
-  // within the active 1/15 s video frame window (NEVER crossing a montage chapter cut!).
-  const frameClockRef = useRef<{ baseMediaT: number; basePerfNow: number; chapterEndS: number }>({
-    baseMediaT: 0,
-    basePerfNow: 0,
-    chapterEndS: totalMontageS,
-  })
+  const anatomyPane = useRef<HTMLDivElement>(null)
 
-  // Synchronize exact mediaTime -> Swm5Sample (ZERO extrapolation past next frame!)
   const syncAtExactMediaTime = useCallback(
     (exactMediaT: number, forceUiCommit = false) => {
       const clampedT = Math.max(0, Math.min(totalMontageS, exactMediaT))
-      const ch = findChapterAtMediaTime(clampedT, chaptersRef.current)
-      frameClockRef.current = {
-        baseMediaT: clampedT,
-        basePerfNow: performance.now(),
-        chapterEndS: ch.outputEndS,
-      }
       const stream = streamRef.current
       if (stream && stream.header.nFrames > 0) {
         const prevPresent = uiSampleRef.current.present
@@ -367,19 +354,21 @@ export default function SwimmingSession() {
     const stream = streamRef.current
     if (!stream || stream.header.nFrames === 0) return liveSampleRef.current
     const v = videoRef.current
-    const clk = frameClockRef.current
-    if (v && !v.paused && !v.ended && clk.basePerfNow > 0) {
-      const elapsedS = Math.max(0, (performance.now() - clk.basePerfNow) / 1000) * (v.playbackRate || 1)
-      // Interpolate at most one frame from the last presentation callback.
-      // If the decoder skipped callbacks, resample at the actual media clock.
-      // The sampler resolves chapter cuts independently for that timestamp.
-      const boundedOffset = Math.min(1 / 15, elapsedS)
-      const tInterp = Math.min(clk.chapterEndS - 1e-4, Math.min(totalMontageS, clk.baseMediaT + boundedOffset))
-      const clock = computeMontageTimeFromVideo(v.currentTime)
-      const t = !v.seeking && Math.abs(clock - tInterp) > 1 / 30 ? clock : tInterp
-      return sampleSwm5AtMediaTime(stream, t, chaptersRef.current, liveSampleRef.current)
+    // Use the same timeline on every animation frame, including after a
+    // delayed decoder callback. currentTime already accounts for playbackRate,
+    // stalls and seeks. Switching between extrapolated PTS and this clock
+    // could previously rewind the pose and reset the follow camera.
+    const playing = v && !v.paused && !v.ended && !v.seeking && pendingFallbackOffsetRef.current === null
+    const t = playing ? computeMontageTimeFromVideo(v.currentTime) : liveSampleRef.current.mediaTime
+    const pane = anatomyPane.current
+    if (pane) {
+      const ch = findChapterAtMediaTime(t, chaptersRef.current)
+      const opacity = playing ? cutOpacity(t, ch.outputStartS, ch.outputEndS, totalMontageS) : 1
+      const value = opacity === 1 ? '' : String(opacity)
+      if (pane.style.opacity !== value) pane.style.opacity = value
     }
-    return liveSampleRef.current
+    return playing ? sampleSwm5AtMediaTime(stream, t, chaptersRef.current, liveSampleRef.current)
+      : liveSampleRef.current
   }, [computeMontageTimeFromVideo, totalMontageS])
 
   // Re-sample whenever swm5Stream arrives or showCalage toggles
@@ -394,7 +383,7 @@ export default function SwimmingSession() {
     if (v) v.playbackRate = speed
   }, [speed, videoFallbackMode, fallbackLoopNum])
 
-  // Strictly bind requestVideoFrameCallback().mediaTime to 3D viewport
+  // Presentation callbacks pace UI updates. A delayed frame timestamp must never rewind playback.
   useEffect(() => {
     const v = videoRef.current as VideoWithRVFC | null
     if (!v) return
@@ -402,10 +391,11 @@ export default function SwimmingSession() {
     let rvfcHandle: number | null = null
     let cancelled = false
 
-    const onVideoFrame = (_now: DOMHighResTimeStamp, meta: { mediaTime: number }) => {
+    const onVideoFrame = () => {
       if (cancelled) return
-      const exactT = computeMontageTimeFromVideo(meta.mediaTime)
-      syncAtExactMediaTime(exactT, false)
+      if (!v.seeking && pendingFallbackOffsetRef.current === null) {
+        syncAtExactMediaTime(computeMontageTimeFromVideo(v.currentTime), false)
+      }
       if (v.requestVideoFrameCallback) {
         rvfcHandle = v.requestVideoFrameCallback(onVideoFrame)
       }
@@ -416,6 +406,7 @@ export default function SwimmingSession() {
     }
 
     const onSyncEvent = () => {
+      if (v.seeking || pendingFallbackOffsetRef.current !== null) return
       syncAtExactMediaTime(computeMontageTimeFromVideo(v.currentTime || 0), true)
     }
 
@@ -712,7 +703,7 @@ export default function SwimmingSession() {
           </div>
 
           {/* Right: Interactive 360° Three.js WebGL2 Anatomical Swimmer */}
-          <div className="swim-v5-3d-pane">
+          <div ref={anatomyPane} className="swim-v5-3d-pane">
             <SwimmerWebGL
               wallAssist={wallAssist}
               sample={uiSample}

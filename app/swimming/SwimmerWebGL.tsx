@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { COCO_BONES } from './session'
+import { followCamera } from './playback'
 import { wallOffset } from './replayAnalysis'
 import * as THREE from 'three'
 import {
@@ -2004,6 +2005,7 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
     const camTarget = new THREE.Vector3(0, 0, 0)
     let smoothedPelvisX = 0
     let smoothedPelvisZ = 0
+    let previousX = 0, previousZ = 0
     let initializedTarget = false
 
     const activePointers = new Map<number, { x: number; y: number }>()
@@ -2511,9 +2513,9 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
       const scenePelvisZ = 0.65 * pelvis.z + 0.35 * shoulders.z
       const elapsed = s.mediaTime - lastMediaTime
       resetOrbit = !initializedTarget || s.segmentId !== lastSegmentId ||
-        propsRef.current.revision !== lastRevision || (elapsed < 0 && !propsRef.current.strokeLoop) || elapsed > 0.2 ||
+        propsRef.current.revision !== lastRevision || (elapsed < 0 && !propsRef.current.strokeLoop) || elapsed > 0.6 ||
         (!propsRef.current.isPlaying && elapsed !== 0) ||
-        Math.hypot(scenePelvisX - smoothedPelvisX, scenePelvisZ - smoothedPelvisZ) > 1.2
+        Math.hypot(scenePelvisX - previousX, scenePelvisZ - previousZ) > 1.2
       lastSegmentId = s.segmentId
       lastMediaTime = s.mediaTime
       lastRevision = propsRef.current.revision
@@ -2522,10 +2524,11 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
         smoothedPelvisZ = scenePelvisZ
         initializedTarget = true
       } else {
-        const camAlpha = 1 - Math.exp(-Math.min(0.1, Math.max(0.001, dtSec)) / 0.12)
-        smoothedPelvisX += (scenePelvisX - smoothedPelvisX) * camAlpha
-        smoothedPelvisZ += (scenePelvisZ - smoothedPelvisZ) * camAlpha
+        smoothedPelvisX = followCamera(smoothedPelvisX, previousX, scenePelvisX, dtSec)
+        smoothedPelvisZ = followCamera(smoothedPelvisZ, previousZ, scenePelvisZ, dtSec)
       }
+      previousX = scenePelvisX
+      previousZ = scenePelvisZ
 
       camTarget.set(smoothedPelvisX, -0.04, smoothedPelvisZ)
 
@@ -2648,7 +2651,8 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
     let zoom = 0
     const tick = (nowPerf: number) => {
       rafId = window.requestAnimationFrame(tick)
-      const dtSec = Math.min(0.08, Math.max(0.001, (nowPerf - lastTickPerf) / 1000))
+      const frameDuration = Math.max(0.001, (nowPerf - lastTickPerf) / 1000)
+      const dtSec = Math.min(0.08, frameDuration)
       lastTickPerf = nowPerf
 
       // Back off only after sustained missed frames. Restore detail when
@@ -2746,7 +2750,7 @@ function SwimmerWebGLInner(props: SwimmerWebGLProps) {
       drawSelected?.(showAnatomy ? null : selected, offset, mode === 'difference' ? refPoints : undefined)
 
       if (selected && curSample) {
-        updatePoolAndCamera(curSample, offset, dtSec, fadeAlpha)
+        updatePoolAndCamera(curSample, offset, frameDuration, fadeAlpha)
         if (showAnatomy) {
           swimmerWorld.position.x = offset
           applyAnatomy(curSample, activeSpot, fadeAlpha, nowPerf * 0.001)
