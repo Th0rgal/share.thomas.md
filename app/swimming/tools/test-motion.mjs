@@ -10,24 +10,28 @@ let count=0, worst=0
 for(const loop of [36,39,40]){
   const load = name => decodeSwm5(readFileSync('public/swimming/18m/motion/'+loop+'-'+name+'.bin'))
   const ref = load('ref')
-  for(const model of ['ref','smooth','guided','adaptive','residual','prior','pace','blind','N']){
+  for(const model of ['ref','smooth','guided','shoulder','adaptive','residual','prior','pace','blind','N']){
     const stream=load(model)
     const {sourceFrames,cycleFrames,nFrames}=stream.header
     assert.deepEqual(stream.timestampsMedia,ref.timestampsMedia)
-    assert.equal(sourceFrames+cycleFrames+1,nFrames)
+    assert.equal(sourceFrames+cycleFrames+3,nFrames)
     for(const k of ['cycleStart','cycleRoll','sourceFrames','cycleFrames'])assert.equal(stream.header[k],ref.header[k])
     const sample = f=>sampleSwm5AtMediaTime(stream,f/15)
-    assert.deepEqual(sample(sourceFrames).points3d,sample(nFrames-1).points3d)
-    assert.deepEqual(sample(sourceFrames).muscles20,sample(nFrames-1).muscles20)
+    assert.deepEqual(sample(sourceFrames+1).points3d,sample(nFrames-2).points3d)
+    assert.deepEqual(sample(sourceFrames+1).muscles20,sample(nFrames-2).muscles20)
+    // Both sides of the wrap have the same neighbors for cubic interpolation.
+    for(let j=0;j<3;j++)assert.deepEqual(sample(sourceFrames+j).points3d,sample(nFrames-3+j).points3d)
+    assert.equal(sample(sourceFrames-.75).segmentId,loop)
+    assert.equal(sample(sourceFrames-.25).segmentId,100+loop)
     const base=lengths(sample(0).points3d)
     for(let i=0;i<=(nFrames-1)*4;i++){
       const frame=i/4
-      if(frame>sourceFrames-1 && frame<sourceFrames)continue
+      if(frame>sourceFrames-1 && frame<sourceFrames+1 || frame>nFrames-2)continue
       const pose=sample(frame)
-      assert(pose.present && pose.segmentId===loop)
+      assert(pose.present && pose.segmentId===loop+(frame<sourceFrames?0:100))
       assert(pose.points3d.every(Number.isFinite))
       constrainWall(pose,model)
-      if(["smooth","adaptive","guided"].includes(model)) for(let j=0;j<21;j++)worst=Math.max(worst,-pose.points3d[j*3])
+      if(["smooth","adaptive","shoulder","guided"].includes(model)) for(let j=0;j<21;j++)worst=Math.max(worst,-pose.points3d[j*3])
       const edit={loop,model,side:'R',frame:Math.round(frame),shoulder:15,elbow:8,wrist:-8}
       const original=pose.points3d.slice()
       applyEdits(pose,parseEdits([edit]),loop,model,frame)

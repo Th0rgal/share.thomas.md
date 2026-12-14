@@ -51,6 +51,9 @@ export default function PoolReport() {
         but elbow error increased to 10.41°. The separate Physics-guided option
         retimes the arms using the reference itself. Use it to inspect a stroke,
         never to score the independent model.</p>
+      <p>A follow-up <a href="/swimming/18m/compare?model=shoulder&amp;align=1">adaptive shoulders trial</a> preserved
+        elbow flexion and reduced wrist error to 24.87 cm. This was an exploratory
+        change on the same laps. The constrained replay remains the default.</p>
       <p>Use Stroke loop to repeat a blended approach stroke in place.
         For the recorded timing, leave it off. Expand Edit arm poses to adjust
         the shoulders, elbows and wrists. The browser saves these edits locally.</p>

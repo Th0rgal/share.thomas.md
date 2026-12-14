@@ -14,7 +14,7 @@ export type Edit = {
 
 export const limits = { shoulder: 60, elbow: 60, wrist: 45 } as const
 export const fadeFrames = 10
-const models = new Set(['N', 'prior', 'blind', 'pace', 'residual', 'adaptive', 'smooth'])
+const models = new Set(['N', 'prior', 'blind', 'pace', 'residual', 'adaptive', 'shoulder', 'smooth'])
 export const editable = (model: string) => models.has(model)
 
 function validAngle(value: unknown, limit: number): value is number {
@@ -113,7 +113,7 @@ export function applyEdits(sample: Swm5Sample, edits: Edit[], loop: number, mode
 
 /** After interpolation or edits, keep constrained variants inside the pool. */
 export function constrainWall(sample: Swm5Sample, model: string) {
-  if (!['smooth', 'adaptive', 'guided'].includes(model)) return
+  if (!['smooth', 'adaptive', 'shoulder', 'guided'].includes(model)) return
   const p = sample.points3d
   const translation = wallOffset(p)
   for (let j = 0; j < p.length; j += 3) p[j] += translation

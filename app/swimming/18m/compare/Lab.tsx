@@ -9,8 +9,9 @@ import PoseEditor from '../PoseEditor'
 const Rig = dynamic(() => import('../../SwimmerWebGL'), { ssr: false })
 const options = {
   smooth: '18 m · constrained',
+  shoulder: 'Adaptive shoulders · trial',
   guided: 'Physics-guided timing',
-  adaptive: 'Learned arm timing',
+  adaptive: 'Learned timing · experimental',
   residual: '18 m · original correction',
   prior: '18 m · initial estimate',
   N: 'LEON-NPU · V5.21',
@@ -21,8 +22,9 @@ type Model = keyof typeof options
 const modes = ['overlay','skeleton','difference','anatomy'] as const
 const info = {
   smooth:'Offline smoothing and wall constraint on the 18 m correction.',
+  shoulder:'Per-arm timing with elbow flexion preserved. Exploratory results on previously seen laps.',
   guided:'Uses Physics to retime each arm separately. This visual aid cannot measure independent accuracy.',
-  adaptive:'Experimental timing learned from detections and simulation. Elbow error increased on these laps.',
+  adaptive:'Rejected for release. Learned timing increased elbow error on these laps.',
   residual:'Original 18 m correction before smoothing or wall constraints.',
   prior:'Initial reconstruction from detections, split timing and physical assumptions.',
   N:'Historical 25 m speed assumptions. Align the pelvis to isolate posture.',
@@ -40,7 +42,7 @@ function Fallback({a,b}:{a:Swm5Sample;b:Swm5Sample}) {
   </svg>
 }
 function sample(stream:Swm5Stream,frame:number,cycle:boolean) {
-  return sampleSwm5AtMediaTime(stream,(frame+(cycle?Number(stream.header.sourceFrames):0))/15)
+  return sampleSwm5AtMediaTime(stream,(frame+(cycle?Number(stream.header.sourceFrames)+1:0))/15)
 }
 function distance(a:Swm5Sample,b:Swm5Sample,j:number,relative=false) {
   const p=a.points3d,q=b.points3d,k=3*j
@@ -121,9 +123,9 @@ export default function Lab(){
       const [a,b]=data
       const fields=['sourceFrames','cycleFrames','cycleStart','cycleRoll','nFrames']
       if(fields.some(field=>!Number.isInteger(a.header[field])||a.header[field]!==b.header[field]) ||
-        Number(a.header.sourceFrames)+Number(a.header.cycleFrames)+1!==a.header.nFrames ||
+        Number(a.header.sourceFrames)+Number(a.header.cycleFrames)+3!==a.header.nFrames ||
         a.timestampsMedia.some((t,i)=>t!==b.timestampsMedia[i]||Math.abs(t-i/15)>.0001||
-        a.segmentIds[i]!==loop||b.segmentIds[i]!==loop))throw Error('Unmatched replay')
+        a.segmentIds[i]!==b.segmentIds[i]||a.segmentIds[i]!==loop+(i<Number(a.header.sourceFrames)?0:100)))throw Error('Unmatched replay')
       setLoaded({key,streams:data})
     }).catch(()=>{if(!controller.signal.aborted)setError(true)})
     return ()=>controller.abort()
@@ -197,6 +199,7 @@ export default function Lab(){
         <PoseEditor loop={loop} model={model} frame={frame} edits={edits} pause={()=>seek(frame)} seek={seek}
           onChange={next=>{setEdits(next);try{localStorage.setItem(storeKey,JSON.stringify(next))}catch{setStorageError(true)}}}/>
       </details>}
+      {modified || model==='guided' ? <p>Muscle and power estimates are hidden because the pose or timing has changed.</p> : <>
       <details open><summary>Estimated muscle activation</summary>
         <p>Left and right percentages · Physics first, selected replay second. Pose edits and guided timing leave activation estimates unchanged.</p>
         <div className="lab-muscles">{MUSCLE_GROUPS_V5.map(({label},j)=><div key={j}>{label}
@@ -205,6 +208,7 @@ export default function Lab(){
         </div>)}</div>
       </details>
       <p>Estimated mechanical power · {Math.round(poses.a.powerW)} / {Math.round(poses.b.powerW)} W. These simulations do not measure actual muscle recruitment. No heart rate or uncertainty data are shown.</p>
+      </>}
     </>}
   </>
 }
