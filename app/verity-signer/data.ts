@@ -5,6 +5,8 @@ export const VERITY_SIGNER_URL = 'https://github.com/Th0rgal/verity-signer'
 export const LEAN_NATIVE_URL = 'https://github.com/Th0rgal/lean-native'
 export const LEAN_SPHINCS_URL = 'https://github.com/ethereum/lean-sphincs'
 export const BAOCHIP_URL = 'https://github.com/baochip/baochip-1x'
+export const YOUTUBE_WATCH_URL = 'https://www.youtube.com/watch?v=oIQAIC3iI-w'
+export const YOUTUBE_EMBED_URL = 'https://www.youtube.com/embed/oIQAIC3iI-w?rel=0'
 
 export const MERMAID_TRUST_STACK = `flowchart LR
   L1["lean-sphincs<br/>Spec"]:::proved --> L2["Verity Signer<br/>Lean 4 (64 KB)"]:::proved
@@ -21,6 +23,8 @@ export function renderMarkdown(): string {
     '# Verity Signer',
     '',
     `The challenge was to remove everything I would normally have to trust in a hardware wallet and see what is left. The pitch is that anyone can buy an open, physically inspectable chip ([Baochip-1x](${BAOCHIP_URL}) on the Dabao board, inspectable through the backside under infrared light via [IRIS](https://www.bunniestudios.com/blog/2023/infra-red-in-situ-iris-inspection-of-silicon/)), wire his own button and screen, flash [\`verity-signer\`](${VERITY_SIGNER_URL}) with no OS, and review a formal proof that his key cannot be exfiltrated and that a signature only exists if he presses confirm.`,
+    '',
+    `Demo video: ${YOUTUBE_WATCH_URL}`,
     '',
     `The keygen, the post-quantum signer, the protocol state machine, and the two-slot power-loss journal are proven in Lean 4 to implement the official [\`ethereum/lean-sphincs\`](${LEAN_SPHINCS_URL}) specification and not to leak the secret (after any run, every byte of the \`64 KB\` working buffer is wiped except for a valid signature when approved by the user).`,
     '',

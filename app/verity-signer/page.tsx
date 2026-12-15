@@ -7,7 +7,9 @@ import {
   LEAN_SPHINCS_URL,
   MERMAID_TRUST_STACK,
   PAGE_TITLE,
-  VERITY_SIGNER_URL
+  VERITY_SIGNER_URL,
+  YOUTUBE_EMBED_URL,
+  YOUTUBE_WATCH_URL
 } from './data'
 import { CAMPAIGN_SUMMARY } from './resourcesData'
 import './verity-signer.css'
@@ -46,6 +48,10 @@ export default function VeritySignerPage() {
           Th0rgal/lean-native
         </a>{' '}
         ·{' '}
+        <a href={YOUTUBE_WATCH_URL} target="_blank" rel="noopener noreferrer">
+          Video
+        </a>{' '}
+        ·{' '}
         <a href="/verity-signer.md">Markdown</a>
       </div>
 
@@ -79,6 +85,18 @@ export default function VeritySignerPage() {
         with no OS, and review a formal proof that his key cannot be exfiltrated and that a
         signature only exists if he presses confirm.
       </p>
+
+      <figure className="vs-video not-prose">
+        <div className="vs-video-frame">
+          <iframe
+            src={YOUTUBE_EMBED_URL}
+            title="Verity Signer physical demo on Baochip-1x"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allowFullScreen
+          />
+        </div>
+      </figure>
 
       <p>
         The keygen, the post-quantum signer, the protocol state machine, and the two-slot
