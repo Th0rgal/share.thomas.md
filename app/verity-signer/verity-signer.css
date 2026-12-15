@@ -242,6 +242,129 @@
   text-overflow: ellipsis;
 }
 
+/* Fixed-height Orb headers and footer so hovering never shifts layout */
+.vs-orb-card-head {
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  padding: 0 13px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.vs-orb-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.vs-orb-chip {
+  max-width: 190px;
+}
+
+.vs-orb-chip-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-orb-head-right {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.vs-orb-status {
+  display: inline-block;
+  height: 22px;
+  min-height: 22px;
+  max-height: 22px;
+  line-height: 18px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.vs-orb-hint {
+  padding: 1px 0;
+  border: 1px solid transparent;
+  color: var(--fg-3);
+}
+
+.vs-orb-curve-head {
+  height: 22px;
+  min-height: 22px;
+  max-height: 22px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.vs-orb-foot {
+  height: 34px;
+  min-height: 34px;
+  max-height: 34px;
+  padding: 0 12px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.vs-orb-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-orb-foot-right {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .vs-orb-card-head {
+    height: 56px;
+    min-height: 56px;
+    max-height: 56px;
+    padding: 4px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 22px 22px;
+    align-content: center;
+    gap: 3px;
+  }
+  .vs-orb-head-right {
+    justify-content: flex-start;
+  }
+  .vs-orb-curve-head {
+    height: 42px;
+    min-height: 42px;
+    max-height: 42px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 18px 18px;
+    align-content: center;
+    gap: 2px;
+  }
+  .vs-orb-foot {
+    height: 50px;
+    min-height: 50px;
+    max-height: 50px;
+    padding: 4px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 18px 18px;
+    align-content: center;
+    gap: 2px;
+  }
+}
+
 .vs-footnotes {
   margin-top: 2.2rem;
   padding-top: 0.9rem;

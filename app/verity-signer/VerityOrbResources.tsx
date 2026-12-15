@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import {
   sankey,
   sankeyJustify,
@@ -76,6 +76,18 @@ export default function VerityOrbResources() {
   const [isolated, setIsolated] = useState<IsolatedTarget | null>(null)
   const [hoverText, setHoverText] = useState<string | null>(null)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
+
+  const handleHoverText = useCallback((txt: string | null) => {
+    setHoverText((prev) => (prev === txt ? prev : txt))
+  }, [])
+
+  const handleHoverIdx = useCallback((idx: number | null) => {
+    setHoverIdx((prev) => (prev === idx ? prev : idx))
+  }, [])
+
+  const handleSelectTarget = useCallback((target: IsolatedTarget) => {
+    setIsolated((prev) => (prev?.id === target.id ? null : target))
+  }, [])
 
   const nodes = lens === 'total' ? TOTAL_NODES : FRESH_NODES
   const links = lens === 'total' ? TOTAL_LINKS : FRESH_LINKS
@@ -215,48 +227,51 @@ export default function VerityOrbResources() {
 
         {/* Main Card */}
         <div className="ldgr-orb-card">
-          <div className="ldgr-orb-card-head">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="ldgr-orb-card-head vs-orb-card-head">
+            <div className="vs-orb-head-left">
               <span className="ldgr-orb-col-title">
                 {view === 'flow'
                   ? lens === 'total'
-                    ? 'Inference Flow · 7 Model Pools → 6 Verification & Hardware Tasks (incl. 96.0% cached prefix)'
-                    : 'Fresh Compute Flow · Uncached Prompt Ingestion (84.1M) + Output & Reasoning (9.37M)'
+                    ? 'Inference Flow · Models → Tasks'
+                    : 'Fresh Flow · Uncached + Output'
                   : view === 'bars'
-                    ? 'Proportional Breakdown · Every Task & Model Pool (click any row to isolate hourly curve)'
-                    : `Session Execution Timeline · 44 major runs >= 2.5M tok (${CAMPAIGN_SUMMARY.sessions} total sessions)`}
+                    ? 'Breakdown · Tasks & Models'
+                    : 'Session DAG · 44 Major Runs'}
               </span>
               {isolated && (
                 <button
                   type="button"
-                  className="ldgr-orb-filter-chip"
+                  className="ldgr-orb-filter-chip vs-orb-chip"
                   onClick={() => setIsolated(null)}
                 >
-                  <span>{isolated.label}</span>
+                  <span className="vs-orb-chip-lbl">{isolated.label}</span>
                   <span aria-hidden="true">×</span>
                 </button>
               )}
             </div>
 
-            <div>
-              {hoverText ? (
-                <span className="ldgr-orb-hover-pill">{hoverText}</span>
-              ) : (
-                <span>
-                  {view === 'flow'
+            <div className="vs-orb-head-right">
+              <span
+                className={
+                  hoverText
+                    ? 'ldgr-orb-hover-pill vs-orb-status'
+                    : 'vs-orb-hint vs-orb-status'
+                }
+              >
+                {hoverText ??
+                  (view === 'flow'
                     ? 'Click any model, ribbon, or task to isolate its curve'
                     : view === 'bars'
-                      ? 'Click any task or model bar to isolate its hourly throughput'
-                      : 'Hover any session bar to inspect model, turns, and tokens'}
-                </span>
-              )}
+                      ? 'Click any bar to isolate its hourly throughput'
+                      : 'Hover any session bar to inspect model, turns, and tokens')}
+              </span>
             </div>
           </div>
 
           {view === 'flow' ? (
             <div
               className="ldgr-orb-sankey-wrap"
-              onMouseLeave={() => setHoverText(null)}
+              onMouseLeave={() => handleHoverText(null)}
             >
               <svg
                 className="ldgr-orb-svg"
@@ -283,7 +298,7 @@ export default function VerityOrbResources() {
                         strokeOpacity={dimmed ? 0.08 : isMatch ? 0.78 : 0.44}
                         className="ldgr-orb-ribbon"
                         onMouseEnter={() =>
-                          setHoverText(
+                          handleHoverText(
                             `${s.label} → ${t.label} · ${fmtTokM(l.value)} tok · ${l.meta}`
                           )
                         }
@@ -326,7 +341,7 @@ export default function VerityOrbResources() {
                         className="ldgr-orb-node"
                         style={{ opacity: dimmed ? 0.32 : 1 }}
                         onMouseEnter={() =>
-                          setHoverText(
+                          handleHoverText(
                             `${n.label} · ${fmtTokM(n.value ?? 0)} tok · ${n.meta}`
                           )
                         }
@@ -381,29 +396,27 @@ export default function VerityOrbResources() {
             <BarsBreakdown
               lens={lens}
               isolatedId={isolated?.id ?? null}
-              onSelect={(target) =>
-                setIsolated((prev) => (prev?.id === target.id ? null : target))
-              }
-              onHoverText={setHoverText}
+              onSelect={handleSelectTarget}
+              onHoverText={handleHoverText}
             />
           ) : (
             <DagTimeline
               lens={lens}
               hoverIdx={hoverIdx}
-              onHoverIdx={setHoverIdx}
-              onHoverText={setHoverText}
+              onHoverIdx={handleHoverIdx}
+              onHoverText={handleHoverText}
             />
           )}
         </div>
 
         {/* Synchronized Hourly Consumption Curve */}
         <div className="ldgr-orb-curve-card">
-          <div className="ldgr-orb-curve-head">
-            <span className="ldgr-orb-col-title">
-              {isolated ? isolated.label : lens === 'total' ? 'All Models & Tasks' : 'Fresh Compute (Uncached + Output)'}{' '}
-              · Hourly Throughput (M tokens / h)
+          <div className="ldgr-orb-curve-head vs-orb-curve-head">
+            <span className="ldgr-orb-col-title vs-orb-ellipsis">
+              {isolated ? isolated.label : lens === 'total' ? 'All Models & Tasks' : 'Uncached + Output'}{' '}
+              · M tok / h
             </span>
-            <span className="ldgr-orb-curve-meta">
+            <span className="ldgr-orb-curve-meta vs-orb-ellipsis">
               {hoverIdx !== null ? (
                 <>
                   {formatClockAtBucket(hoverIdx)} ·{' '}
@@ -413,11 +426,11 @@ export default function VerityOrbResources() {
                 </>
               ) : (
                 <>
-                  Peak {curve.peak.toFixed(lens === 'total' ? 1 : 2)}M tok/h · Total{' '}
-                  {fmtTokM(isolated ? isolated.value : totalM)} tok ·{' '}
+                  Peak {curve.peak.toFixed(lens === 'total' ? 1 : 2)}M/h · Total{' '}
+                  {fmtTokM(isolated ? isolated.value : totalM)} ·{' '}
                   {isolated
                     ? isolated.meta
-                    : `${CAMPAIGN_SUMMARY.cacheHitPct}% prefix-cache hit rate`}
+                    : `${CAMPAIGN_SUMMARY.cacheHitPct}% cached`}
                 </>
               )}
             </span>
@@ -436,9 +449,9 @@ export default function VerityOrbResources() {
                 0,
                 Math.min(curve.pts.length - 1, Math.round(frac * (curve.pts.length - 1)))
               )
-              setHoverIdx(idx)
+              handleHoverIdx(idx)
             }}
-            onMouseLeave={() => setHoverIdx(null)}
+            onMouseLeave={() => handleHoverIdx(null)}
           >
             <defs>
               <linearGradient id={`vsOrbGrad-${lens}`} x1="0" y1="0" x2="0" y2="1">
@@ -535,14 +548,14 @@ export default function VerityOrbResources() {
         </div>
 
         {/* Footer */}
-        <div className="ldgr-orb-foot">
-          <span>
+        <div className="ldgr-orb-foot vs-orb-foot">
+          <span className="vs-orb-ellipsis">
             {isolated
               ? isolated.note
-              : `${CAMPAIGN_SUMMARY.proofSharePct}% of total inference (2.05B tokens) went into Lean 4 + RISC-V Sail proofs; 1.93% (45.4M) went into the bare-metal HAL & 5.84 s SCE driver.`}
+              : `${CAMPAIGN_SUMMARY.proofSharePct}% of total inference (2.05B) went into Lean 4 + Sail proofs; 1.93% (45.4M) went into the HAL & 5.84 s SCE driver.`}
           </span>
-          <span className="ldgr-orb-foot-mono">
-            dgx-spark harness telemetry · {CAMPAIGN_SUMMARY.cachedM.toFixed(0)}M cached · {CAMPAIGN_SUMMARY.uncachedM.toFixed(1)}M new in · {CAMPAIGN_SUMMARY.outputM.toFixed(2)}M out
+          <span className="ldgr-orb-foot-mono vs-orb-foot-right">
+            {CAMPAIGN_SUMMARY.cachedM.toFixed(0)}M cached · {CAMPAIGN_SUMMARY.uncachedM.toFixed(1)}M in · {CAMPAIGN_SUMMARY.outputM.toFixed(1)}M out
           </span>
         </div>
       </div>
@@ -550,7 +563,7 @@ export default function VerityOrbResources() {
   )
 }
 
-function BarsBreakdown({
+const BarsBreakdown = memo(function BarsBreakdown({
   lens,
   isolatedId,
   onSelect,
@@ -669,7 +682,109 @@ function BarsBreakdown({
       </div>
     </div>
   )
+})
+
+type DagRowItem = {
+  id: string
+  label: string
+  header?: string
+  startMin: number
+  durMin: number
+  color: string
+  isCoord: boolean
+  detail: string
+  y: number
 }
+
+const DagStaticRows = memo(function DagStaticRows({
+  items,
+  height,
+  onHoverText
+}: {
+  items: DagRowItem[]
+  height: number
+  onHoverText: (txt: string | null) => void
+}) {
+  const x0 = 264
+  const x1 = 946
+  const plotW = x1 - x0
+  const xAt = (min: number) => x0 + (min / MISSION_SPAN_MINUTES) * plotW
+
+  return (
+    <>
+      {[0, 1440, 2880, 4320, 4740].map((m, idx, arr) => {
+        const gx = xAt(m)
+        const labels = ['Dec 12 11:00', '+24h (Dec 13)', '+48h (Dec 14)', '+72h (Dec 15)', '+79h']
+        return (
+          <g key={m}>
+            <line
+              x1={gx}
+              y1={8}
+              x2={gx}
+              y2={height - 16}
+              stroke="var(--stroke-soft)"
+              strokeWidth={1}
+            />
+            <text
+              x={gx}
+              y={height - 4}
+              textAnchor={idx === 0 ? 'start' : idx === arr.length - 1 ? 'end' : 'middle'}
+              className="ldgr-orb-node-sub"
+            >
+              {labels[idx]}
+            </text>
+          </g>
+        )
+      })}
+
+      {items.map((rw) => {
+        const bx = xAt(rw.startMin)
+        const bw = Math.max(5, xAt(rw.startMin + rw.durMin) - bx)
+        const shortLbl = rw.label.length > 37 ? `${rw.label.slice(0, 36)}...` : rw.label
+        return (
+          <g
+            key={rw.id}
+            onMouseEnter={() => onHoverText(rw.detail)}
+            style={{ cursor: 'pointer' }}
+          >
+            {rw.header && (
+              <text
+                x={6}
+                y={rw.y - 4}
+                style={{
+                  fontSize: 9.5,
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  fill: 'var(--fg-3)'
+                }}
+              >
+                {rw.header}
+              </text>
+            )}
+            <text
+              x={x0 - 8}
+              y={rw.y + 11}
+              textAnchor="end"
+              style={{ fontSize: 10.2, fill: 'var(--fg-2)' }}
+            >
+              {shortLbl}
+            </text>
+            <rect
+              x={bx}
+              y={rw.y}
+              width={bw}
+              height={14}
+              rx={3.5}
+              fill={rw.color}
+              fillOpacity={rw.isCoord ? 0.36 : 0.86}
+            />
+          </g>
+        )
+      })}
+    </>
+  )
+})
 
 function DagTimeline({
   lens,
@@ -685,20 +800,9 @@ function DagTimeline({
   const x0 = 264
   const x1 = 946
   const plotW = x1 - x0
-  const xAt = (min: number) => x0 + (min / MISSION_SPAN_MINUTES) * plotW
 
   const rows = useMemo(() => {
-    const out: Array<{
-      id: string
-      label: string
-      header?: string
-      startMin: number
-      durMin: number
-      color: string
-      isCoord: boolean
-      detail: string
-      y: number
-    }> = []
+    const out: DagRowItem[] = []
     let y = 16
     let prevGroup = ''
     for (const a of DAG_SESSIONS) {
@@ -747,76 +851,7 @@ function DagTimeline({
           }
         }}
       >
-        {[0, 1440, 2880, 4320, 4740].map((m, idx, arr) => {
-          const gx = xAt(m)
-          const labels = ['Dec 12 11:00', '+24h (Dec 13)', '+48h (Dec 14)', '+72h (Dec 15)', '+79h']
-          return (
-            <g key={m}>
-              <line
-                x1={gx}
-                y1={8}
-                x2={gx}
-                y2={rows.height - 16}
-                stroke="var(--stroke-soft)"
-                strokeWidth={1}
-              />
-              <text
-                x={gx}
-                y={rows.height - 4}
-                textAnchor={idx === 0 ? 'start' : idx === arr.length - 1 ? 'end' : 'middle'}
-                className="ldgr-orb-node-sub"
-              >
-                {labels[idx]}
-              </text>
-            </g>
-          )
-        })}
-
-        {rows.items.map((rw) => {
-          const bx = xAt(rw.startMin)
-          const bw = Math.max(5, xAt(rw.startMin + rw.durMin) - bx)
-          const shortLbl = rw.label.length > 37 ? `${rw.label.slice(0, 36)}...` : rw.label
-          return (
-            <g
-              key={rw.id}
-              onMouseEnter={() => onHoverText(rw.detail)}
-              style={{ cursor: 'pointer' }}
-            >
-              {rw.header && (
-                <text
-                  x={6}
-                  y={rw.y - 4}
-                  style={{
-                    fontSize: 9.5,
-                    fontWeight: 600,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
-                    fill: 'var(--fg-3)'
-                  }}
-                >
-                  {rw.header}
-                </text>
-              )}
-              <text
-                x={x0 - 8}
-                y={rw.y + 11}
-                textAnchor="end"
-                style={{ fontSize: 10.2, fill: 'var(--fg-2)' }}
-              >
-                {shortLbl}
-              </text>
-              <rect
-                x={bx}
-                y={rw.y}
-                width={bw}
-                height={14}
-                rx={3.5}
-                fill={rw.color}
-                fillOpacity={rw.isCoord ? 0.36 : 0.86}
-              />
-            </g>
-          )
-        })}
+        <DagStaticRows items={rows.items} height={rows.height} onHoverText={onHoverText} />
 
         {hoverIdx !== null && (
           <line
